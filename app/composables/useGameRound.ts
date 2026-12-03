@@ -43,11 +43,14 @@ export function useGameRound<TResult>(slug: string) {
     /** The pots' epoch when the round was sent (a collect since makes its pot stale). */
     let pendingEpoch = 0
     let unmounted = false
+    /** Keeps background reads from showing the round's balances before settle() (see holdBalances). */
+    let release: (() => void) | null = null
 
     async function play(body: { bet?: number, options?: Record<string, unknown> }): Promise<RoundResponse<TResult> | null> {
         if (busy.value) return null
         busy.value = true
         error.value = ''
+        release = tycoon.holdBalances()
         floorEvents.emitPlaying(slug, true)
         const epoch = tycoon.potsEpoch()
         try {
@@ -59,6 +62,8 @@ export function useGameRound<TResult>(slug: string) {
             return response
         } catch (failure) {
             busy.value = false
+            release?.()
+            release = null
             floorEvents.emitPlaying(slug, false)
             // A game that is not built answers 403: re-read the casino so the lock shows.
             if (apiStatus(failure) === 403) void tycoon.refresh()
@@ -86,6 +91,8 @@ export function useGameRound<TResult>(slug: string) {
             pending = null
         }
         busy.value = false
+        release?.()
+        release = null
     }
 
     onBeforeUnmount(() => {

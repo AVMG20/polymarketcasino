@@ -50,6 +50,8 @@ export function useStepRound<V>(slug: string) {
     /** The pots' epoch when the ending request was sent (a collect since makes its pot stale). */
     let endedEpoch = 0
     let unmounted = false
+    /** Keeps background reads from showing an ended round's balances before settle() (see holdBalances). */
+    let release: (() => void) | null = null
 
     function fail(failure: unknown, fallback: string) {
         if (apiStatus(failure) === 403) void tycoon.refresh()
@@ -63,6 +65,8 @@ export function useStepRound<V>(slug: string) {
         if (busy.value) return null
         busy.value = true
         const epoch = tycoon.potsEpoch()
+        // A move or cash-out may end the round: hold the balances until it is shown.
+        release = tycoon.holdBalances()
         try {
             // Visiting: a game built in the host's casino may be started there.
             const host = path === 'start' ? hostFor(slug) : undefined
@@ -74,10 +78,14 @@ export function useStepRound<V>(slug: string) {
                 if (unmounted) settle()
             } else {
                 busy.value = false
+                release?.()
+                release = null
             }
             return response
         } catch (failure) {
             busy.value = false
+            release?.()
+            release = null
             fail(failure, fallback)
             return null
         }
@@ -137,6 +145,8 @@ export function useStepRound<V>(slug: string) {
             ended = null
         }
         busy.value = false
+        release?.()
+        release = null
     }
 
     onBeforeUnmount(() => {

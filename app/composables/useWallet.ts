@@ -108,9 +108,11 @@ export function useWallet() {
         loading.value = true
         try {
             const state = await $fetch<WalletState>('/api/wallet')
-            wallet.value = state
+            // A round is still being revealed: keep the balances shown until it settles.
+            const held = balancesHeld()
+            wallet.value = held ? { ...state, coins: session.coins.value, chips: wallet.value?.chips ?? state.chips } : state
             followStars(state.stars)
-            session.setCoins(state.coins)
+            if (!held) session.setCoins(state.coins)
             applyStars(state.starChange, true)
             if (state.gems !== null) bridge.postWallet(state.gems)
         } catch (error) {

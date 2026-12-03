@@ -97,6 +97,22 @@ let potEpoch = 0
 let collectedAt = 0
 /** While the page is open and visible, read the casino this often: the server counts it as a visit. */
 const HEARTBEAT_MS = 4 * 60_000
+/** Rounds the player hasn't seen the end of yet (see holdBalances). */
+let balanceHolds = 0
+/** A read's balances were held back: read again once the last hold is released. */
+let heldRead = false
+
+/**
+ * True while a round's result is not revealed yet: a casino or wallet read
+ * then keeps the balances the player sees (the server's chips already hold the
+ * payout, and would spoil the win before the reels or the free spins show it).
+ * Remembers that a read was held back, so it is read again afterwards.
+ */
+export function balancesHeld(): boolean {
+    if (balanceHolds === 0) return false
+    heldRead = true
+    return true
+}
 
 /**
  * My Casino's state: chips, built games, zones, the construction queue and the
@@ -237,8 +253,12 @@ export function useTycoon() {
         .map(c => ({ ...c, leftMs: Math.max(0, c.readyAt - serverTime.value), total: Math.max(1, c.readyAt - c.startedAt) }))
         .sort((a, b) => a.readyAt - b.readyAt))
 
-    function apply(next: TycoonState) {
+    /** `read`: a background read (not the response to the player's own action). */
+    function apply(next: TycoonState, read = true) {
         const previous = state.value
+        // A round is still being revealed: keep the chips shown, and (on a
+        // background read) the missions, so a win mission can't chime mid-bonus.
+        if (previous && balancesHeld()) next = { ...next, chips: previous.chips, missions: read ? previous.missions : next.missions }
         offset.value = next.serverNow - Date.now()
         clock.value = Date.now()
         state.value = next
@@ -330,7 +350,7 @@ export function useTycoon() {
         const run = (async () => {
             try {
                 const response = await $fetch<TycoonActionResponse>(path, { method: 'POST', body })
-                apply(response.state)
+                apply(response.state, false)
                 if (response.coins !== null) session.setCoins(response.coins)
                 if (response.gems !== null) wallet.setGems(response.gems)
                 // A build, a special or a cosmetic can reach a casino goal.
@@ -442,6 +462,24 @@ export function useTycoon() {
         state.value = { ...s, cage: { ...s.cage, [pot]: next } }
     }
 
+    /**
+     * Hold the balances shown while a round's result is on its way or being
+     * revealed (balancesHeld). Call the returned release once the round is
+     * settled; a read held back meanwhile is read again after the last one.
+     */
+    function holdBalances(): () => void {
+        balanceHolds++
+        let held = true
+        return () => {
+            if (!held) return
+            held = false
+            balanceHolds--
+            if (balanceHolds > 0 || !heldRead) return
+            heldRead = false
+            void refresh()
+        }
+    }
+
     /** The chip balance after a round, a table payout or an optimistic stake. */
     function setChips(next: number) {
         const value = normalizeCoins(Math.max(0, next))
@@ -551,6 +589,6 @@ export function useTycoon() {
         cageStored, cageRakeback, cageVisitors, cageTotal, cageFill, rushActive, rushLeftMs, rushPrice, queue,
         seats, visitors, visitorTiers, waiting, occupied, perHour, expectedPerHour, floorNow, house, campaign, runningCampaigns, campaigns,
         startable, suggestion,
-        refresh, refreshSoon, collect, build, buyDecor, place, buyGem, buyCosmetic, equipCosmetic, startCampaign, claimMission, setRules, setChips, setPot, potsEpoch, blocker, cost, skipPrice, view
+        refresh, refreshSoon, collect, build, buyDecor, place, buyGem, buyCosmetic, equipCosmetic, startCampaign, claimMission, setRules, setChips, holdBalances, setPot, potsEpoch, blocker, cost, skipPrice, view
     }
 }
