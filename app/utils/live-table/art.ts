@@ -2,8 +2,8 @@
  * The old site's live-table art (app/utils/live-table/art.ts): cards and chips
  * as SVG markup strings, the same bezier suits, court-card layout and chip ring
  * construction the Pixi blackjack table bakes into textures. Only the chip
- * ladder changed: the casino's chips run 100 to 1M (`#shared/tables/chips`), so
- * each one takes the old chip of the same colour.
+ * ladder changed: the casino's chips run 100 to 1M in 1-2,5-5 steps
+ * (`#shared/tables/chips`).
  */
 import { CHIPS, chipStack as breakIntoChips } from '#shared/tables/chips'
 import type { Rank, Suit } from '#shared/tables/cards'
@@ -28,19 +28,24 @@ export interface ChipArt {
     tier: 0 | 1 | 2 | 3 | 4
 }
 
-/** The old ladder's art for each casino chip, matched by colour (old value in the comment). */
+/** The art for each casino chip (`CHIPS`), smallest first; the old site's chip of the same colour where it had one. */
 export const CHIP_ART: readonly ChipArt[] = [
-    { value: 100, label: '100', base: 0xf1f5f9, edge: 0x94a3b8, accent: 0xcbd5e1, text: 0x0f172a, tier: 0 }, // 1
-    { value: 500, label: '500', base: 0xdc2626, edge: 0xfee2e2, accent: 0x991b1b, text: 0xffffff, tier: 0 }, // 5
-    { value: 1_000, label: '1K', base: 0x15803d, edge: 0xdcfce7, accent: 0x14532d, text: 0xffffff, tier: 1 }, // 25
-    { value: 5_000, label: '5K', base: 0x1e293b, edge: 0xe2e8f0, accent: 0x0f172a, text: 0xffffff, tier: 1 }, // 100
-    { value: 25_000, label: '25K', base: 0x7c3aed, edge: 0xede9fe, accent: 0x4c1d95, text: 0xffffff, tier: 1 }, // 500
-    { value: 100_000, label: '100K', base: 0xca8a04, edge: 0xfef9c3, accent: 0x713f12, text: 0x1c1917, tier: 2 }, // 1K
-    { value: 250_000, label: '250K', base: 0xdb2777, edge: 0xfce7f3, accent: 0x831843, text: 0xffffff, tier: 2 }, // 25K
-    { value: 1_000_000, label: '1M', base: 0x0d9488, edge: 0xccfbf1, accent: 0x134e4a, text: 0xffffff, tier: 3 } // 500K
+    { value: 100, label: '100', base: 0xf1f5f9, edge: 0x94a3b8, accent: 0xcbd5e1, text: 0x0f172a, tier: 0 },
+    { value: 250, label: '250', base: 0xea580c, edge: 0xffedd5, accent: 0x7c2d12, text: 0xffffff, tier: 0 },
+    { value: 500, label: '500', base: 0xdc2626, edge: 0xfee2e2, accent: 0x991b1b, text: 0xffffff, tier: 0 },
+    { value: 1_000, label: '1K', base: 0x15803d, edge: 0xdcfce7, accent: 0x14532d, text: 0xffffff, tier: 1 },
+    { value: 2_500, label: '2,5K', base: 0x0284c7, edge: 0xe0f2fe, accent: 0x0c4a6e, text: 0xffffff, tier: 1 },
+    { value: 5_000, label: '5K', base: 0x1e293b, edge: 0xe2e8f0, accent: 0x0f172a, text: 0xffffff, tier: 1 },
+    { value: 10_000, label: '10K', base: 0x92400e, edge: 0xfef3c7, accent: 0x451a03, text: 0xffffff, tier: 1 },
+    { value: 25_000, label: '25K', base: 0x7c3aed, edge: 0xede9fe, accent: 0x4c1d95, text: 0xffffff, tier: 1 },
+    { value: 50_000, label: '50K', base: 0x881337, edge: 0xffe4e6, accent: 0x4c0519, text: 0xffffff, tier: 2 },
+    { value: 100_000, label: '100K', base: 0xca8a04, edge: 0xfef9c3, accent: 0x713f12, text: 0x1c1917, tier: 2 },
+    { value: 250_000, label: '250K', base: 0xdb2777, edge: 0xfce7f3, accent: 0x831843, text: 0xffffff, tier: 2 },
+    { value: 500_000, label: '500K', base: 0x1e3a8a, edge: 0xdbeafe, accent: 0x172554, text: 0xffffff, tier: 3 },
+    { value: 1_000_000, label: '1M', base: 0x0d9488, edge: 0xccfbf1, accent: 0x134e4a, text: 0xffffff, tier: 3 }
 ]
 
-if (import.meta.dev && CHIP_ART.some((art, i) => art.value !== CHIPS[i]?.value)) {
+if (import.meta.dev && (CHIP_ART.length !== CHIPS.length || CHIP_ART.some((art, i) => art.value !== CHIPS[i]?.value))) {
     console.warn('[live-table] CHIP_ART is out of step with CHIPS')
 }
 

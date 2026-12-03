@@ -12,23 +12,62 @@ export interface Chip {
     text: string
 }
 
-export const CHIPS: readonly Chip[] = [
-    { value: 100, face: '#f1f5f9', rim: '#64748b', text: '#0f172a' },
-    { value: 500, face: '#dc2626', rim: '#fee2e2', text: '#ffffff' },
-    { value: 1_000, face: '#16a34a', rim: '#dcfce7', text: '#ffffff' },
-    { value: 5_000, face: '#1e293b', rim: '#e2e8f0', text: '#ffffff' },
-    { value: 25_000, face: '#7c3aed', rim: '#ede9fe', text: '#ffffff' },
-    { value: 100_000, face: '#ca8a04', rim: '#fef9c3', text: '#1c1917' },
-    { value: 250_000, face: '#db2777', rim: '#fce7f3', text: '#ffffff' },
-    { value: 1_000_000, face: '#0d9488', rim: '#ccfbf1', text: '#ffffff' }
+/** The ladder's steps within a decade: 1, 2.5 and 5 times a power of ten. */
+const STEPS = [1, 2.5, 5]
+/** The smallest chip, and the largest bet on any one spot (an ante, a main bet, a side bet). */
+const LADDER_MIN = 100
+const LADDER_MAX = 1_000_000
+
+/** One look per ladder step, smallest first. Neighbours up to a rack apart never share a colour. */
+const FACES: readonly Omit<Chip, 'value'>[] = [
+    { face: '#f1f5f9', rim: '#64748b', text: '#0f172a' }, // 100
+    { face: '#ea580c', rim: '#ffedd5', text: '#ffffff' }, // 250
+    { face: '#dc2626', rim: '#fee2e2', text: '#ffffff' }, // 500
+    { face: '#16a34a', rim: '#dcfce7', text: '#ffffff' }, // 1K
+    { face: '#0284c7', rim: '#e0f2fe', text: '#ffffff' }, // 2,5K
+    { face: '#1e293b', rim: '#e2e8f0', text: '#ffffff' }, // 5K
+    { face: '#92400e', rim: '#fef3c7', text: '#ffffff' }, // 10K
+    { face: '#7c3aed', rim: '#ede9fe', text: '#ffffff' }, // 25K
+    { face: '#881337', rim: '#ffe4e6', text: '#ffffff' }, // 50K
+    { face: '#ca8a04', rim: '#fef9c3', text: '#1c1917' }, // 100K
+    { face: '#db2777', rim: '#fce7f3', text: '#ffffff' }, // 250K
+    { face: '#1e3a8a', rim: '#dbeafe', text: '#ffffff' }, // 500K
+    { face: '#0d9488', rim: '#ccfbf1', text: '#ffffff' } // 1M
 ]
+
+/** Chip values from `min` to `max` in 1-2,5-5 steps (`min` a power of ten). */
+export function chipLadder(min: number, max: number): number[] {
+    const values: number[] = []
+    for (let decade = min; decade <= max; decade *= 10) {
+        for (const step of STEPS) if (decade * step <= max) values.push(decade * step)
+    }
+    return values
+}
+
+/** Every chip on the tables: 100, 250, 500, 1K, ... 1M. */
+export const CHIPS: readonly Chip[] = chipLadder(LADDER_MIN, LADDER_MAX).map((value, i) => ({ value, ...FACES[i % FACES.length]! }))
 
 export const CHIP_VALUES: ReadonlySet<number> = new Set(CHIPS.map(chip => chip.value))
 
 /** The smallest bet on any spot. */
 export const TABLE_MIN_BET = CHIPS[0]!.value
 /** The largest bet on any one spot (an ante, a main bet, a side bet). */
-export const TABLE_MAX_BET = 1_000_000
+export const TABLE_MAX_BET = LADDER_MAX
+
+/** How many chips a table's rack offers at once. */
+export const RACK_SIZE = 6
+
+/**
+ * The chips a rack offers a player with `balance`: `size` steps of `values`
+ * (smallest first; the table ladder by default) ending at the first chip they
+ * can't cover, so the top one is a step out of reach (until the ladder ends).
+ */
+export function rackChips(balance: number, size = RACK_SIZE, values: readonly number[] = CHIPS.map(chip => chip.value)): number[] {
+    const over = values.findIndex(value => value > balance)
+    const top = over === -1 ? values.length - 1 : over
+    const start = Math.max(0, Math.min(top - size + 1, values.length - size))
+    return values.slice(start, start + size)
+}
 
 export function isChip(value: unknown): value is number {
     return typeof value === 'number' && CHIP_VALUES.has(value)

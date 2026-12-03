@@ -6,6 +6,7 @@ import {
     betKey, betReturn, coveredPockets, pocketColor, ROULETTE_MAX_BETS, ROULETTE_POCKETS,
     type PocketColor, type RouletteBet, type RouletteBetKind, type RouletteResult
 } from '#shared/games/roulette'
+import { rackChips } from '#shared/tables/chips'
 import { CHIP_LADDER, chipsFor } from '~/components/game/Chip.vue'
 import type { WinShow } from '~/components/game/WinBurst.vue'
 
@@ -85,6 +86,12 @@ const busy = computed(() => spinning.value || round.busy.value)
 const stake = computed(() => sumCoins(Object.values(bets.value).map(b => b.amount)))
 /** A layout is paid from coins first, then chips: the bankroll is the limit. */
 const limit = computed(() => Math.min(info.maxBet, bankroll.total.value))
+/** The rack: seven chips that follow the bankroll, the top one a step out of reach. */
+const rack = computed(() => rackChips(bankroll.total.value, 7, CHIP_LADDER))
+// A rack that moved (a win, a loss) keeps the nearest chip at or under the old pick.
+watch(rack, (list) => {
+    if (!list.includes(chip.value)) chip.value = [...list].reverse().find(v => v <= chip.value) ?? list[0]!
+})
 const covered = computed(() => new Set(Object.values(bets.value).flatMap(b => coveredPockets(b))))
 const lit = computed(() => new Set(hovered.value ? spotByKey.get(hovered.value)?.pockets ?? [] : []))
 /** The most the layout can return: the best pocket for it. */
@@ -250,8 +257,8 @@ function onKey(event: KeyboardEvent) {
 }
 onMounted(() => {
     window.addEventListener('keydown', onKey)
-    // Start on a modest chip: the biggest under a hundredth of the balance, at most 1K.
-    chip.value = [...CHIP_LADDER].reverse().find(v => v <= 1_000 && v * 100 <= bankroll.total.value) ?? CHIP_LADDER[0]
+    // Start on a modest chip: the biggest in the rack under a hundredth of the balance.
+    chip.value = [...rack.value].reverse().find(v => v * 100 <= bankroll.total.value) ?? rack.value[0]!
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
@@ -372,7 +379,7 @@ const pocketText = computed(() => (result.value ? `${result.value.pocket} ${resu
         <div class="g-ui g-panel sticky bottom-2 z-20 flex flex-col gap-2 rounded-[1.5rem] p-2 sm:p-3 @3xl:static @3xl:col-start-2">
           <div role="radiogroup" aria-label="Chip" class="grid grid-cols-7 gap-0.5">
             <button
-              v-for="value in CHIP_LADDER" :key="value"
+              v-for="value in rack" :key="value"
               type="button" role="radio" :aria-checked="chip === value" :aria-label="`${formatCoins(value)} chip`"
               class="rl-rack grid h-12 place-items-center rounded-xl disabled:opacity-35"
               :class="chip === value ? 'rl-rack-on' : ''"

@@ -6,6 +6,7 @@ import { dealerShouldHit, handScore, insuranceCost, settleHand, settleSideBets, 
 import { bacSpotReturn, bankerDraws, dealBaccarat, resolveBacBets, emptyBacBets } from '../shared/tables/baccarat'
 import { compareTcp, evaluateTcp, resolveTcp, tcpDealerQualifies } from '../shared/tables/three-card-poker'
 import { bestHand, chDealerQualifies, compareCh, evaluateFive, resolveCh } from '../shared/tables/casino-holdem'
+import { chipLadder, CHIPS, isChip, rackChips, RACK_SIZE, TABLE_MAX_BET } from '../shared/tables/chips'
 
 let n = 0
 const card = (code: string, hidden = false): Card => {
@@ -136,5 +137,39 @@ describe("casino hold'em rules", () => {
         expect(resolveCh({ ante: 100, call: 200, aa: 0 }, { folded: false, player: flush, dealer: goodDealer, aa: null })).toMatchObject({ outcome: 'win', payout: 300 + 400 })
         expect(resolveCh({ ante: 100, call: 0, aa: 100 }, { folded: true, player: null, dealer: goodDealer, aa: evaluateFive(faces('Ah Ad 9c 4s 2h')) })).toMatchObject({ outcome: 'folded', staked: 200, payout: 800 })
         expect(resolveCh({ ante: 100, call: 0, aa: 100 }, { folded: true, player: null, dealer: goodDealer, aa: evaluateFive(faces('Kh Kd 9c 4s 2h')) }).payout).toBe(0)
+    })
+})
+
+describe('chip rack', () => {
+    it('runs the ladder 100 to the table maximum in 1-2,5-5 steps', () => {
+        expect(CHIPS.map(c => c.value)).toEqual([100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000])
+        expect(CHIPS.at(-1)!.value).toBe(TABLE_MAX_BET)
+    })
+
+    it('ends one chip above the bankroll', () => {
+        expect(rackChips(30_000)).toEqual([1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
+        expect(rackChips(25_000)).toEqual([1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
+        for (const balance of [7_777, 400_000, 999_999]) {
+            const rack = rackChips(balance)
+            expect(rack).toHaveLength(RACK_SIZE)
+            expect(rack.filter(v => v > balance)).toHaveLength(1)
+            expect(rack.at(-1)!).toBeGreaterThan(balance)
+            expect(rack.every(isChip)).toBe(true)
+        }
+    })
+
+    it('starts at the smallest chip for a small bankroll', () => {
+        for (const balance of [0, 99, 150]) expect(rackChips(balance)).toEqual(CHIPS.slice(0, RACK_SIZE).map(c => c.value))
+    })
+
+    it('takes another ladder', () => {
+        const roulette = chipLadder(10, 1_000_000)
+        expect(roulette.slice(0, 4)).toEqual([10, 25, 50, 100])
+        expect(rackChips(30_000, 7, roulette)).toEqual([500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
+    })
+
+    it('stops at the table maximum', () => {
+        expect(rackChips(1_000_000)).toEqual([25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000])
+        expect(rackChips(50_000_000).at(-1)).toBe(TABLE_MAX_BET)
     })
 })

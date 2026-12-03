@@ -1,21 +1,35 @@
 <script lang="ts">
-/** Chip denominations a table offers, smallest first, with their colours. */
-export const CHIP_LADDER = [10, 50, 100, 500, 1_000, 10_000, 100_000] as const
+import { chipLadder } from '#shared/tables/chips'
+import { MAX_BET, MIN_BET } from '#shared/games/registry'
 
-const CHIP_COLORS: Record<number, { face: string, edge: string, ink: string }> = {
-    10: { face: '#eef2f7', edge: '#8a96a8', ink: '#334155' },
-    50: { face: '#ef4444', edge: '#9b1c1c', ink: '#fff' },
-    100: { face: '#3b82f6', edge: '#1e40af', ink: '#fff' },
-    500: { face: '#a855f7', edge: '#6b21a8', ink: '#fff' },
-    1_000: { face: '#f59e0b', edge: '#a85d06', ink: '#fff' },
-    10_000: { face: '#22c55e', edge: '#15803d', ink: '#fff' },
-    100_000: { face: '#2b2333', edge: '#0d0a12', ink: '#ffd84a' }
-}
+/** Chip denominations a table offers, smallest first: 10 to the bet maximum in 1-2,5-5 steps. */
+export const CHIP_LADDER: readonly number[] = chipLadder(MIN_BET, MAX_BET)
+
+/** One look per ladder step, smallest first. Neighbours up to a rack apart never share a colour. */
+const FACES: readonly { face: string, edge: string, ink: string }[] = [
+    { face: '#eef2f7', edge: '#8a96a8', ink: '#334155' }, // 10
+    { face: '#f97316', edge: '#9a3412', ink: '#fff' }, // 25
+    { face: '#ef4444', edge: '#9b1c1c', ink: '#fff' }, // 50
+    { face: '#3b82f6', edge: '#1e40af', ink: '#fff' }, // 100
+    { face: '#ec4899', edge: '#9d174d', ink: '#fff' }, // 250
+    { face: '#a855f7', edge: '#6b21a8', ink: '#fff' }, // 500
+    { face: '#f59e0b', edge: '#a85d06', ink: '#fff' }, // 1K
+    { face: '#14b8a6', edge: '#0f766e', ink: '#fff' }, // 2,5K
+    { face: '#475569', edge: '#1e293b', ink: '#fff' }, // 5K
+    { face: '#22c55e', edge: '#15803d', ink: '#fff' }, // 10K
+    { face: '#be123c', edge: '#881337', ink: '#fff' }, // 25K
+    { face: '#0ea5e9', edge: '#0369a1', ink: '#fff' }, // 50K
+    { face: '#2b2333', edge: '#0d0a12', ink: '#ffd84a' }, // 100K
+    { face: '#c2410c', edge: '#7c2d12', ink: '#fff' }, // 250K
+    { face: '#6d28d9', edge: '#4c1d95', ink: '#fff' }, // 500K
+    { face: '#eab308', edge: '#a16207', ink: '#1c1917' } // 1M
+]
+const CHIP_COLORS = new Map(CHIP_LADDER.map((value, i) => [value, FACES[i % FACES.length]!]))
 
 /** The colours of the largest ladder chip at or under `value`. */
 export function chipColors(value: number) {
-    const step = [...CHIP_LADDER].reverse().find(v => v <= value) ?? CHIP_LADDER[0]
-    return CHIP_COLORS[step]!
+    const step = [...CHIP_LADDER].reverse().find(v => v <= value) ?? CHIP_LADDER[0]!
+    return CHIP_COLORS.get(step)!
 }
 
 /** The chips that make up `amount`, largest first (greedy on the ladder; at least one). */
@@ -28,7 +42,7 @@ export function chipsFor(amount: number, max = 6): number[] {
             left -= value
         }
     }
-    return out.length ? out : [CHIP_LADDER[0]]
+    return out.length ? out : [CHIP_LADDER[0]!]
 }
 </script>
 
