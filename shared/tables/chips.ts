@@ -54,19 +54,27 @@ export const TABLE_MIN_BET = CHIPS[0]!.value
 /** The largest bet on any one spot (an ante, a main bet, a side bet). */
 export const TABLE_MAX_BET = LADDER_MAX
 
-/** How many chips a table's rack offers at once. */
-export const RACK_SIZE = 6
+/** The most chips a table's rack offers at once. */
+export const RACK_SIZE = 10
 
 /**
- * The chips a rack offers a player with `balance`: `size` steps of `values`
- * (smallest first; the table ladder by default) ending at the first chip they
- * can't cover, so the top one is a step out of reach (until the ladder ends).
+ * The chips a rack offers a player with `balance` (`values` smallest first;
+ * the table ladder by default): every chip up to the first one they can't
+ * cover, so the top one is a step out of reach (until the ladder ends). Past
+ * `size` chips the middle of the ladder drops out: the small ones in `keep`
+ * (1× and 5× the smallest chip, for side bets) stay, then the biggest.
  */
-export function rackChips(balance: number, size = RACK_SIZE, values: readonly number[] = CHIPS.map(chip => chip.value)): number[] {
+export function rackChips(
+    balance: number,
+    size = RACK_SIZE,
+    values: readonly number[] = CHIPS.map(chip => chip.value),
+    keep: readonly number[] = [values[0]!, values[0]! * 5]
+): number[] {
     const over = values.findIndex(value => value > balance)
-    const top = over === -1 ? values.length - 1 : over
-    const start = Math.max(0, Math.min(top - size + 1, values.length - size))
-    return values.slice(start, start + size)
+    const reach = values.slice(0, over === -1 ? values.length : over + 1)
+    if (reach.length <= size) return reach
+    const low = reach.filter(value => keep.includes(value)).slice(0, size - 1)
+    return [...low, ...reach.slice(reach.length - (size - low.length))]
 }
 
 export function isChip(value: unknown): value is number {

@@ -86,7 +86,7 @@ const busy = computed(() => spinning.value || round.busy.value)
 const stake = computed(() => sumCoins(Object.values(bets.value).map(b => b.amount)))
 /** A layout is paid from coins first, then chips: the bankroll is the limit. */
 const limit = computed(() => Math.min(info.maxBet, bankroll.total.value))
-/** The rack: seven chips that follow the bankroll, the top one a step out of reach. */
+/** The rack: up to seven chips, the smallest ones and up to one above the bankroll. */
 const rack = computed(() => rackChips(bankroll.total.value, 7, CHIP_LADDER))
 // A rack that moved (a win, a loss) keeps the nearest chip at or under the old pick.
 watch(rack, (list) => {

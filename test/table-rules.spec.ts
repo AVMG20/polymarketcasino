@@ -146,30 +146,31 @@ describe('chip rack', () => {
         expect(CHIPS.at(-1)!.value).toBe(TABLE_MAX_BET)
     })
 
-    it('ends one chip above the bankroll', () => {
-        expect(rackChips(30_000)).toEqual([1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
-        expect(rackChips(25_000)).toEqual([1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
-        for (const balance of [7_777, 400_000, 999_999]) {
+    it('runs from the smallest chip to one above the bankroll', () => {
+        expect(rackChips(0)).toEqual([100])
+        expect(rackChips(150)).toEqual([100, 250])
+        expect(rackChips(30_000)).toEqual([100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
+        expect(rackChips(25_000)).toEqual([100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
+        for (const balance of [99, 7_777, 400_000, 999_999]) {
             const rack = rackChips(balance)
-            expect(rack).toHaveLength(RACK_SIZE)
+            expect(rack.length).toBeLessThanOrEqual(RACK_SIZE)
+            expect(rack[0]).toBe(100)
             expect(rack.filter(v => v > balance)).toHaveLength(1)
             expect(rack.at(-1)!).toBeGreaterThan(balance)
             expect(rack.every(isChip)).toBe(true)
         }
     })
 
-    it('starts at the smallest chip for a small bankroll', () => {
-        for (const balance of [0, 99, 150]) expect(rackChips(balance)).toEqual(CHIPS.slice(0, RACK_SIZE).map(c => c.value))
+    it('keeps the small chips when the ladder is too long', () => {
+        expect(rackChips(400_000)).toEqual([100, 500, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000])
+        expect(rackChips(1_000_000)).toEqual([100, 500, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000])
+        expect(rackChips(50_000_000).at(-1)).toBe(TABLE_MAX_BET)
     })
 
     it('takes another ladder', () => {
         const roulette = chipLadder(10, 1_000_000)
         expect(roulette.slice(0, 4)).toEqual([10, 25, 50, 100])
-        expect(rackChips(30_000, 7, roulette)).toEqual([500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000])
-    })
-
-    it('stops at the table maximum', () => {
-        expect(rackChips(1_000_000)).toEqual([25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000])
-        expect(rackChips(50_000_000).at(-1)).toBe(TABLE_MAX_BET)
+        expect(rackChips(30_000, 7, roulette)).toEqual([10, 50, 2_500, 5_000, 10_000, 25_000, 50_000])
+        expect(rackChips(300, 7, roulette)).toEqual([10, 25, 50, 100, 250, 500])
     })
 })
