@@ -164,7 +164,7 @@ describe('0011_visitor_tiers', () => {
         expect(decor).toEqual([0, 2, 4, 6, 9, 12].map((level, old) => ({ id: `d${old}`, decor: level, marketing: 2 })))
         expect(sqlite.query(`select level from casino_constructions where id = 'k1'`).get()).toEqual({ level: 6 })
         // The new columns read as defaults.
-        expect(sqlite.query(`select campaigns, door, vip, rules_at as rulesAt from casino_profiles where player_id = 'd0'`).get()).toEqual({ campaigns: '[]', door: 'open', vip: 0, rulesAt: null })
+        expect(sqlite.query(`select campaigns, door, rules_at as rulesAt from casino_profiles where player_id = 'd0'`).get()).toEqual({ campaigns: '[]', door: 'open', rulesAt: null })
     })
 })
 

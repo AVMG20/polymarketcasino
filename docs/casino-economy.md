@@ -181,8 +181,7 @@ need, so the pace stayed where it was:
 | Penthouse | Gem Dig 29, Card Climb 29 |
 
 `buildBlocker` says `Reach casino level N` below it, and `No room for it: open a room or move things` when
-no owned room has a free spot. Where a game stands never changes income: the VIP room is the High Limit
-Room's games by the catalog, wherever they stand.
+no owned room has a free spot. Where a game stands never changes income.
 
 ### Placement (`shared/floor/placement.ts`)
 
@@ -251,13 +250,13 @@ The shifts are measured where each unlocks (the rooms open by then, games at lev
 specials placed). With all eight placed a maxed casino draws prestige 6.9, the old Decor-12 casino's 6.8: 38%
 Tourists, 52% Regulars, 11% High Rollers, 0.12% Whales (65/32/2.4/0.01 without them). Against the maxed casino
 before this change (Decor 12, no specials; best rules), the eight richer-guests specials stand in for Decor:
-132,300 coins a day idle against 134,200, 322,400 with every ad running against 321,600 (114,400 and 185,900
-without them). The four spend specials then add +7.5% idle (144,200) and +9.4% with every ad (351,900). Spend
+132,300 coins a day idle against 134,200 (114,400 without them); with every ad running (best rules) 298,300
+(184,600 without them). The four spend specials then add +7.5% idle (144,200) and +9.0% with every ad (325,100). Spend
 multiplies what every guest spends; prestige multiplies the prestige the tiers are
 drawn with (richer guests, not more: specials add no crowd, so only all guests ads fill the floor). Prices and
 rewards read from the full floor (campaigns, mission rewards, the rush) count every special the casino owns as
-if placed, so putting one away never makes them cheaper. A maxed rush with all twelve owned costs 88 gems (57
-without), 799 coins a gem: under the 100-gem cap, so the 1.25 premium holds (tested). At max they pay back in
+if placed, so putting one away never makes them cheaper. A maxed rush with all twelve owned costs 71 gems (45
+without), 791 coins a gem: under the 100-gem cap, so the 1.25 premium holds (tested). At max they pay back in
 16-420 hours; the sim buys one once it pays back within ten days. Placing or putting away a special accrues the
 cage up to that moment first. The visitor model gets them through `FloorView.specials` (`floorView` reads the
 placed ones).
@@ -321,15 +320,14 @@ High Limit Room opens, 1.4 a day at max, ~2 hours and ~1,000 coins each; with bo
 random good or quiet hour ±30%, day ±10%, tick ±15%; no time-of-day curve). Idle, a floor runs 47-54% full
 early and 65-73% late: never full. Each guests ad adds its own share (Flyers 12% of the seats, Billboard 18%,
 TV Ad 25%), so only all of them together fill a late floor (98-99%). Each guest rolls a tier, the door filters
-them, High Rollers and Whales take a VIP seat when the VIP room runs, everyone else a free seat; no seat,
-turned away. The tick's rate = Σ seated spend × level factor (× 1.6 in the VIP room), doubled in a gem rush,
-minus the VIP staff, never below 0. The luck is a pure function of (casino state, seed, tick); the seed is
+them, and they take a free seat; no seat, turned away. The tick's rate = Σ seated spend × level factor,
+doubled in a gem rush. The luck is a pure function of (casino state, seed, tick); the seed is
 FNV-1a of the player id salted with a server-only secret (`PNX_LUCK_SALT`, else the session secret), so the good
 hours can't be worked out from a player id. Income between two moments is reproducible and **additive** (a tick
 earns whole 1/10,000 coins, part of a tick floor(units × elapsed / tick); tested). Accrual splits where a rush
 or any campaign ends; builds finishing and rule changes accrue up to that moment first. `TycoonState.floor`
-carries the tick's seated guests, its rate, what each tier brings (`income`, bonuses and a rush in) and the
-rule costs (`costs`): Σ income − costs = perHour, to the cent. Visitors of a casino get only who is on the floor
+carries the tick's seated guests, its rate, what each tier brings (`income`, bonuses and a rush in):
+Σ income = perHour, to the cent. Visitors of a casino get only who is on the floor
 (visitors, seats, turned away), never the owner's income.
 
 **Expected income** (`expectedPerHour`, `floor.expectedPerHour`) is the same model with fractional tier counts
@@ -349,8 +347,7 @@ walks every build step of 54 stages × the rules × 7 ad mixes).
 
 A maxed casino with its eight richer-guests specials earns about 128,000 coins a day idle (132,000 under the
 best idle rules; 114,000 without any special) and 160,000 with every seat full at the default rules (no
-specials; 196,000 with all twelve owned, what campaigns and missions are priced from); with every ad running 240,000 (default rules) to 320,000 (no Tourists and the
-VIP room). A day stays within 0.89-1.15 of the mean (±6-7% sd); an hour's 10th and 90th percentile are about
+specials; 196,000 with all twelve owned, what campaigns and missions are priced from); with every ad running 240,000 (default rules) to 298,000 (no Tourists). A day stays within 0.89-1.15 of the mean (±6-7% sd); an hour's 10th and 90th percentile are about
 ±25% from the median. The cage holds 9,000 coins at Cashier Cage 0 (a new casino's 7,500 starter coins leave
 room, so it never reads "full" in the first minute), then 12,000 / 18,000 / 25,500 / 33,000 / 42,000; income
 over the capacity is lost (and recorded as lost). Collect: `POST /api/tycoon/collect` (whole coins, a `'cage'`
@@ -373,21 +370,19 @@ row; parallel collects pay once).
 Richer guests mostly come from the richer-guests specials (decorations, above). The build cards list every open tier's share
 now → next (▲ green, ▼ red) and the next tier still to open with the share it will have.
 
-**House rules** (`POST /api/tycoon/rules`, `RulesBody`: some of `door`, `vip`; typed strictly, anything else a
-400). They unlock one at a time; a new casino sees none (`house.unlocked` empty), and only the owner's reads
+**House rules** (`POST /api/tycoon/rules`, `RulesBody`: `door`; typed strictly, anything else a
+400). The door rule unlocks with the Slot Lounge; a new casino sees none (`house.unlocked` empty), and only the owner's reads
 carry `house`.
 
 | rule | unlocks with | what it does | costs |
 |---|---|---|---|
 | `door: 'limit'` | Slot Lounge | Tourists take at most a third of the seats; prestige × 1.15 | Tourists turned away on a quiet floor |
 | `door: 'closed'` | Slot Lounge | no Tourists; prestige × 1.35 | a floor that is far from full |
-| `vip` | High Limit Room | the High Limit games (wherever they stand) seat only High Rollers and Whales (×1.6 there); its seats stop drawing the everyday crowd | 10 coins an hour per VIP guest |
 
 Expected change against the default rules (idle / with the Flyers / with every ad): the limit -2% to -22% at the
 Lounge, about even idle and +6-7% with every ad from High Limit up; no Tourists -17% to -52% idle, +4% to +24%
-with every ad from High Limit up; the VIP room -10% to -19% idle, +10-14% with every ad from High Limit L5 up.
-So the Lounge runs the open door, High Limit the limit, and a casino running every ad at the top closes the
-door and opens the VIP room. A locked rule is a 403; a change is allowed ten minutes after the last
+with every ad from High Limit up. So the Lounge runs the open door, High Limit the limit, and a casino running
+every ad from High Limit up closes the door. A locked rule is a 403; a change is allowed ten minutes after the last
 (`RULES_COOLDOWN_MS`, a 429 before; guarded on `rules_at`); the same rules again change nothing.
 
 **History** (`GET /api/tycoon/history?range=24h|3d`, `HistoryResponse`). Every persisted accrual adds its hour

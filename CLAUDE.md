@@ -184,8 +184,8 @@ the backroom (Pegfall, Spiñata); everything else is built with **chips**, and a
   campaign ends itself. Persisted accruals write `casino_history` (hour by hour) when the casino is saved
   (`flushHistory`).
 - An idle floor is never full; each guests ad adds its own share of the seats (several kinds run at once,
-  `casino_profiles.campaigns`, one per kind), so only all of them fill it; wealth ads raise prestige and Whales. House rules (door, VIP; `POST /api/tycoon/rules`) unlock with the Lounge and High Limit Room
-  (locked: 403), change once per ten minutes (guarded on `rules_at`: 429), and only the owner's reads carry
+  `casino_profiles.campaigns`, one per kind), so only all of them fill it; wealth ads raise prestige and Whales. The house rule (door; `POST /api/tycoon/rules`) unlocks with the Lounge
+  (locked: 403), changes once per ten minutes (guarded on `rules_at`: 429), and only the owner's reads carry
   `house`. Every rule and ad must lose in some realistic situation, and no build step may lower expected
   income under any rules and ads (tested).
 - Gem purchases (`server/utils/tycoon-gems.ts`: skip, rush, builder, golden) follow the convert flow:

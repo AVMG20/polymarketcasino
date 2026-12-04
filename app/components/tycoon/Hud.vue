@@ -84,22 +84,20 @@ const moodTitle = computed(() => (expected.value !== null ? `Luck makes some hou
 const floorNow = computed(() => tycoon.floorNow.value)
 /** Tiers that can visit now, and the next one still to open (for the guests popover). */
 const tiers = computed(() => openTiers(floorNow.value).map(t => ({ ...t, n: tycoon.visitorTiers.value[t.id] ?? 0, odds: floorNow.value?.odds[t.id] ?? 0 })))
-/** The house rules' running costs this tick (VIP staff), taken off the rows, in whole coins as shown. */
-const ruleCosts = computed(() => Math.floor(floorNow.value?.costs ?? 0))
 /** Every tier, the locked ones too: who is in, what each spends and what they bring together. */
 const tierRows = computed(() => {
     const rows = TIERS.map((t) => {
         const open = tiers.value.find(o => o.id === t.id)
         const n = open?.n ?? 0
-        // What the tier brings this tick (level and VIP bonuses, a rush) and one guest's share of it.
+        // What the tier brings this tick (level bonuses, a rush) and one guest's share of it.
         const brings = floorNow.value?.income?.[t.id] ?? n * t.spend
         const each = n > 0 ? Math.round(brings / n) : t.spend
         return { ...t, open: !!open, n, odds: open?.odds ?? 0, brings, shown: perHour.value >= 10 ? Math.floor(brings) : brings, each, zone: t.unlockZone ? findZone(t.unlockZone)?.name ?? t.unlockZone : null }
     })
-    // Whole coins that add up: the rows minus the costs make the "now" rate the jar shows
+    // Whole coins that add up: the rows make the "now" rate the jar shows
     // (largest remainder: the coins rounding dropped go to the rows that lost the most).
     if (perHour.value >= 10 && rows.some(r => r.brings > 0)) {
-        let left = Math.floor(perHour.value) + ruleCosts.value - rows.reduce((sum, r) => sum + r.shown, 0)
+        let left = Math.floor(perHour.value) - rows.reduce((sum, r) => sum + r.shown, 0)
         const order = rows.filter(r => r.brings > 0).sort((a, b) => (left > 0 ? (b.brings - b.shown) - (a.brings - a.shown) : (a.brings - a.shown) - (b.brings - b.shown)))
         for (let i = 0; left !== 0 && order.length && i < order.length * 3; i++) {
             const row = order[i % order.length]!
@@ -295,10 +293,6 @@ useEventListener('keydown', (event: KeyboardEvent) => {
                       <span class="g-num text-right" :class="t.brings ? 'text-[#7ee08f]' : 'text-[var(--g-muted)]'">{{ t.brings ? `${formatCoins(t.shown)}/h` : '–' }}</span>
                     </template>
                     <span v-else class="col-span-3 truncate text-right text-[12px] font-semibold text-[var(--g-muted)]">🔒 {{ t.zone }}</span>
-                  </p>
-                  <p v-if="ruleCosts > 0" class="grid grid-cols-[1fr_2rem_3.5rem_4rem] items-center gap-x-1.5 border-t border-white/10 py-1" title="The VIP room's staff, paid from what the guests bring">
-                    <span class="font-semibold">House rules</span><span /><span />
-                    <span class="g-num text-right text-[#ff8a8a]">−{{ formatCoins(ruleCosts) }}/h</span>
                   </p>
                   <p v-if="tycoon.rushActive.value" class="pt-0.5 text-right text-[11px] font-semibold text-[#ff9a2e]">Big Spenders: every guest ×2</p>
                 </div>

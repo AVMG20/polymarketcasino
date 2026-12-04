@@ -243,12 +243,11 @@ export const casinoProfiles = sqliteTable('casino_profiles', {
     lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),
     lastSeen: text('last_seen', { mode: 'json' }).$type<Record<string, unknown>>(),
     /**
-     * House rules (shared/visitors.ts): the door (open, limit, closed) and the
-     * VIP room. `rules_at` is the last change: the next is allowed
+     * House rules (shared/visitors.ts): the door (open, limit, closed).
+     * `rules_at` is the last change: the next is allowed
      * RULES_COOLDOWN_MS later (the update is guarded on it).
      */
     door: text('door', { enum: ['open', 'limit', 'closed'] }).notNull().default('open'),
-    vip: integer('vip', { mode: 'boolean' }).notNull().default(false),
     rulesAt: integer('rules_at', { mode: 'timestamp_ms' }),
     /**
      * Where games were moved or first built: { slug: { x, y } } origin tiles

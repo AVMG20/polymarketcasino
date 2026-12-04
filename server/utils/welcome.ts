@@ -59,8 +59,7 @@ function snapshotOf(state: TycoonState, rules: HouseRules): Snapshot {
 function readRules(raw: unknown): HouseRules {
     const r = raw && typeof raw === 'object' ? raw as Partial<HouseRules> : {}
     return {
-        door: DOOR_RULES.includes(r.door as HouseRules['door']) ? r.door as HouseRules['door'] : DEFAULT_RULES.door,
-        vip: r.vip === true
+        door: DOOR_RULES.includes(r.door as HouseRules['door']) ? r.door as HouseRules['door'] : DEFAULT_RULES.door
     }
 }
 

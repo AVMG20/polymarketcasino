@@ -1,0 +1,1 @@
+ALTER TABLE `casino_profiles` DROP COLUMN `vip`;

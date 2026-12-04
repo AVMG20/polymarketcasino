@@ -200,7 +200,7 @@ export function useTycoon() {
     const waiting = computed(() => floorNow.value?.turnedAway ?? 0)
     /** Share of the seats in use, 0..1. */
     const occupied = computed(() => (seats.value > 0 ? Math.min(1, visitors.value / seats.value) : 0))
-    /** Coins an hour this tick (luck included, rule costs taken off; a rush doubles it). */
+    /** Coins an hour this tick (luck included; a rush doubles it). */
     const perHour = computed(() => floorNow.value?.perHour ?? 0)
     /** Coins an hour on average for this build and these rules (no luck). */
     const expectedPerHour = computed(() => floorNow.value?.expectedPerHour ?? 0)

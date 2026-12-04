@@ -99,7 +99,7 @@ function blankState(over: Partial<import('../shared/tycoon').TycoonState> = {}):
         constructions: [],
         builders: 1,
         cage: { stored: 0, capacity: T.cageCapacity(0), perHour: 0 },
-        floor: { visitors: { tourist: 0, regular: 0, highroller: 0, whale: 0 }, seats: 0, turnedAway: 0, perHour: 0, income: { tourist: 0, regular: 0, highroller: 0, whale: 0 }, costs: 0, expectedPerHour: 0, odds: { tourist: 1, regular: 0, highroller: 0, whale: 0 }, tickEndsAt: 0 },
+        floor: { visitors: { tourist: 0, regular: 0, highroller: 0, whale: 0 }, seats: 0, turnedAway: 0, perHour: 0, income: { tourist: 0, regular: 0, highroller: 0, whale: 0 }, expectedPerHour: 0, odds: { tourist: 1, regular: 0, highroller: 0, whale: 0 }, tickEndsAt: 0 },
         rushUntil: null,
         campaign: null,
         golden: [],

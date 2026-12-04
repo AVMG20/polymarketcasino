@@ -230,7 +230,7 @@ function fromRow(row: ProfileRow, constructions: ConstructionRow[], decor: Decor
         rushUntil: row.rushUntil?.getTime() ?? null,
         campaigns: campaignsFromRow(row),
         constructions: constructions.filter(known).sort((a, b) => a.readyAt.getTime() - b.readyAt.getTime()),
-        rules: { door: DOOR_RULES.includes(row.door) ? row.door : 'open', vip: !!row.vip },
+        rules: { door: DOOR_RULES.includes(row.door) ? row.door : 'open' },
         rulesAt: row.rulesAt?.getTime() ?? null,
         placements,
         // Only a built game can be away (a guard against an odd row: anything else stands on the floor).
@@ -538,7 +538,7 @@ export function peekCasino(playerId: string, now = Date.now(), ex: DbExecutor = 
     const { row, constructions, decor } = loadRows(ex, playerId)
     const casino = row
         ? fromRow(row, constructions, decor, record)
-        : fromRow({ ...newProfile(playerId, now), rushUntil: null, campaign: null, campaignUntil: null, campaigns: [], avatar: {}, skins: {}, lastSeenAt: null, lastSeen: null, door: 'open', vip: false, rulesAt: null, placements: {}, createdAt: new Date(now) } as ProfileRow, [], [], record)
+        : fromRow({ ...newProfile(playerId, now), rushUntil: null, campaign: null, campaignUntil: null, campaigns: [], avatar: {}, skins: {}, lastSeenAt: null, lastSeen: null, door: 'open', rulesAt: null, placements: {}, createdAt: new Date(now) } as ProfileRow, [], [], record)
     if (recordFrom !== undefined) casino.recordFrom = recordFrom
     applyFinished(casino, casino.constructions.filter(c => c.readyAt.getTime() <= now))
     grantFurniture(casino, null)
@@ -802,7 +802,7 @@ export async function startCampaign(playerId: string, id: CampaignId, now = Date
     return { state: getTycoonState(playerId, now), coins: null, gems: null, collected: 0, stars: starOf(stars, playerId) }
 }
 
-/** POST /api/tycoon/rules body: some of `door` (open, limit, closed) and `vip` (boolean). Anything else is a 400. */
+/** POST /api/tycoon/rules body: `door` (open, limit, closed). Anything else is a 400. */
 export function parseRulesBody(body: unknown): RulesBody {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw createError({ statusCode: 400, statusMessage: 'Send the rules to change' })
     const input = body as Record<string, unknown>
@@ -810,9 +810,9 @@ export function parseRulesBody(body: unknown): RulesBody {
     if (!keys.length) throw createError({ statusCode: 400, statusMessage: 'Send the rules to change' })
     const rules: RulesBody = {}
     for (const key of keys) {
-        if (key !== 'door' && key !== 'vip') throw createError({ statusCode: 400, statusMessage: `Unknown rule ${key.slice(0, 20)}` })
+        if (key !== 'door') throw createError({ statusCode: 400, statusMessage: `Unknown rule ${key.slice(0, 20)}` })
         if (!isRuleValue(key, input[key])) {
-            throw createError({ statusCode: 400, statusMessage: key === 'door' ? 'door is open, limit or closed' : `${key} is true or false` })
+            throw createError({ statusCode: 400, statusMessage: 'door is open, limit or closed' })
         }
         (rules as Record<HouseRuleId, unknown>)[key] = input[key]
     }
@@ -834,12 +834,12 @@ export function setHouseRules(playerId: string, body: RulesBody, now = Date.now(
             if (!open.includes(rule)) throw createError({ statusCode: 403, statusMessage: `Open the ${findZone(ruleZone(rule))?.name ?? 'next zone'} first` })
         }
         const next: HouseRules = { ...casino.rules, ...body }
-        if (next.door === casino.rules.door && next.vip === casino.rules.vip) return
+        if (next.door === casino.rules.door) return
         const ready = casino.rulesAt === null ? now : casino.rulesAt + RULES_COOLDOWN_MS
         if (now < ready) throw createError({ statusCode: 429, statusMessage: `The rules can change again in ${Math.ceil((ready - now) / 60_000)} min` })
         accrueCage(casino, now)
         const changed = tx.update(casinoProfiles)
-            .set({ door: next.door, vip: next.vip, rulesAt: new Date(now), cageStored: casino.cageStored, cageAt: new Date(casino.cageAt) })
+            .set({ door: next.door, rulesAt: new Date(now), cageStored: casino.cageStored, cageAt: new Date(casino.cageAt) })
             .where(and(
                 eq(casinoProfiles.playerId, playerId),
                 or(isNull(casinoProfiles.rulesAt), lte(casinoProfiles.rulesAt, new Date(now - RULES_COOLDOWN_MS)))

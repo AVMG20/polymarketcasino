@@ -87,7 +87,7 @@ export const GEM_COLOR = '#5fe3c0'
 const fillPct = (share: number) => `${Math.round(share * 100)}%`
 /** The campaign the next Marketing level unlocks, if any. */
 const unlockedAt = (level: number) => CAMPAIGNS.find(c => c.requiresMarketing > 0 && c.requiresMarketing === level) ?? null
-const RULE_NAMES: Record<string, string> = { door: 'Door policy', vip: 'VIP room' }
+const RULE_NAMES: Record<string, string> = { door: 'Door policy' }
 /** What each Hospitality level adds. */
 
 /** The tile badge of a wealth step: the share of richer guests (above Tourists) after it (▲), the title says now → next. */

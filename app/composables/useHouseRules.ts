@@ -1,11 +1,10 @@
 import type { Component } from 'vue'
-import { Crown, DoorOpen } from 'lucide-vue-next'
+import { DoorOpen } from 'lucide-vue-next'
 import type { HouseRuleId, HouseRuleOption, RulesBody } from '#shared/visitors'
 
 /** What the rules panel calls each rule. */
 export const RULE_INFO: Record<HouseRuleId, { name: string, icon: Component, color: string }> = {
-    door: { name: 'Door policy', icon: DoorOpen, color: '#4aa6ff' },
-    vip: { name: 'VIP room', icon: Crown, color: '#ffc93a' }
+    door: { name: 'Door policy', icon: DoorOpen, color: '#4aa6ff' }
 }
 
 const SEEN_KEY = 'tycoon:rules-seen'

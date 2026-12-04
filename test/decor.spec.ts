@@ -452,7 +452,7 @@ describe('decorations on the server', () => {
     it('leaves a Decor level from before it left out of "while you were away"', () => {
         const id = builtPlayer()
         const t0 = Date.now()
-        const snap = { at: t0, cage: 0, zones: ALL_ZONES, games: { plinko: 1 }, upgrades: { decor: 4 }, constructions: [{ kind: 'upgrade', id: 'decor', level: 5, readyAt: t0 + 60_000 }, { kind: 'upgrade', id: 'cage', level: 1, readyAt: t0 + 60_000 }], rushUntil: null, campaigns: [], rules: { door: 'open', vip: false } }
+        const snap = { at: t0, cage: 0, zones: ALL_ZONES, games: { plinko: 1 }, upgrades: { decor: 4 }, constructions: [{ kind: 'upgrade', id: 'decor', level: 5, readyAt: t0 + 60_000 }, { kind: 'upgrade', id: 'cage', level: 1, readyAt: t0 + 60_000 }], rushUntil: null, campaigns: [], rules: { door: 'open' } }
         db.update(casinoProfiles).set({ lastSeenAt: new Date(t0), lastSeen: snap }).where(eq(casinoProfiles.playerId, id)).run()
         const away = getTycoonState(id, t0 + 3 * HOUR, { welcome: true }).welcome!
         expect(away.finished).toEqual([{ kind: 'upgrade', id: 'cage', level: 1 }])

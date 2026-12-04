@@ -692,7 +692,7 @@ function simulate(profile: Profile): Result {
 }
 
 function ruleKey(rules: HouseRules): string {
-    return [rules.door !== 'open' ? `door:${rules.door}` : '', rules.vip ? 'vip' : ''].filter(Boolean).join('+') || 'none'
+    return rules.door !== 'open' ? `door:${rules.door}` : 'none'
 }
 
 const results = PROFILES.map(simulate)
@@ -772,7 +772,7 @@ const seated = (v: FloorView, at?: number) => {
 
 // How full the floor is: idle, with each ad on its own, with every ad it can run, and under each house rule.
 console.log('\nFloor fill by stage (expected share of seats taken; ads at the stage\'s Marketing level):')
-console.log(`${'stage'.padEnd(13)}${['idle', ...CAMPAIGNS.map(c => c.id), 'all ads', 'limit T', 'no T', 'VIP'].map(h => pad(h, 9)).join('')}`)
+console.log(`${'stage'.padEnd(13)}${['idle', ...CAMPAIGNS.map(c => c.id), 'all ads', 'limit T', 'no T'].map(h => pad(h, 9)).join('')}`)
 for (const { name, state: stage } of STAGES) {
     const open = unlockedRules(stage)
     const cells = [
@@ -780,8 +780,7 @@ for (const { name, state: stage } of STAGES) {
         ...CAMPAIGNS.map(c => (campaignBlocker(stage, c.id, 0) ? NaN : seated(withAds(stage, [c.id]), 0))),
         seated(withAds(stage, CAMPAIGNS.map(c => c.id)), 0),
         open.includes('door') ? seated({ ...view(stage), rules: { ...DEFAULT_RULES, door: 'limit' } }) : NaN,
-        open.includes('door') ? seated({ ...view(stage), rules: { ...DEFAULT_RULES, door: 'closed' } }) : NaN,
-        open.includes('vip') ? seated({ ...view(stage), rules: { ...DEFAULT_RULES, vip: true } }) : NaN
+        open.includes('door') ? seated({ ...view(stage), rules: { ...DEFAULT_RULES, door: 'closed' } }) : NaN
     ]
     console.log(`${name.padEnd(13)}${cells.map(c => pad(Number.isNaN(c) ? '-' : `${Math.round(c * 100)}%`, 9)).join('')}`)
 }
@@ -914,7 +913,7 @@ for (const { name, state: stage } of STAGES.filter((_, i) => i % 3 !== 1)) {
 // Each house rule against the default rules, by stage: idle / Flyers / every ad the stage
 // can run. Every option should lose somewhere.
 console.log('\nHouse rules by stage (expected change vs the default rules, %: idle / Flyers / all ads):')
-console.log(`${'stage'.padEnd(13)}${['limit Tourists', 'no Tourists', 'VIP room'].map(h => h.padEnd(20)).join('')}best idle / best with all ads`)
+console.log(`${'stage'.padEnd(13)}${['limit Tourists', 'no Tourists'].map(h => h.padEnd(20)).join('')}best idle / best with all ads`)
 for (const { name, state: stage } of STAGES) {
     const open = unlockedRules(stage)
     const views = [view(stage), withAds(stage, ['flyers']), withAds(stage, CAMPAIGNS.map(c => c.id))]
@@ -922,7 +921,7 @@ for (const { name, state: stage } of STAGES) {
         ? '-'
         : views.map(v => `${Math.round((expectedPerHour({ ...v, rules: { ...DEFAULT_RULES, ...rules } }, 0) / expectedPerHour({ ...v, rules: DEFAULT_RULES }, 0) - 1) * 100)}`).join(' / ')
     const best = (v: FloorView) => ruleKey(ruleCombos(stage).map(rules => ({ rules, coins: expectedPerHour({ ...v, rules }, 0) })).sort((a, b) => b.coins - a.coins)[0]!.rules)
-    console.log(`${name.padEnd(13)}${[cell({ door: 'limit' }, 'door'), cell({ door: 'closed' }, 'door'), cell({ vip: true }, 'vip')].map(c => c.padEnd(20)).join('')}${best(views[0]!)} / ${best(views[2]!)}`)
+    console.log(`${name.padEnd(13)}${[cell({ door: 'limit' }, 'door'), cell({ door: 'closed' }, 'door')].map(c => c.padEnd(20)).join('')}${best(views[0]!)} / ${best(views[2]!)}`)
 }
 
 console.log('\nRules the players ran (hours, by the newest zone open):')

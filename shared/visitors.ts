@@ -4,7 +4,7 @@
  * and the logic are filled in by the income model work.
  *
  * Income = the guests seated on the floor × what each tier spends an hour
- * (× the seat's game level bonus), minus running costs of the house rules.
+ * (× the seat's game level bonus).
  * Every 15 minutes (a tick) guests arrive and each rolls a tier; the luck
  * is a pure function of (casino state, player, tick), so accrual between
  * any two moments is reproducible and additive.
@@ -33,13 +33,11 @@ export type DoorRule = 'open' | 'limit' | 'closed'
 export interface HouseRules {
     /** Who gets in: everyone, Tourists capped at a share of the seats, or no Tourists. */
     door: DoorRule
-    /** The High Limit Room's games (wherever they stand) seat only High Rollers and Whales, who spend more there; staff cost per VIP guest. */
-    vip: boolean
 }
 
 export type HouseRuleId = keyof HouseRules
 
-export const DEFAULT_RULES: HouseRules = { door: 'open', vip: false }
+export const DEFAULT_RULES: HouseRules = { door: 'open' }
 
 /** What the floor looks like now (`TycoonState.floor`). */
 export interface FloorNow {
@@ -48,12 +46,10 @@ export interface FloorNow {
     seats: number
     /** Guests who came this tick and found no seat (or were kept out by the door). */
     turnedAway: number
-    /** Coins an hour at the current tick (luck included, costs taken off): Σ income − costs, never below 0. */
+    /** Coins an hour at the current tick (luck included): Σ income. */
     perHour: number
-    /** Coins an hour each tier brings this tick (level and VIP bonuses and a rush included). */
+    /** Coins an hour each tier brings this tick (level bonuses and a rush included). */
     income: VisitorCounts
-    /** The house rules' running costs an hour this tick (VIP staff). */
-    costs: number
     /** Coins an hour on average for this build and these rules (no luck): what prices and previews use. */
     expectedPerHour: number
     /** Share of arrivals per unlocked tier, 0..1 (sums to 1). */
@@ -66,7 +62,7 @@ export interface FloorNow {
 export interface HouseRuleOption {
     rule: HouseRuleId
     /** The value this option sets. */
-    value: boolean | DoorRule
+    value: DoorRule
     label: string
     /** One line: what it does and what it costs. */
     description: string
@@ -96,7 +92,7 @@ export interface HistoryHour {
     at: number
     /** Average seated guests per tier over the hour. */
     visitors: VisitorCounts
-    /** Coins earned into the cage this hour (after costs, before the cage cap). */
+    /** Coins earned into the cage this hour (before the cage cap). */
     income: number
     /** Coins the full cage had no room for. */
     lost: number
@@ -136,11 +132,9 @@ export interface NotableGuest {
 // - A tick (TICK_MS): the crowd is seats × FILL × (1 + BRAND × Marketing) × the
 //   ads (each fills a share of the empty seats), times a mood: a random good or
 //   quiet hour, a random day and a little per tick (no time-of-day curve). That
-//   many guests arrive, each rolls a tier, the door rule filters them, High
-//   Rollers and Whales take a VIP seat when the VIP room runs, everyone else
-//   takes a free seat first come; no seat, turned away.
-// - The tick's rate: Σ seated spend × level bonus (× the VIP room's bonus),
-//   doubled in a rush, minus the house rules' running costs, never below 0.
+//   many guests arrive, each rolls a tier, the door rule filters them and
+//   they take a free seat first come; no seat, turned away.
+// - The tick's rate: Σ seated spend × level bonus, doubled in a rush.
 // - Luck is a pure function of (casino state, player seed, tick), so income
 //   between any two moments is reproducible, and additive: a tick earns whole
 //   units of 1/10,000 coin, and part of a tick earns floor(units × elapsed /
@@ -205,23 +199,15 @@ export const VISITOR_MODEL = {
     /** Hospitality (eight levels, from free drinks to a private chef): each level × (1 + this) guests and × (1 + hospitalityPrestige) prestige. */
     hospitalityCrowd: 0.035,
     hospitalityPrestige: 0.03,
-    /** The VIP room: High Rollers and Whales spend this much more there, at a staff cost an hour per VIP guest. */
-    vipSpend: 1.6,
-    vipStaff: 10,
     /** The door's limit: Tourists take at most this share of the seats. */
     touristShare: 1 / 3,
     /** A gem rush multiplies what guests spend. */
     rush: 2
 }
 
-const RICH = 2
-/** The room the VIP rule reserves for High Rollers and Whales. */
-export const VIP_ZONE: ZoneId = 'highlimit'
-
 /** House rules unlock one at a time, each with a zone (in this order). */
 export const RULE_UNLOCKS: readonly { rule: HouseRuleId, zone: ZoneId }[] = [
-    { rule: 'door', zone: 'lounge' },
-    { rule: 'vip', zone: 'highlimit' }
+    { rule: 'door', zone: 'lounge' }
 ]
 
 export const DOOR_RULES: readonly DoorRule[] = ['open', 'limit', 'closed']
@@ -367,16 +353,8 @@ interface Prepared {
     odds: number[]
     cumulative: number[]
     spends: number[]
-    general: number
-    vip: number
-    /**
-     * Spend factor of each general and each VIP seat (VIP bonus included), best
-     * first. Guests spread over the general seats (every seat as likely, so every
-     * level counts: `gAverage`); the VIP room's few rich guests take its best seats.
-     */
-    gSeats: number[]
-    vSeats: number[]
-    gAverage: number
+    /** The average spend factor of the seats: guests spread over them (every seat as likely, so every level counts). */
+    seatFactor: number
     seats: number
     /** Arrivals a tick before the mood (Whales included). */
     crowd: number
@@ -390,25 +368,16 @@ interface Prepared {
 
 function prepare(view: FloorView, at?: number): Prepared {
     const m = VISITOR_MODEL
-    const zones = zonesOf(view)
     const rules = rulesOf(view)
-    // The VIP room is the High Limit Room (where the rule unlocks): its games by the catalog, wherever
-    // they stand, so moving a machine never changes income. Moving it up to a newer, emptier
-    // room would make opening the Penthouse cost income.
-    const vipZone = rules.vip && zones.includes(VIP_ZONE) ? VIP_ZONE : null
-    const gSeats: number[] = []
-    const vSeats: number[] = []
+    const factors: number[] = []
     for (const game of TYCOON_GAMES) {
         const level = Math.min(5, Math.floor(view.games[game.slug] ?? 0))
         if (level < 1) continue
         const factor = m.levelSpend[level - 1] ?? 1
-        const into = game.zone === vipZone ? vSeats : gSeats
-        for (let i = seatsOf(game.slug, level); i > 0; i--) into.push(game.zone === vipZone ? factor * m.vipSpend : factor)
+        for (let i = seatsOf(game.slug, level); i > 0; i--) factors.push(factor)
     }
-    gSeats.sort((a, b) => b - a)
-    vSeats.sort((a, b) => b - a)
-    const general = gSeats.length
-    const vip = vSeats.length
+    factors.sort((a, b) => b - a)
+    const seats = factors.length
     const odds = tierOdds(view, at)
     const list = VISITOR_TIER_IDS.map(id => odds[id])
     let acc = 0
@@ -420,23 +389,17 @@ function prepare(view: FloorView, at?: number): Prepared {
     const others = 1 - list[3]!
     const cumulativeOthers = cumulative.slice(0, 3).map(c => (others > 0 ? Math.min(1, c / others) : 1))
     cumulativeOthers[2] = 1
-    // The VIP room seats only the rich: the everyday crowd comes for the other seats. A better
-    // casino (prestige, wealth ads included) draws more of them; Marketing too.
+    // A better casino (prestige, wealth ads included) draws more guests; Marketing too.
     const p = prestige(view) * wealthAt(view, at).prestige
-    const idle = general * m.fill * p ** m.fillPrestige * (1 + m.smallFloor * m.smallSeats / (m.smallSeats + general))
+    const idle = seats * m.fill * p ** m.fillPrestige * (1 + m.smallFloor * m.smallSeats / (m.smallSeats + seats))
         * (1 + m.brand * Math.max(0, view.upgrades.marketing ?? 0)) * (1 + m.hospitalityCrowd * Math.max(0, view.upgrades.hospitality ?? 0))
     // Guests ads each bring their own share of the seats, so only all of them together fill the floor.
-    const crowd = idle + general * adsAt(view, at)
-    const seats = general + vip
+    const crowd = idle + seats * adsAt(view, at)
     return {
         odds: list,
         cumulative,
         spends: VISITOR_TIERS.map(tier => tier.spend * (1 + Math.max(0, view.specials?.spend ?? 0))),
-        general,
-        vip,
-        gSeats,
-        vSeats,
-        gAverage: general > 0 ? gSeats.reduce((a, b) => a + b, 0) / general : 1,
+        seatFactor: seats > 0 ? factors.reduce((a, b) => a + b, 0) / seats : 1,
         seats,
         crowd,
         cumulativeOthers,
@@ -469,11 +432,9 @@ export interface TickRoll {
     visitors: VisitorCounts
     seated: number
     turnedAway: number
-    /** What the seated guests spend an hour (before a rush and costs). */
+    /** What the seated guests spend an hour (before a rush). */
     gross: number
-    /** Running costs an hour (VIP staff). */
-    costs: number
-    /** Coins an hour into the cage: gross × rush − costs, never below 0. */
+    /** Coins an hour into the cage: gross × rush. */
     rate: number
     /** Seated whales, and each one's stay. */
     whales: number
@@ -519,24 +480,18 @@ function whalesAt(p: Prepared, seed: number, tick: number): Omit<WhaleStay, 'spe
 }
 
 function roll(p: Prepared, seed: number, tick: number): TickRoll {
-    const m = VISITOR_MODEL
     const seatedBy = [0, 0, 0, 0]
     const byTier = [0, 0, 0, 0]
-    let away = 0, vipUsed = 0, genUsed = 0, gross = 0
-    // Whales already here keep their seats (the best ones; VIP first), then the tick's other guests come in.
+    let away = 0, seated = 0, gross = 0
+    // Whales already here keep their seats, then the tick's other guests come in.
     const whaleStays: WhaleStay[] = []
     for (const whale of whalesAt(p, seed, tick)) {
-        let factor: number
-        if (vipUsed < p.vip) factor = p.vSeats[vipUsed++]!
-        else if (genUsed < p.general) {
-            genUsed++
-            factor = p.gAverage
-        }
-        else {
+        if (seated >= p.seats) {
             away++
             continue
         }
-        const spend = p.spends[3]! * factor
+        seated++
+        const spend = p.spends[3]! * p.seatFactor
         seatedBy[3]!++
         byTier[3]! += spend
         gross += spend
@@ -551,29 +506,21 @@ function roll(p: Prepared, seed: number, tick: number): TickRoll {
             away++
             continue
         }
-        let factor: number
-        if (k >= RICH && vipUsed < p.vip) factor = p.vSeats[vipUsed++]!
-        else if (genUsed < p.general) {
-            genUsed++
-            factor = p.gAverage
-        }
-        else {
+        if (seated >= p.seats) {
             away++
             continue
         }
+        seated++
         seatedBy[k]!++
-        byTier[k]! += p.spends[k]! * factor
-        gross += p.spends[k]! * factor
+        byTier[k]! += p.spends[k]! * p.seatFactor
+        gross += p.spends[k]! * p.seatFactor
     }
-    const seated = vipUsed + genUsed
-    const costs = m.vipStaff * vipUsed
     return {
         visitors: { tourist: seatedBy[0]!, regular: seatedBy[1]!, highroller: seatedBy[2]!, whale: seatedBy[3]! },
         seated,
         turnedAway: away,
         gross,
-        costs,
-        rate: Math.max(0, gross * p.rush - costs),
+        rate: gross * p.rush,
         whales: seatedBy[3]!,
         whaleStays,
         byTier: byTier.map(v => v * p.rush)
@@ -596,42 +543,20 @@ interface Fluid {
     seated: number
     turnedAway: number
     gross: number
-    costs: number
     rate: number
 }
 
 function fluid(p: Prepared, n: number): Fluid {
-    const m = VISITOR_MODEL
     const a = p.odds.map(q => q * n)
     const touristsIn = Math.min(a[0]!, p.touristCap)
-    const rich = a[2]! + a[3]!
-    const vipIn = Math.min(rich, p.vip)
-    const inVip = rich > 0 ? vipIn / rich : 0
-    const demand = touristsIn + a[1]! + rich - vipIn
-    const share = demand > 0 ? Math.min(1, p.general / demand) : 0
-    const visitors = [touristsIn * share, a[1]! * share, a[2]! * (inVip + (1 - inVip) * share), a[3]! * (inVip + (1 - inVip) * share)]
+    const demand = touristsIn + a[1]! + (a[2]! + a[3]!)
+    const share = demand > 0 ? Math.min(1, p.seats / demand) : 0
+    const visitors = [touristsIn * share, a[1]! * share, a[2]! * share, a[3]! * share]
     const seated = visitors.reduce((s, v) => s + v, 0)
-    // Guests spread over the general seats; the VIP room's take its best seats first.
-    const gM = p.gAverage
-    const vM = topAverage(p.vSeats, vipIn)
+    // Guests spread over the seats.
     let gross = 0
-    for (let k = 0; k < 4; k++) {
-        const vipPart = k >= RICH ? a[k]! * inVip : 0
-        gross += p.spends[k]! * (vipPart * vM + (visitors[k]! - vipPart) * gM)
-    }
-    const costs = m.vipStaff * vipIn
-    return { visitors, seated, turnedAway: Math.max(0, n - seated), gross, costs, rate: Math.max(0, gross * p.rush - costs) }
-}
-
-/** The average of the best `n` (fractional) of `factors` (sorted best first). */
-function topAverage(factors: readonly number[], n: number): number {
-    if (!(n > 0) || !factors.length) return 1
-    const whole = Math.min(factors.length, Math.floor(n))
-    let sum = 0
-    for (let i = 0; i < whole; i++) sum += factors[i]!
-    const part = Math.min(n, factors.length) - whole
-    if (part > 0) sum += factors[whole]! * part
-    return sum / Math.min(n, factors.length)
+    for (let k = 0; k < 4; k++) gross += p.spends[k]! * (visitors[k]! * p.seatFactor)
+    return { visitors, seated, turnedAway: Math.max(0, n - seated), gross, rate: gross * p.rush }
 }
 
 /** Mood points averaged by the expectation (midpoints of equal slices of each uniform spread). */
@@ -825,7 +750,6 @@ export function ruleCombos(view: Pick<FloorView, 'zones' | 'games'>): HouseRules
     const open = unlockedRules(view)
     let combos: HouseRules[] = [{ ...DEFAULT_RULES }]
     if (open.includes('door')) combos = combos.flatMap(r => DOOR_RULES.map(door => ({ ...r, door })))
-    if (open.includes('vip')) combos = combos.flatMap(r => [r, { ...r, vip: true }])
     return combos
 }
 
@@ -846,14 +770,14 @@ export interface HourPiece {
     guestHours: VisitorCounts
     /** Milliseconds of the hour covered. */
     ms: number
-    /** Coins earned (after costs, before the cage cap). */
+    /** Coins earned (before the cage cap). */
     income: number
     /** Coins a full cage had no room for. */
     lost: number
 }
 
 export interface FloorRun {
-    /** Coins earned over the stretch (after costs, before the cage cap). */
+    /** Coins earned over the stretch (before the cage cap). */
     income: number
     /** Coins in the cage after (with `cage`; else 0). */
     stored: number
@@ -961,19 +885,17 @@ export function floorNow(view: FloorView, seed: number, now: number): FloorNow {
     const tick = tickOf(now)
     const r = roll(p, seed, tick)
     const odds = tierOdds(view, now)
-    // Rounded to cents first, so the tiers less the costs add up to perHour exactly.
+    // Rounded to cents first, so the tiers add up to perHour exactly.
     const cents = (v: number) => Math.round(v * 100)
     const income = emptyCounts()
     VISITOR_TIER_IDS.forEach((id, k) => { income[id] = cents(r.byTier[k]!) / 100 })
-    const costs = cents(r.costs) / 100
     const total = VISITOR_TIER_IDS.reduce((sum, id) => sum + cents(income[id]), 0)
     return {
         visitors: r.visitors,
         seats: p.seats,
         turnedAway: r.turnedAway,
-        perHour: Math.max(0, total - cents(costs)) / 100,
+        perHour: total / 100,
         income,
-        costs,
         expectedPerHour: Math.round(expectedOf(p).perHour * 100) / 100,
         odds,
         tickEndsAt: (tick + 1) * TICK_MS
@@ -990,9 +912,7 @@ interface RuleText {
 const RULE_TEXT: Record<string, RuleText> = {
     'door:open': { label: 'Open door', description: 'Everyone gets in.' },
     'door:limit': { label: 'Limit Tourists', description: 'Tourists take at most a third of the seats: more room for richer guests on a busy floor, empty seats on a quiet one.' },
-    'door:closed': { label: 'No Tourists', description: 'Tourists stay out: only richer guests take the seats. A quiet floor stays half empty.' },
-    'vip:false': { label: 'No VIP room', description: 'The High Limit games seat everyone.' },
-    'vip:true': { label: 'VIP room', description: `The High Limit games (Baccarat, Casino Hold'em, Aether Gates), wherever they stand, seat only High Rollers and Whales, who spend ${Math.round((VISITOR_MODEL.vipSpend - 1) * 100)}% more there; ${VISITOR_MODEL.vipStaff} coins an hour staff per VIP guest. The room stops drawing the everyday crowd, so it pays on a busy floor.` }
+    'door:closed': { label: 'No Tourists', description: 'Tourists stay out: only richer guests take the seats. A quiet floor stays half empty.' }
 }
 
 /** The rules panel (`TycoonState.house`): unlocked rules, their options with live expected deltas, the cooldown. */
@@ -1002,8 +922,7 @@ export function houseState(view: FloorView, now: number, rulesAt: number | null)
     const base = expectedPerHour({ ...view, rules }, now)
     const options: HouseRuleOption[] = []
     for (const rule of unlocked) {
-        const values: (boolean | DoorRule)[] = rule === 'door' ? [...DOOR_RULES] : [false, true]
-        for (const value of values) {
+        for (const value of DOOR_RULES) {
             const next = { ...rules, [rule]: value } as HouseRules
             const text = RULE_TEXT[`${rule}:${String(value)}`]!
             options.push({
@@ -1022,5 +941,5 @@ export function houseState(view: FloorView, now: number, rulesAt: number | null)
 
 /** Whether `value` is a valid setting of `rule`. */
 export function isRuleValue(rule: HouseRuleId, value: unknown): boolean {
-    return rule === 'door' ? DOOR_RULES.includes(value as DoorRule) : typeof value === 'boolean'
+    return rule === 'door' && DOOR_RULES.includes(value as DoorRule)
 }

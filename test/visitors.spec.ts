@@ -22,7 +22,7 @@ const DAY = 24 * HOUR
 /** A fixed moment on an hour boundary, so tests don't depend on the clock. */
 const T0 = 20_000 * DAY
 
-const ALL_RULES: HouseRules[] = DOOR_RULES.flatMap(door => [false, true].map(vip => ({ door, vip })))
+const ALL_RULES: HouseRules[] = DOOR_RULES.map(door => ({ door }))
 
 /** Levels of an upgrade the open zones allow, at most `cap`. */
 function allowed(id: UpgradeId, open: readonly string[], cap: number): number {
@@ -264,7 +264,7 @@ describe('visitor model', () => {
         expect(queued.from).toBe(at + 5 * HOUR)
     })
 
-    it('caps Tourists at the door and keeps the VIP room for High Rollers and Whales', () => {
+    it('caps Tourists at the door', () => {
         const busy = { ...stage('penthouse', 3, 4), campaigns: running(['flyers', 'billboard', 'tv']) }
         const seed = seedOf('door')
         const seats = expectedFloor(busy).seats
@@ -274,18 +274,14 @@ describe('visitor model', () => {
             expect(limit.visitors.tourist).toBeLessThanOrEqual(Math.floor(seats / 3))
             const closed = rollAt({ ...busy, rules: { ...DEFAULT_RULES, door: 'closed' } }, seed, at)
             expect(closed.visitors.tourist).toBe(0)
-            const vip = rollAt({ ...busy, rules: { ...DEFAULT_RULES, vip: true } }, seed, at)
-            // The High Limit Room's seats hold only the rich: everyone else fits in the other seats.
-            const highLimit = TYCOON_GAMES.filter(g => g.zone === 'highlimit').reduce((sum, g) => sum + expectedFloor({ zones: ['highlimit'], games: { [g.slug]: 3 }, upgrades: {} }).seats, 0)
-            expect(vip.visitors.tourist + vip.visitors.regular).toBeLessThanOrEqual(seats - highLimit)
         }
         // A locked rule does nothing.
         const pit = stage('pit', 3)
-        expect(expectedPerHour({ ...pit, rules: { door: 'closed', vip: true } })).toBe(expectedPerHour(pit))
+        expect(expectedPerHour({ ...pit, rules: { door: 'closed' } })).toBe(expectedPerHour(pit))
     })
 
     it('gives every house rule a trade-off: it loses somewhere and pays somewhere', () => {
-        const options: Partial<HouseRules>[] = [{ door: 'limit' }, { door: 'closed' }, { vip: true }]
+        const options: Partial<HouseRules>[] = [{ door: 'limit' }, { door: 'closed' }]
         for (const option of options) {
             const deltas: number[] = []
             for (const { view } of STAGES) {
@@ -303,10 +299,10 @@ describe('visitor model', () => {
     it('shows the rules panel: unlocked rules in order, each option with its expected change, the cooldown', () => {
         expect(houseState(stage('pit', 3), T0, null)).toEqual({ rules: DEFAULT_RULES, unlocked: [], options: [], cooldownUntil: null })
         expect(houseState(stage('lounge', 1), T0, null).unlocked).toEqual(['door'])
-        const view = { ...stage('penthouse', 3, 3), rules: { door: 'limit' as const, vip: false } }
+        const view = { ...stage('penthouse', 3, 3), rules: { door: 'limit' as const } }
         const house = houseState(view, T0, T0 - MIN)
-        expect(house.unlocked).toEqual(['door', 'vip'])
-        expect(house.options).toHaveLength(5)
+        expect(house.unlocked).toEqual(['door'])
+        expect(house.options).toHaveLength(3)
         expect(house.cooldownUntil).toBe(T0 - MIN + RULES_COOLDOWN_MS)
         expect(houseState(view, T0, T0 - RULES_COOLDOWN_MS).cooldownUntil).toBeNull()
         const base = expectedPerHour(view, T0)
@@ -317,7 +313,7 @@ describe('visitor model', () => {
             expect(option.label.length).toBeGreaterThan(0)
             expect(option.description.length).toBeGreaterThan(0)
         }
-        expect(ruleCombos(view)).toHaveLength(6)
+        expect(ruleCombos(view)).toHaveLength(3)
     })
 
     it('lets Whales stay for one to three hours and reports each visit whole', () => {
@@ -361,10 +357,10 @@ describe('visitor model', () => {
         // The top machine levels draw richer guests; the first ones barely.
         expect(richerLevel(5)).toBe(true)
         expect(richerLevel(2)).toBe(false)
-        // The floor now adds up: what each tier brings less the costs is the rate.
-        const now = floorNow({ ...stage('penthouse', 3, 4), rules: { door: 'open', vip: true } }, seedOf('sum'), T0 + 3 * MIN)
+        // The floor now adds up: what each tier brings is the rate.
+        const now = floorNow({ ...stage('penthouse', 3, 4), rules: { door: 'limit' } }, seedOf('sum'), T0 + 3 * MIN)
         const total = VISITOR_TIER_IDS.reduce((sum, id) => sum + Math.round(now.income[id] * 100), 0)
-        expect(Math.max(0, total - Math.round(now.costs * 100)) / 100).toBe(now.perHour)
+        expect(total / 100).toBe(now.perHour)
     })
 })
 
@@ -375,9 +371,8 @@ describe('house rules and history on the server', () => {
     const builtPlayer = () => seedPlayer(0, 0, { origin: 'dev' })
 
     it('parses the rules body strictly', () => {
-        expect(parseRulesBody({ vip: true })).toEqual({ vip: true })
-        expect(parseRulesBody({ door: 'closed', vip: false })).toEqual({ door: 'closed', vip: false })
-        for (const body of [null, [], {}, 'vip', { vip: 'true' }, { vip: 1 }, { door: 'shut' }, { door: true }, { vip: null }, { music: true }, { drinks: true }, { vip: true, extra: 1 }]) {
+        expect(parseRulesBody({ door: 'closed' })).toEqual({ door: 'closed' })
+        for (const body of [null, [], {}, 'door', { vip: true }, { door: 'shut' }, { door: true }, { door: null }, { music: true }, { door: 'limit', vip: false }]) {
             expect(() => parseRulesBody(body), JSON.stringify(body)).toThrow(expect.objectContaining({ statusCode: 400 }))
         }
         expect(parseHistoryRange(undefined)).toBe('24h')
@@ -393,7 +388,6 @@ describe('house rules and history on the server', () => {
         expect(state.floor.seats).toBe(5)
         expect(state.cage.perHour).toBe(state.floor.perHour)
         expect(() => setHouseRules(id, { door: 'limit' }, S0)).toThrow(expect.objectContaining({ statusCode: 403 }))
-        expect(() => setHouseRules(id, { vip: false }, S0)).toThrow(expect.objectContaining({ statusCode: 403 }))
     })
 
     it('changes rules once per cooldown, accruing the cage at the old rules first', async () => {
@@ -401,7 +395,7 @@ describe('house rules and history on the server', () => {
         getTycoonState(id, S0)
         await collectCage(id, S0)
         const changed = setHouseRules(id, { door: 'limit' }, S0 + HOUR)
-        expect(changed.state.house!.rules).toEqual({ door: 'limit', vip: false })
+        expect(changed.state.house!.rules).toEqual({ door: 'limit' })
         expect(changed.state.house!.cooldownUntil).toBe(S0 + HOUR + RULES_COOLDOWN_MS)
         // The cage holds exactly what the floor made at the old rules.
         const atOld = runFloor({ ...floorView(changed.state), rules: DEFAULT_RULES }, luckSeed(id), S0, S0 + HOUR, { cage: { stored: 0, capacity: cageCapacity(0) } })
@@ -411,13 +405,13 @@ describe('house rules and history on the server', () => {
         expect(row.rulesAt!.getTime()).toBe(S0 + HOUR)
 
         // Within the cooldown: refused; the same rules again: nothing changes, nothing refused.
-        expect(() => setHouseRules(id, { vip: true }, S0 + HOUR + 5 * MIN)).toThrow(expect.objectContaining({ statusCode: 429 }))
-        expect(setHouseRules(id, { door: 'limit' }, S0 + HOUR + 5 * MIN).state.house!.rules.vip).toBe(false)
-        expect(setHouseRules(id, { vip: true }, S0 + HOUR + RULES_COOLDOWN_MS).state.house!.rules).toEqual({ door: 'limit', vip: true })
+        expect(() => setHouseRules(id, { door: 'closed' }, S0 + HOUR + 5 * MIN)).toThrow(expect.objectContaining({ statusCode: 429 }))
+        expect(setHouseRules(id, { door: 'limit' }, S0 + HOUR + 5 * MIN).state.house!.rules.door).toBe('limit')
+        expect(setHouseRules(id, { door: 'closed' }, S0 + HOUR + RULES_COOLDOWN_MS).state.house!.rules).toEqual({ door: 'closed' })
 
         // A burst of changes (each to other rules) lands once.
         const at = S0 + 2 * HOUR
-        const bodies = ALL_RULES.filter(r => !(r.door === 'limit' && r.vip))
+        const bodies = ALL_RULES.filter(r => r.door !== 'closed')
         const results = await Promise.allSettled(bodies.map(body => Promise.resolve().then(() => setHouseRules(id, body, at))))
         expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
         expect(results.filter(r => r.status === 'rejected').every(r => (r as PromiseRejectedResult).reason.statusCode === 429)).toBe(true)
@@ -427,7 +421,7 @@ describe('house rules and history on the server', () => {
         const owner = builtPlayer()
         const visitor = builtPlayer()
         const mine = getTycoonState(owner, S0)
-        expect(mine.house!.unlocked).toEqual(['door', 'vip'])
+        expect(mine.house!.unlocked).toEqual(['door'])
         expect(mine.floor.expectedPerHour).toBeGreaterThan(0)
         expect(mine.floor.tickEndsAt).toBe(S0 + TICK_MS)
         const visit = getCasinoVisit(visitor, owner, S0)
