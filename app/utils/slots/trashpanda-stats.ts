@@ -4,16 +4,16 @@
 // changes.
 export const TPH_STATS = {
     rounds: '100 million',
-    rtp: 0.963,
-    baseRtp: 0.3319,
-    diveRtp: 0.1473,
+    rtp: 0.976,
+    baseRtp: 0.3316,
+    diveRtp: 0.1467,
     /** Scatter-triggered plus golden-key free spins. */
-    freeSpinsRtp: 0.484,
+    freeSpinsRtp: 0.4978,
     buyFreeSpinsRtp: 0.9793,
     buyDiveRtp: 0.9751,
     /** Share of spins that pay anything. */
     hitRate: 0.46,
-    diveOdds: 115,
-    freeSpinsOdds: 256,
+    diveOdds: 116,
+    freeSpinsOdds: 248,
     volatility: 4
 } as const

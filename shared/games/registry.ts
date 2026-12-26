@@ -62,7 +62,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: '1,024 ways, sticky multiplier wilds and a Dumpster Dive pick game',
         cover: '/images/games/trashpanda.webp',
-        rtp: 0.963,
+        rtp: 0.976,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET

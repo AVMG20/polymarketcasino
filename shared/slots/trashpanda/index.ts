@@ -59,10 +59,10 @@ export const PAYTABLE: Record<TphPaySymbol, [number, number, number]> = {
 
 type Weights = Record<TphSymbol, number>
 
-// The old site ran the safe at 21 (≈98.2% paid spins over 120M); 20.65 brings
-// them to ≈96.3% (scripts/trashpanda-rtp.ts, 100M) and leaves every pay and the
-// buys (97.9% / 97.5%, they force their scatters) as they were.
-const BASE_COMMON = { fish: 170, banana: 170, can: 170, apple: 170, pizza: 150, donut: 140, cash: 90, bag: 70, gem: 52, boss: 38, safe: 20.65, bin: 27.5 }
+// The safe sets the return: at 20.9 paid spins give ≈97.6% back
+// (scripts/trashpanda-rtp.ts, 100M), next to 97.9% / 97.5% for the buys, which
+// force their scatters. The old site ran it at 21 (≈98.2%).
+const BASE_COMMON = { fish: 170, banana: 170, can: 170, apple: 170, pizza: 150, donut: 140, cash: 90, bag: 70, gem: 52, boss: 38, safe: 20.9, bin: 27.5 }
 
 // Per-reel weights. WILD sits on reels 2-5; SAFE and DUMPSTER land anywhere.
 export const BASE_REEL_WEIGHTS: Weights[] = [
