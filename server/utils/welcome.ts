@@ -3,6 +3,7 @@ import type { Tx } from '../database'
 import { casinoProfiles } from '../database/schema'
 import { normalizeCoins } from '../../shared/money'
 import { placedSpecials, specialBonus } from '../../shared/decor'
+import type { LegacyState } from '../../shared/legacy'
 import { WELCOME_AFTER_MS, type WelcomeBack } from '../../shared/missions'
 import { DEFAULT_RULES, DOOR_RULES, runFloor, seatedTotal, type HouseRules, type NotableGuest } from '../../shared/visitors'
 import { campaignsOf, findTycoonGame, floorGames, findUpgrade, findZone, type BuildKind, type RunningCampaignRef, type TycoonState, type UpgradeId } from '../../shared/tycoon'
@@ -86,7 +87,7 @@ function readSnapshot(raw: unknown): Snapshot | null {
 }
 
 /** The floor from the snapshot to `to` with no cage cap (constructions applied as they finished). */
-function replay(snap: Snapshot, seed: number, to: number): { income: number, notable: NotableGuest[] } {
+function replay(snap: Snapshot, seed: number, to: number, legacy: LegacyState): { income: number, notable: NotableGuest[] } {
     const zones = snap.zones ? [...snap.zones] : undefined
     const view = {
         zones,
@@ -96,7 +97,8 @@ function replay(snap: Snapshot, seed: number, to: number): { income: number, not
         campaign: null,
         campaigns: snap.campaigns,
         rules: snap.rules,
-        specials: specialBonus(snap.specials)
+        specials: specialBonus(snap.specials),
+        legacy
     }
     let at = snap.at
     let income = 0
@@ -166,7 +168,7 @@ export function noteVisit(tx: Tx, casino: Casino, state: TycoonState, welcome: b
     if (!welcome || !snap || now - snap.at < WELCOME_AFTER_MS) return null
 
     const gained = Math.max(0, state.cage.stored - snap.cage)
-    const away = replay(snap, casino.seed, now)
+    const away = replay(snap, casino.seed, now, casino.legacy)
     const lost = Math.max(0, Math.round(away.income - gained))
     const running = (c: Snapshot['constructions'][number]) => state.constructions.some(n => n.kind === c.kind && n.id === c.id && n.level === c.level)
     const finished = snap.constructions.filter(c => c.readyAt <= now && !running(c)).map(c => ({ kind: c.kind, id: c.id, level: c.level }))

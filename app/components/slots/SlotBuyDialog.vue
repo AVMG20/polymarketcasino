@@ -147,7 +147,7 @@ function buy() {
   color: var(--sc-win);
 }
 
-.sb-option__cost.is-short { color: var(--sc-muted); text-decoration: line-through; }
+.sb-option__cost.is-short { color: var(--sc-muted); }
 
 .sb-note {
   margin-top: 10px;

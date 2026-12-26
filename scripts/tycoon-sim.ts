@@ -1,4 +1,4 @@
-// `bun scripts/tycoon-sim.ts [days] [seed]`: My Casino under economy v2
+// `bun scripts/tycoon-sim.ts [days] [seed] [days after max] [city] [perks] [cities done]`: My Casino under economy v2
 // ("claim coins, win chips"), played day by day by three kinds of player,
 // against the catalog in shared/tycoon.ts.
 //
@@ -54,6 +54,7 @@
 import { casinoLevel, gameUnlockLevel, MAX_CASINO_LEVEL } from '../shared/casino-level'
 import { DECOR, placedSpecials, specialBonus, type DecorType } from '../shared/decor'
 import { findSpot, furnitureGrants, layoutOf, layoutStateOf, roomCentre } from '../shared/floor/placement'
+import { ladderStep, perkRank, readLegacy, starterGames, SUITCASE_CHIPS, type LegacyState } from '../shared/legacy'
 import { seededRng, type Rng } from '../shared/rng'
 import { COINS_PER_GEM } from '../shared/economy'
 import { STAR_GOALS, starGoals, type StarGoalKey } from '../shared/stars'
@@ -113,6 +114,14 @@ const DAY = 24 * HOUR
 const days = Number(process.argv[2] ?? 80)
 const seed = Number(process.argv[3] ?? 7)
 const POST_MAX_DAYS = Number(process.argv[4] ?? 21)
+/** The World Tour (shared/legacy.ts): play a later casino, e.g. `neon fame:1,foreman:2 polynux` (city, perks, cities finished). */
+const LEGACY: LegacyState = readLegacy({
+    city: process.argv[5] ?? 'polynux',
+    perks: Object.fromEntries((process.argv[6] ?? '').split(',').filter(Boolean).map(p => [p.split(':')[0], Number(p.split(':')[1] ?? 1)])),
+    done: (process.argv[7] ?? '').split(',').filter(Boolean)
+})
+/** Decorations moved along (every special, as a finished casino has them). */
+const MOVED = LEGACY.done.length > 0
 
 /** The mix of games the sim bets on: RTP and a dice-like win chance (variance). */
 const RTP = 0.97
@@ -182,19 +191,20 @@ type SimState = TycoonState & {
     granted: string[]
 }
 
-const view = (state: SimState): FloorView => ({ zones: state.zones, games: state.games, upgrades: state.upgrades, rushUntil: state.rushUntil, campaign: null, campaigns: state.campaigns ?? [], rules: state.rules, specials: specialBonus(placedSpecials(state.decor ?? [])) })
+const view = (state: SimState): FloorView => ({ zones: state.zones, games: state.games, upgrades: state.upgrades, rushUntil: state.rushUntil, campaign: null, campaigns: state.campaigns ?? [], rules: state.rules, specials: specialBonus(placedSpecials(state.decor ?? [])), legacy: state.legacy })
 
 function newState(now: number, seed = 0): SimState {
     const state: SimState = {
         serverNow: now,
-        chips: 0,
+        chips: MOVED ? SUITCASE_CHIPS[perkRank(LEGACY, 'suitcase')]! : 0,
         zones: ['backroom'],
-        games: Object.fromEntries(TYCOON_GAMES.filter(g => g.starter).map(g => [g.slug, 1])),
-        upgrades: { cage: 0, marketing: 0, hospitality: 0, crew: 0 },
+        games: Object.fromEntries(starterGames(LEGACY.city).map(slug => [slug, 1])),
+        upgrades: { cage: 0, marketing: 0, hospitality: 0, crew: perkRank(LEGACY, 'crew') },
+        legacy: LEGACY,
         constructions: [],
-        builders: 1,
+        builders: 1 + perkRank(LEGACY, 'crew'),
         gemBuilder: false,
-        cage: { stored: STARTER_CAGE, capacity: cageCapacity(0), perHour: 0 },
+        cage: { stored: STARTER_CAGE, capacity: cageCapacity(0, LEGACY), perHour: 0 },
         rushUntil: null,
         campaign: null,
         campaigns: [],
@@ -210,6 +220,13 @@ function newState(now: number, seed = 0): SimState {
         seed,
         granted: [],
         floor: undefined as unknown as TycoonState['floor']
+    }
+    for (const slug of Object.keys(state.games)) if (LEGACY.city !== 'polynux') state.placements![slug] = newGameSpot({ ...state, games: Object.fromEntries(Object.entries(state.games).filter(([s]) => state.placements![s])) }, slug)!
+    if (MOVED) {
+        for (const def of DECOR.filter(d => d.special)) {
+            const spot = findSpot(layoutOf(layoutStateOf(state)), { kind: 'decor', type: def.type }, roomCentre('backroom'))
+            state.decor!.push({ id: state.decor!.length + 1, type: def.type, x: spot?.x ?? null, y: spot?.y ?? null })
+        }
     }
     state.floor = floorNow(view(state), seed, now)
     return state
@@ -259,7 +276,7 @@ interface Tally {
 /** The cage up to `to` through the tick model (lazily: before anything changes the floor or reads the cage). */
 function accrue(state: SimState, to: number, tally: Tally) {
     if (to <= state.cageAt) return
-    const capacity = cageCapacity(state.upgrades.cage)
+    const capacity = cageCapacity(state.upgrades.cage, LEGACY)
     const startOf = state.cage.stored
     const run = runFloor(view(state), state.seed, state.cageAt, to, { cage: { stored: state.cage.stored, capacity }, hours: true })
     state.cage.stored = run.stored
@@ -365,7 +382,7 @@ function collectTimes(profile: Profile, from: number, to: number): number[] {
 function campaignGain(state: SimState, id: CampaignId, now: number, profile: Profile): number {
     const def = CAMPAIGNS.find(c => c.id === id)!
     const until = now + def.ms
-    const room = cageCapacity(state.upgrades.cage)
+    const room = cageCapacity(state.upgrades.cage, LEGACY)
     // On top of what runs already, judged with the rules the player would run with it.
     const others = (state.campaigns ?? []).filter(c => c.id !== id)
     const withList = [...others, { id, until }]
@@ -425,7 +442,7 @@ interface Result {
     tally: Tally
 }
 
-const MILESTONES = ['8 builds', 'main', 'pit', 'lounge', 'crew', 'highlimit', 'penthouse', '50%', '90%', 'max'] as const
+const MILESTONES = ['8 builds', 'main', 'pit', 'lounge', 'crew', 'highlimit', 'penthouse', 'rooftop', '50%', '90%', 'max'] as const
 
 function simulate(profile: Profile): Result {
     const rng = seededRng(seed)
@@ -661,7 +678,7 @@ function simulate(profile: Profile): Result {
                 const progress = progressOf(state)
                 if (tally.builds >= 8 && firstSession) milestones['8 builds'] = 0
                 else if (tally.builds >= 8) mark('8 builds', now)
-                for (const zone of ['main', 'pit', 'lounge', 'highlimit', 'penthouse']) if (state.zones.includes(zone as never)) mark(zone, now)
+                for (const zone of ['main', 'pit', 'lounge', 'highlimit', 'penthouse', 'rooftop']) if (state.zones.includes(zone as never)) mark(zone, now)
                 if (state.upgrades.crew >= 1) mark('crew', now)
                 if (progress >= 0.5) mark('50%', now)
                 if (progress >= 0.9) mark('90%', now)
@@ -713,8 +730,8 @@ for (let from = 0; from < MAX_CASINO_LEVEL; from += 15) {
     for (const r of results) console.log(`${r.profile.padEnd(9)}${r.tally.levelDays.slice(from, from + 15).map(d => pad(d ?? '-', 6)).join('')}`)
 }
 console.log('Games: unlock level, and the day each profile first built it (old room in brackets):')
-for (const game of TYCOON_GAMES.filter(g => !g.starter)) {
-    console.log(`  ${game.slug.padEnd(17)} L${pad(gameUnlockLevel(game.slug), 2)} (${game.zone.padEnd(9)}) ${results.map(r => `${r.profile} ${pad(r.tally.gameDays[game.slug] ?? '-', 5)}`).join('  ')}`)
+for (const game of TYCOON_GAMES.filter(g => !ladderStep(g.slug, LEGACY)!.starter)) {
+    console.log(`  ${game.slug.padEnd(17)} L${pad(gameUnlockLevel(game.slug, LEGACY), 2)} (${game.zone.padEnd(9)}) ${results.map(r => `${r.profile} ${pad(r.tally.gameDays[game.slug] ?? '-', 5)}`).join('  ')}`)
 }
 console.log('Specials bought (day, chips, expected coins/h added):')
 for (const r of results) console.log(`${r.profile.padEnd(9)}${r.tally.specials.map(b => `${b.type} d${b.day} ${fmtShort(b.chips)} +${fmt(b.gain)}/h`).join(' | ') || '-'}`)

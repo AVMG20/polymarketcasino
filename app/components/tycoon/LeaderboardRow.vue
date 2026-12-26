@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { Heart } from 'lucide-vue-next'
+import { Crown, Heart } from 'lucide-vue-next'
+import { findCity } from '#shared/legacy'
 import { formatCoins, formatCoinsExact } from '#shared/money'
 import type { LeaderboardEntry } from '#shared/social'
 
@@ -34,6 +35,8 @@ const emit = defineEmits<{ select: [] }>()
     <span class="min-w-0 flex-1">
       <span class="flex items-center gap-1.5">
         <span class="truncate text-[15px] leading-5 font-semibold">{{ entry.owner.name }}</span>
+        <!-- On the World Tour: the city they are in, and a crown per casino sold. -->
+        <span v-if="entry.sold" class="flex shrink-0 items-center gap-0.5 rounded-full border-[1.5px] border-black/50 px-1.5 text-[11px] leading-4 font-bold text-[#1b1329]" :style="{ background: findCity(entry.city ?? 'polynux')?.color }" :title="`${findCity(entry.city ?? 'polynux')?.name}, ${entry.sold} ${entry.sold === 1 ? 'casino' : 'casinos'} sold`"><Crown class="size-3" :stroke-width="3" />{{ entry.sold }}</span>
         <span v-if="me" class="shrink-0 rounded-full bg-[#ffc93a] px-1.5 text-[11px] leading-4 font-bold text-[#4a2a00]">YOU</span>
       </span>
       <span class="mt-1 flex items-center gap-[3px]" :aria-label="`${entry.zones.length} of ${zones.length} zones`">

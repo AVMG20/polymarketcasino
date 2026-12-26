@@ -1,3 +1,5 @@
+import { CITY_IDS, type CityId } from './cities'
+
 /**
  * Decorations: things a player buys with chips and places anywhere on the
  * floor of a room they own (shared/floor/placement.ts checks the spot).
@@ -26,6 +28,19 @@ export type DecorType =
     | 'fountain'
     | 'piano'
     | 'bar'
+    // Rooftop
+    | 'lounger'
+    | 'firepit'
+    | 'telescope'
+    | 'cocktail-cart'
+    | 'pool'
+    // Trophies: one for every city finished on the World Tour
+    | 'trophy-polynux'
+    | 'trophy-neon'
+    | 'trophy-dunes'
+    | 'trophy-isla'
+    | 'trophy-alps'
+    | 'trophy-orbit'
     // Specials
     | 'golden-statue'
     | 'jackpot-sign'
@@ -39,6 +54,8 @@ export type DecorType =
     | 'gold-slot'
     | 'showcase-car'
     | 'ice-sculpture'
+    | 'dj-booth'
+    | 'ferris-wheel'
 
 /** What a special lifts: what every guest spends, or the casino's prestige (richer guests). */
 export type DecorStat = 'spend' | 'prestige'
@@ -59,6 +76,10 @@ export interface DecorDef {
     blocks: boolean
     /** Set on a special: one per casino, and its bonus while placed (× (1 + bonus) on `stat`). */
     special?: { stat: DecorStat, bonus: number }
+    /** A city's trophy: given when that casino is sold, never for sale (its `chips` is 0). */
+    trophy?: CityId
+    /** Came with the Rooftop, after the star goals were set: the Collector goal doesn't ask for it. */
+    later?: true
 }
 
 /** The richer-guests specials in ladder order: chips, level, prestige bonus (tuned with `bun scripts/tycoon-sim.ts`). */
@@ -72,6 +93,15 @@ const PRESTIGE: readonly [number, number, number][] = [
     [18_000, 24, 0.3],
     [25_000, 27, 0.35]
 ]
+
+const TROPHY_TEXT: Readonly<Record<CityId, { name: string, blurb: string }>> = {
+    polynux: { name: 'Golden Key', blurb: 'Your first casino. You sold it well.' },
+    neon: { name: 'Neon Dragon', blurb: 'Neon Harbour never sleeps. Neither did you.' },
+    dunes: { name: 'Golden Sphinx', blurb: 'Las Dunas remembers.' },
+    isla: { name: 'Lucky Tiki', blurb: 'Isla Fortuna sends its regards, and sand.' },
+    alps: { name: 'Crystal Peak', blurb: 'Frostpeak, on top of the world.' },
+    orbit: { name: 'Little Planet', blurb: 'Orbit One. There is no higher floor.' }
+}
 
 export const DECOR: readonly DecorDef[] = [
     // Plain: no stats, as many as you like.
@@ -87,6 +117,12 @@ export const DECOR: readonly DecorDef[] = [
     { type: 'bar', name: 'Bar Counter', blurb: 'Drinks on the side.', chips: 2_500, level: 15, w: 3, h: 1, blocks: true },
     { type: 'fountain', name: 'Fountain', blurb: 'The sound of running water.', chips: 3_000, level: 18, w: 2, h: 2, blocks: true },
     { type: 'piano', name: 'Piano', blurb: 'Someone always plays it.', chips: 3_500, level: 22, w: 2, h: 2, blocks: true },
+    { type: 'lounger', name: 'Sun Lounger', blurb: 'Towel included, sunburn too.', chips: 1_500, level: 31, w: 2, h: 1, blocks: true },
+    { type: 'cocktail-cart', name: 'Cocktail Cart', blurb: 'Little umbrellas in everything.', chips: 2_200, level: 31, w: 1, h: 1, blocks: true },
+    { type: 'firepit', name: 'Fire Pit', blurb: 'Nobody leaves a fire pit.', chips: 2_800, level: 32, w: 1, h: 1, blocks: true },
+    { type: 'telescope', name: 'Telescope', blurb: 'Officially for the stars.', chips: 4_000, level: 33, w: 1, h: 1, blocks: true },
+    { type: 'pool', name: 'Swimming Pool', blurb: 'With a flamingo. Of course with a flamingo.', chips: 12_000, level: 32, w: 3, h: 2, blocks: true },
+    ...CITY_IDS.map((city): DecorDef => ({ type: `trophy-${city}`, ...TROPHY_TEXT[city], chips: 0, level: 1, w: 1, h: 1, blocks: true, trophy: city })),
     // Specials: one each, they lift the whole casino while placed.
     // Richer guests (prestige): the rarity ladder, one every few levels from early to late game.
     { type: 'red-carpet', name: 'Red Carpet', blurb: 'A VIP welcome for richer guests.', chips: PRESTIGE[0]![0], level: PRESTIGE[0]![1], w: 2, h: 1, blocks: false, special: { stat: 'prestige', bonus: PRESTIGE[0]![2] } },
@@ -101,7 +137,10 @@ export const DECOR: readonly DecorDef[] = [
     { type: 'golden-statue', name: 'Golden Statue', blurb: 'Guests stop to admire it, then bet more.', chips: 3_000, level: 9, w: 1, h: 1, blocks: true, special: { stat: 'spend', bonus: 0.015 } },
     { type: 'jackpot-sign', name: 'Jackpot Sign', blurb: 'Every guest bets a little bigger.', chips: 8_000, level: 12, w: 2, h: 1, blocks: true, special: { stat: 'spend', bonus: 0.02 } },
     { type: 'grand-piano', name: 'Grand Piano', blurb: 'Live music: guests spend more.', chips: 18_000, level: 20, w: 2, h: 2, blocks: true, special: { stat: 'spend', bonus: 0.025 } },
-    { type: 'champagne-bar', name: 'Champagne Bar', blurb: 'Bubbles all night: everyone spends more.', chips: 60_000, level: 28, w: 3, h: 1, blocks: true, special: { stat: 'spend', bonus: 0.03 } }
+    { type: 'champagne-bar', name: 'Champagne Bar', blurb: 'Bubbles all night: everyone spends more.', chips: 60_000, level: 28, w: 3, h: 1, blocks: true, special: { stat: 'spend', bonus: 0.03 } },
+    // The Rooftop's own.
+    { type: 'dj-booth', name: 'DJ Booth', blurb: 'The drop lands and so do the bets.', chips: 90_000, level: 32, w: 2, h: 1, blocks: true, special: { stat: 'spend', bonus: 0.035 }, later: true },
+    { type: 'ferris-wheel', name: 'Ferris Wheel', blurb: 'You can see it from the airport. So can the whales.', chips: 120_000, level: 34, w: 2, h: 2, blocks: true, special: { stat: 'prestige', bonus: 0.4 }, later: true }
 ]
 
 export const DECOR_TYPES: readonly DecorType[] = DECOR.map(def => def.type)

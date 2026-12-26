@@ -8,7 +8,7 @@ import { GEM_COLOR as GEM, lockedTiersHint, tierList, type SpecialLift } from '~
  * "+12% richer guests", with a muted line under it saying what that does per
  * richer tier now, "Regulars +10%", and which tiers come later), spend (a
  * rising arrow, "+3% spend"), and the coins an hour it adds when that is at
- * least 1.
+ * least 1. `brief` leaves the muted line to the chip's tooltip.
  */
 const props = defineProps<{
     lifts: (SpecialLift | null | undefined)[]
@@ -16,11 +16,12 @@ const props = defineProps<{
     gain?: number | null
     /** In storage: the gain only counts once it is placed. */
     stored?: boolean
+    brief?: boolean
 }>()
 
 const chips = computed(() => props.lifts.filter((l): l is SpecialLift => !!l))
 /** Per rarity lift, one muted line under the chips: what it does for each richer tier now, and the tiers still locked. */
-const details = computed(() => chips.value.flatMap(l => (l.kind === 'rarity' ? [{ rises: l.rises, later: lockedTiersHint(l) }] : [])))
+const details = computed(() => (props.brief ? [] : chips.value).flatMap(l => (l.kind === 'rarity' ? [{ rises: l.rises, later: lockedTiersHint(l) }] : [])))
 const pct = (share: number) => {
     const n = Math.round(share * 100)
     return n < 1 && share > 0 ? '<1%' : `${n}%`

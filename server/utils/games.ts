@@ -13,7 +13,10 @@ import type { Rng } from '#shared/rng'
 import { aetherPayout, aetherStake, parseAetherOptions, playAethergates } from '#shared/slots/aethergates'
 import { BOS_BUY_COST, playBookOfShadows } from '#shared/slots/bookofshadows'
 import { emberPortalsPayout, emberPortalsStake, parseEmberPortalsMode, playEmberPortals } from '#shared/slots/emberportals'
-import { FITH_BUY_COST, playFireInTheHole } from '#shared/slots/fireinthehole'
+import { FITH_BUY_COST, parseFireInTheHoleOptions, playFireInTheHole } from '#shared/slots/fireinthehole'
+import { krakenwaysStake, parseKrakenWaysOptions, playKrakenWays } from '#shared/slots/krakenways'
+import { nova7sStake, parseNova7sOptions, playNova7s } from '#shared/slots/nova7s'
+import { parsePiggyRiotOptions, piggyriotStake, playPiggyRiot } from '#shared/slots/piggyriot'
 import { parseSpinataOptions, playSpinata, spinataStake } from '#shared/slots/spinata'
 import { parseTrashPandaOptions, playTrashPanda, trashPandaStake } from '#shared/slots/trashpanda'
 import { parseXenoSlotOptions, playXenoSlot, xenoSlotPayout, xenoSlotStake } from '#shared/slots/xenoslot'
@@ -114,7 +117,19 @@ const implementations: Record<string, ServerGame> = {
         }
     },
     bookofshadows: bespokeSlot(info('bookofshadows'), BOS_BUY_COST, (rng, buy) => playBookOfShadows(rng, { buy })),
-    fireinthehole: bespokeSlot(info('fireinthehole'), FITH_BUY_COST, (rng, buy) => playFireInTheHole(rng, { buy })),
+    fireinthehole: {
+        info: info('fireinthehole'),
+        play({ bet, options, rng }) {
+            const { buy } = parseFireInTheHoleOptions(options)
+            const result = playFireInTheHole(rng, { buy })
+            return {
+                stake: buy ? costFor(bet, FITH_BUY_COST[buy]) : bet,
+                payout: payFor(bet, result.win),
+                result,
+                summary: { bet, buy: result.buy, win: result.win, feature: result.feature, rows: result.bonus?.spins.at(-1)?.rows ?? result.rows, capped: result.capped }
+            }
+        }
+    },
     aethergates: {
         info: info('aethergates'),
         play({ bet, options, rng }) {
@@ -151,6 +166,58 @@ const implementations: Record<string, ServerGame> = {
                 payout: xenoSlotPayout(result, bet),
                 result,
                 summary: { bet, buy, win: result.win, bonus: result.bonus !== null, capped: result.capped }
+            }
+        }
+    },
+
+    piggyriot: {
+        info: info('piggyriot'),
+        play({ bet, options, rng }) {
+            const parsed = parsePiggyRiotOptions(options)
+            const result = playPiggyRiot(rng, parsed)
+            return {
+                stake: piggyriotStake(bet, parsed),
+                payout: payFor(bet, result.win),
+                result,
+                summary: { bet, buy: result.buy, win: result.win, feature: result.feature, encores: result.bonus?.encores.length ?? 0, tantrum: result.tantrum?.pig ?? null, capped: result.capped }
+            }
+        }
+    },
+    nova7s: {
+        info: info('nova7s'),
+        play({ bet, options, rng }) {
+            const parsed = parseNova7sOptions(options)
+            const result = playNova7s(rng, parsed)
+            return {
+                stake: nova7sStake(bet, parsed),
+                payout: payFor(bet, result.win),
+                result,
+                summary: {
+                    bet,
+                    buy: parsed.buy ?? null,
+                    win: result.win,
+                    wheel: result.wheel !== null,
+                    ring: result.wheel ? Math.max(...result.wheel.spins.map(spin => spin.ring)) : null,
+                    freeSpins: result.nova?.spins.length ?? 0,
+                    meltdown: !!result.nova?.meltdown,
+                    capped: result.capped
+                }
+            }
+        }
+    },
+    krakenways: {
+        info: info('krakenways'),
+        play({ bet, options, rng }) {
+            const parsed = parseKrakenWaysOptions(options)
+            const result = playKrakenWays(rng, parsed)
+            return {
+                stake: krakenwaysStake(bet, parsed),
+                payout: payFor(bet, result.win),
+                result,
+                summary: {
+                    bet, buy: result.buy, win: result.win, capped: result.capped, scatters: result.scatters, moves: result.base.moves.map(move => move.kind),
+                    feature: !!result.deep, freeSpins: result.deep?.spins.length ?? 0, tumbles: result.deep?.tumbles ?? result.base.steps.length
+                }
             }
         }
     },

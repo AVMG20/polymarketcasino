@@ -1,28 +1,33 @@
 <script setup lang="ts">
 import type { TableClock } from '~/composables/useLiveTable'
 
-/** The phase clock: a gold ring that drains around the seconds, red for the last five. It ticks on its own. */
+/** The clock in the dock: a ring that drains round the seconds, red for the last five; the count to the next round between hands. It ticks on its own. */
 const props = defineProps<{ clock: TableClock }>()
-const R = 21
+const R = 20
 const circumference = 2 * Math.PI * R
-const { msLeft, seconds } = useCountdown(() => props.clock.endsAt, () => props.clock.skew)
-const progress = computed(() => (msLeft.value === null || !props.clock.duration ? 0 : Math.min(1, msLeft.value / props.clock.duration)))
-const urgent = computed(() => seconds.value !== null && seconds.value <= 5)
+const phase = useCountdown(() => props.clock.endsAt, () => props.clock.skew)
+const next = useCountdown(() => props.clock.nextAt, () => props.clock.skew)
+const between = computed(() => props.clock.nextAt !== null)
+const seconds = computed(() => (between.value ? next.seconds.value : phase.seconds.value))
+const progress = computed(() => (phase.msLeft.value === null || !props.clock.duration ? 0 : Math.min(1, phase.msLeft.value / props.clock.duration)))
+const urgent = computed(() => !between.value && seconds.value !== null && seconds.value <= 5)
+/** Phases of a second or two are a beat, not a clock. */
+const shown = computed(() => seconds.value !== null && (between.value || (props.clock.duration ?? 0) > 2_700))
 </script>
 
 <template>
-  <span v-if="seconds !== null" class="lt-ring" :class="{ urgent }">
-    <svg viewBox="0 0 54 54" aria-hidden="true">
-      <circle cx="27" cy="27" :r="R + 2" fill="rgb(0 0 0 / 0.45)" />
-      <circle cx="27" cy="27" :r="R" fill="none" stroke="rgb(255 255 255 / 0.14)" stroke-width="5" />
+  <span class="lt-ring" :class="{ urgent, off: !shown }" :title="between ? 'Next hand' : undefined">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" :r="R" fill="rgb(0 0 0 / 0.35)" stroke="rgb(255 255 255 / 0.14)" stroke-width="5" />
       <circle
-        cx="27" cy="27" :r="R" fill="none" stroke-width="5" stroke-linecap="round"
-        :stroke="urgent ? '#ff5470' : '#ffc93a'"
+        v-if="shown"
+        cx="24" cy="24" :r="R" fill="none" stroke-width="5" stroke-linecap="round"
+        :stroke="between ? '#8fd3ff' : urgent ? '#ff4866' : '#ffc93a'"
         :stroke-dasharray="circumference"
         :stroke-dashoffset="circumference * (1 - progress)"
         style="transition: stroke-dashoffset 0.2s linear"
       />
     </svg>
-    <span class="count">{{ seconds }}</span>
+    <span v-if="shown" class="count">{{ seconds }}</span>
   </span>
 </template>

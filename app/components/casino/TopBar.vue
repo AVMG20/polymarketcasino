@@ -39,8 +39,8 @@ const leaderboard = useLeaderboard()
             <ChartNoAxesColumn class="size-4" />
           </NuxtLink>
         </Button>
-        <CasinoCoinChip :amount="coins" />
-        <CasinoChipPill v-if="tycoon.ready.value" :amount="tycoon.chips.value" />
+        <CasinoCoinChip :amount="coins" fit />
+        <CasinoChipPill v-if="tycoon.ready.value" :amount="tycoon.chips.value" fit />
         <!-- Phones keep coins and chips; the gem count and sign-out wait for sm. -->
         <CasinoGemChip v-if="!embedded && wallet?.hubAccount" :amount="wallet.gems" class="max-sm:hidden" />
         <template v-if="!embedded && player">

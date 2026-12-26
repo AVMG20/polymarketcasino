@@ -36,8 +36,8 @@ export interface Look {
 
 export type Pose = 'front' | 'back' | 'sit'
 
-/** Frame 0 stands, 1 and 2 are the two steps. */
-export type Frame = 0 | 1 | 2
+/** Frame 0 stands, 1 and 2 are the two steps, 3 stands with the eyes shut (a blink). */
+export type Frame = 0 | 1 | 2 | 3
 
 // Room above the head for tall hats (top hat, party hat) and on the sides for a cowboy brim.
 export const FIGURE_W = 40
@@ -140,6 +140,78 @@ type Path = (ctx: CanvasRenderingContext2D) => void
 interface Shape {
     path: Path
     fill: string | CanvasGradient
+    /** How deep its rounding is shaded (figure px, 0 = flat); default 1. */
+    depth?: number
+    /** Drawn over the fill, clipped to the shape (a sole, a cuff). */
+    detail?: (ctx: CanvasRenderingContext2D) => void
+}
+
+/** Far enough off every canvas (device px) to hide what only its shadow should show. */
+const OFFSTAGE = 20000
+
+/**
+ * A soft stroke along a shape: the blurred shadow of a stroke drawn off the
+ * canvas (`shadowBlur` works in every browser, `filter` doesn't in Safari).
+ * Shadows are measured in device pixels, so they follow the canvas' scale.
+ */
+function softStroke(ctx: CanvasRenderingContext2D, path: Path, color: string, width: number, blur: number, dx: number, dy: number) {
+    const m = ctx.getTransform()
+    const scale = Math.hypot(m.a, m.b)
+    ctx.save()
+    ctx.setTransform(m.a, m.b, m.c, m.d, m.e - OFFSTAGE + dx * scale, m.f + dy * scale)
+    ctx.shadowColor = color
+    ctx.shadowBlur = blur * scale
+    ctx.shadowOffsetX = OFFSTAGE
+    ctx.shadowOffsetY = 0
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = width
+    path(ctx)
+    ctx.stroke()
+    ctx.restore()
+}
+
+/**
+ * Round a filled shape like the rendered furniture around it: the key light
+ * comes from the upper left, so the far lower right edge falls into a plum
+ * shade and the near edge catches a warm light. One soft stroke of the shape
+ * itself for each, shifted and clipped to it: smooth, no rings.
+ */
+function shade(ctx: CanvasRenderingContext2D, path: Path, depth = 1) {
+    if (!depth) return
+    ctx.save()
+    path(ctx)
+    ctx.clip()
+    ctx.lineJoin = 'round'
+    softStroke(ctx, path, 'rgba(58, 18, 74, 0.36)', 3.4 * depth, 4.4 * depth, -0.9 * depth, -1.2 * depth)
+    softStroke(ctx, path, 'rgba(255, 240, 222, 0.3)', 1.3 * depth, 1.8 * depth, 0.8 * depth, 0.9 * depth)
+    ctx.restore()
+}
+
+/** A limb: a thick rounded line from one joint to the next. */
+function limb(x1: number, y1: number, x2: number, y2: number, r: number): Path {
+    const a = Math.atan2(y2 - y1, x2 - x1)
+    return (c) => {
+        c.beginPath()
+        c.arc(x1, y1, r, a + Math.PI / 2, a + Math.PI * 1.5)
+        c.arc(x2, y2, r * 0.94, a - Math.PI / 2, a + Math.PI / 2)
+        c.closePath()
+    }
+}
+
+const mix = (a: number, b: number, k: number) => a + (b - a) * k
+
+/** Shoes to go with the clothes: sneakers under casual wear, polished leather under a suit. */
+function shoes(look: Look): { upper: string, sole: string } {
+    if (look.hat === 'hardhat') return { upper: '#a8682f', sole: '#5d3a1e' }
+    if (look.dealer || look.staff) return { upper: '#2a2233', sole: '#15101c' }
+    switch (look.outfit) {
+        case 'tuxedo':
+        case 'velvet': return { upper: '#241a30', sole: '#0f0a16' }
+        case 'goldsuit':
+        case 'robe': return { upper: '#d99a2b', sole: '#7a4d12' }
+        case 'diamond': return { upper: '#eefaff', sole: '#7cc4e6' }
+        default: return { upper: '#fbf6ee', sole: lighten(look.shirt, 0.1) }
+    }
 }
 
 /** Hats that cover the crown: hair under them shows only below the brim (tucked). */
@@ -175,43 +247,70 @@ export function drawFigure(ctx: CanvasRenderingContext2D, x: number, y: number, 
     const back = pose !== 'front'
     const sit = pose === 'sit'
     const shapes: Shape[] = []
-    const lift = (f: Frame, leg: 0 | 1) => (f === 1 && leg === 0) || (f === 2 && leg === 1) ? 2.5 : 0
     const bodyDrop = sit ? 7 : 0
     const t = back ? 0 : turn * 1.6
     const torsoY = y - 25 + bodyDrop
     const robe = look.outfit === 'robe'
     const cape = robeCape(x, y, torsoY, sit)
+    const step = frame === 1 ? 1 : frame === 2 ? -1 : 0
 
     // A royal robe's cape hangs behind the body (from the back it covers it, see below).
     if (robe && !back) shapes.push({ path: cape, fill: darken(look.shirt, 0.18) })
 
-    // Legs (hidden when sitting: the stool and table take them).
+    // Legs (hidden when sitting: the stool and table take them): one steps out, the other pushes off behind.
     if (!sit) {
+        const shoe = shoes(look)
+        const toe = back ? 0 : turn
         for (const leg of [0, 1] as const) {
-            const lx = x + (leg === 0 ? -6 : 1)
-            const ly = y - 11 - lift(frame, leg)
-            shapes.push({ path: c => roundRect(c, lx, ly, 5, 11, 2.4), fill: look.pants })
+            const stride = (leg === 0 ? step : -step) * (turn || 1)
+            const hipX = x + (leg === 0 ? -3.6 : 3.6)
+            const footX = hipX + stride * 2.3
+            const up = stride < 0 ? 2.4 : stride > 0 ? 0.6 : 0
+            const sole = y - up
+            shapes.push({ path: limb(hipX, y - 10, footX, sole - 3.6, 2.8), fill: look.pants, depth: 0.7 })
+            // From the front the shoe points along the walk, from the back only its heel shows.
+            shapes.push({
+                path: c => roundRect(c, footX - 3.1 - (toe ? 0 : 0.4), sole - 4.4, toe ? 7.4 : 7, 4.4, 2.1),
+                fill: shoe.upper,
+                depth: 0.5,
+                detail: (c) => {
+                    c.fillStyle = shoe.sole
+                    c.fillRect(footX - 5, sole - 1.2, 11, 1.4)
+                }
+            })
         }
+        shapes.push({ path: c => roundRect(c, x - 6.7, y - 14, 13.4, 6, 2.6), fill: look.pants, depth: 0.7 })
     }
 
-    // Arms swing with the step.
-    const swing = frame === 1 ? 1.5 : frame === 2 ? -1.5 : 0
+    // Arms swing against the legs, hands at the end of them (a butler wears white gloves).
+    const swing = -step * 2.4 * (turn || 1)
     const armY = y - 23 + bodyDrop
-    shapes.push({ path: c => roundRect(c, x - 11.5, armY + swing, 5, 11, 2.5), fill: darken(look.shirt, 0.12) })
+    const sleeve = darken(look.shirt, 0.1)
+    const hand = look.staff?.uniform === 3 ? '#ffffff' : look.skin
+    const arm = (side: -1 | 1) => {
+        const dx = side * 1.8 + (side < 0 ? swing : -swing)
+        const hx2 = x + side * 8.6 + dx
+        const hy2 = armY + 10.6 - Math.abs(swing) * 0.35
+        shapes.push({ path: circle(hx2 + dx * 0.12, hy2 + 1.2, 2.75), fill: hand, depth: 0.5 })
+        shapes.push({ path: limb(x + side * 8.1, armY + 2.6, mix(x + side * 8.1, hx2, 0.86), mix(armY + 2.6, hy2, 0.86), 2.75), fill: sleeve, depth: 0.7 })
+    }
+    arm(-1)
     // Staff hold the tray out level in the front hand: that arm bends and keeps still.
     const tray = look.staff && !sit ? STAFF_TRAY : null
     if (tray) {
-        shapes.push({ path: c => roundRect(c, x + 6.5, armY, 5, 8, 2.5), fill: darken(look.shirt, 0.12) })
-        shapes.push({ path: c => roundRect(c, x + 7.5, armY + 3.5, tray.x - 6, 4.6, 2.3), fill: darken(look.shirt, 0.06) })
+        shapes.push({ path: limb(x + 8.6, armY + 2.6, x + 9.4, armY + 6, 2.6), fill: sleeve, depth: 0.7 })
+        shapes.push({ path: limb(x + 9.4, armY + 5.9, x + tray.x - 1.6, armY + 5.6, 2.3), fill: darken(look.shirt, 0.04), depth: 0.6 })
+        shapes.push({ path: circle(x + tray.x - 0.5, armY + tray.y + 2.6, 2.6), fill: hand, depth: 0.5 })
     } else {
-        shapes.push({ path: c => roundRect(c, x + 6.5, armY - swing, 5, 11, 2.5), fill: darken(look.shirt, 0.12) })
+        arm(1)
     }
 
     // Torso.
+    const torso: Path = c => roundRect(c, x - 8, torsoY, 16, 15, 6)
     const torsoGrad = ctx.createLinearGradient(x - 8, torsoY, x + 8, torsoY + 15)
-    torsoGrad.addColorStop(0, lighten(look.shirt, 0.18))
-    torsoGrad.addColorStop(1, darken(look.shirt, 0.08))
-    shapes.push({ path: c => roundRect(c, x - 8, torsoY, 16, 15, 6), fill: torsoGrad })
+    torsoGrad.addColorStop(0, lighten(look.shirt, 0.14))
+    torsoGrad.addColorStop(1, darken(look.shirt, 0.06))
+    shapes.push({ path: torso, fill: torsoGrad, depth: 0 })
     if (robe && back) {
         const g = ctx.createLinearGradient(x - 12, torsoY, x + 12, y)
         g.addColorStop(0, lighten(look.shirt, 0.12))
@@ -219,18 +318,67 @@ export function drawFigure(ctx: CanvasRenderingContext2D, x: number, y: number, 
         shapes.push({ path: cape, fill: g })
     }
 
-    // Head; hair that frames it (long, ponytail, afro) falls behind it.
+    // Head; hair that frames it (long, ponytail, afro) falls behind it, ears stick out in front of that.
     const hx = x + 0.5 + t * 0.3
     const hy = y - 35 + bodyDrop
     const hair = hairShapes(look, hx, hy, back, t)
-    for (const path of hair.behind) shapes.push({ path, fill: look.hair })
-    const headGrad = ctx.createRadialGradient(hx - 3, hy - 4, 2, hx, hy, 12)
-    headGrad.addColorStop(0, lighten(look.skin, 0.18))
-    headGrad.addColorStop(1, darken(look.skin, 0.06))
-    shapes.push({ path: c => { c.beginPath(); c.arc(hx, hy, 10.5, 0, Math.PI * 2) }, fill: headGrad })
+    // From the front that hair falls behind the shoulders too, from the back over them.
+    const behind = hair.behind.map((path): Shape => ({ path, fill: look.hair, depth: 1.1 }))
+    if (!back) shapes.unshift(...behind)
+    const bodyCount = shapes.length
+    if (back) shapes.push(...behind)
+    if (look.style !== 'long' && !(look.style === 'afro' && look.hat === 'none')) {
+        // The far ear all but disappears in the three-quarter view.
+        for (const [side, out] of [[-1, 10.2 - t * 0.5], [1, 10.2 - t * 0.9]] as const) {
+            shapes.push({
+                path: c => { c.beginPath(); c.ellipse(hx + side * out, hy + 2, 2.3, 2.9, 0, 0, Math.PI * 2) },
+                fill: look.skin,
+                depth: 0.5,
+                detail: (c) => {
+                    c.fillStyle = 'rgba(150, 50, 50, 0.28)'
+                    c.beginPath()
+                    c.ellipse(hx + side * (out + 0.1), hy + 2.2, 1, 1.6, 0, 0, Math.PI * 2)
+                    c.fill()
+                }
+            })
+        }
+    }
+    const headGrad = ctx.createRadialGradient(hx - 3.5, hy - 4.5, 2, hx, hy, 13)
+    headGrad.addColorStop(0, lighten(look.skin, 0.16))
+    headGrad.addColorStop(1, look.skin)
+    // A little wider than tall, with full cheeks.
+    const head: Path = (c) => {
+        c.beginPath()
+        c.moveTo(hx - 10.6, hy - 0.5)
+        c.bezierCurveTo(hx - 10.6, hy - 13.4, hx + 10.6, hy - 13.4, hx + 10.6, hy - 0.5)
+        c.bezierCurveTo(hx + 10.8, hy + 7.4, hx + 5.4, hy + 10.3, hx, hy + 10.3)
+        c.bezierCurveTo(hx - 5.4, hy + 10.3, hx - 10.8, hy + 7.4, hx - 10.6, hy - 0.5)
+        c.closePath()
+    }
+    shapes.push({ path: head, fill: headGrad, depth: 1.15 })
 
-    // Hair (behind the face from the front, covering the head from the back).
-    for (const path of hair.over) shapes.push({ path, fill: look.hair })
+    // Hair (behind the face from the front, covering the head from the back), its shadow on the forehead first.
+    const locks = back ? [] : hair.over
+    if (locks.length) {
+        shapes.push({
+            path: head,
+            fill: 'rgba(0,0,0,0)',
+            depth: 0,
+            detail: (c) => {
+                c.translate(0.3, 1)
+                c.fillStyle = 'rgba(96, 24, 52, 0.2)'
+                for (const path of locks) {
+                    path(c)
+                    c.fill()
+                }
+            }
+        })
+    }
+    const hairGrad = ctx.createLinearGradient(hx - 6, hy - 13, hx + 5, hy + 8)
+    hairGrad.addColorStop(0, lighten(look.hair, 0.16))
+    hairGrad.addColorStop(0.55, look.hair)
+    hairGrad.addColorStop(1, darken(look.hair, 0.12))
+    for (const path of hair.over) shapes.push({ path, fill: hairGrad, depth: 1.1 })
 
     // Hats: a hat that sits on the hair rides up on an afro or a mohawk.
     const ty = hy - hatLift(look)
@@ -244,29 +392,28 @@ export function drawFigure(ctx: CanvasRenderingContext2D, x: number, y: number, 
     ctx.save()
     ctx.lineJoin = 'round'
     ctx.strokeStyle = INK
-    ctx.lineWidth = 3.2
+    ctx.lineWidth = 3
     for (const s of shapes) {
         s.path(ctx)
         ctx.stroke()
     }
-    for (const s of shapes) {
+    const paint = (s: Shape) => {
         s.path(ctx)
         ctx.fillStyle = s.fill
         ctx.fill()
+        if (s.detail) {
+            ctx.save()
+            s.path(ctx)
+            ctx.clip()
+            s.detail(ctx)
+            ctx.restore()
+        }
+        shade(ctx, s.path, s.depth)
     }
+    // The body with its clothes first, then the head over the collar.
+    for (const s of shapes.slice(0, bodyCount)) paint(s)
 
-    drawHairDetail(ctx, look, hx, hy, back, t)
     if (robe) drawRobeTrim(ctx, x, y, torsoY, back, sit)
-
-    // Hands (a butler wears white gloves).
-    if (!back) {
-        ctx.fillStyle = look.staff?.uniform === 3 ? '#ffffff' : look.skin
-        ctx.beginPath()
-        ctx.arc(x - 9, armY + 11 + swing, 2.6, 0, Math.PI * 2)
-        if (tray) ctx.arc(x + tray.x - 0.5, armY + tray.y + 2.6, 2.6, 0, Math.PI * 2)
-        else ctx.arc(x + 9, armY + 11 - swing, 2.6, 0, Math.PI * 2)
-        ctx.fill()
-    }
     if (look.staff) drawUniform(ctx, look.staff.uniform, x, y, torsoY, back, sit)
 
     // Dealer waistcoat and bow tie.
@@ -303,12 +450,25 @@ export function drawFigure(ctx: CanvasRenderingContext2D, x: number, y: number, 
     }
 
     if (look.outfit && look.outfit !== 'classic') drawOutfit(ctx, look, x, torsoY, back)
-    drawHatDetail(ctx, look, hx, ty, back, t, turn)
+    else if (!look.staff && !look.dealer) drawShirt(ctx, look, x, torsoY, back)
 
-    // Shirt highlight.
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'
-    roundRect(ctx, x - 6, torsoY + 2, 4, 7, 2)
-    ctx.fill()
+    // The body rounds off under its clothes, and the head throws a shadow on the shoulders.
+    if (!(robe && back)) {
+        ctx.save()
+        torso(ctx)
+        ctx.clip()
+        const neck = ctx.createLinearGradient(0, torsoY - 1, 0, torsoY + 5.5)
+        neck.addColorStop(0, 'rgba(50, 14, 62, 0.42)')
+        neck.addColorStop(1, 'rgba(50, 14, 62, 0)')
+        ctx.fillStyle = neck
+        ctx.fillRect(x - 9, torsoY - 1, 18, 7)
+        ctx.restore()
+        shade(ctx, torso)
+    }
+
+    for (const s of shapes.slice(bodyCount)) paint(s)
+    drawHairDetail(ctx, look, hx, hy, back, t)
+    drawHatDetail(ctx, look, hx, ty, back, t, turn)
 
     if (look.hat === 'bow' && !back) {
         ctx.fillStyle = look.hatColor
@@ -321,38 +481,124 @@ export function drawFigure(ctx: CanvasRenderingContext2D, x: number, y: number, 
         ctx.stroke()
     }
 
-    // Face.
-    if (!back) {
-        const ex = hx + t * 1.6
-        ctx.fillStyle = '#2a1b30'
-        ctx.beginPath()
-        ctx.ellipse(ex - 3.6, hy + 1, 1.5, 2.1, 0, 0, Math.PI * 2)
-        ctx.ellipse(ex + 3.6, hy + 1, 1.5, 2.1, 0, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = '#ffffff'
-        ctx.beginPath()
-        ctx.arc(ex - 3.2, hy + 0.2, 0.6, 0, Math.PI * 2)
-        ctx.arc(ex + 4, hy + 0.2, 0.6, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = 'rgba(244, 114, 140, 0.4)'
-        ctx.beginPath()
-        ctx.ellipse(ex - 6.4, hy + 4.4, 2.2, 1.3, 0, 0, Math.PI * 2)
-        ctx.ellipse(ex + 6.4, hy + 4.4, 2.2, 1.3, 0, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.strokeStyle = '#2a1b30'
-        ctx.lineWidth = 1.1
-        ctx.lineCap = 'round'
-        ctx.beginPath()
-        ctx.arc(ex, hy + 4.2, 2, 0.15 * Math.PI, 0.85 * Math.PI)
-        ctx.stroke()
-    }
+    if (!back) drawFace(ctx, look, hx + t * 1.6, hy, frame === 3)
     if (look.accessory && look.accessory !== 'none') drawAccessory(ctx, look, x, torsoY, hx, hy, back, t)
     if (tray && look.staff) drawTray(ctx, x + tray.x, armY + tray.y, look.staff)
-    // Head shine (on a bald head or under the hat it reads as skin; under hair it's a hair gloss).
-    ctx.fillStyle = 'rgba(255,255,255,0.28)'
+    if (!COVERING.has(look.hat)) drawGloss(ctx, look, hx, hy)
+    ctx.restore()
+}
+
+/** Eyes with a coloured iris, brows in the hair's colour, a nose, cheeks and a smile. */
+function drawFace(ctx: CanvasRenderingContext2D, look: Look, ex: number, hy: number, blink: boolean) {
+    const eyeY = hy + 1.4
+    ctx.lineCap = 'round'
+    // Cheeks.
+    ctx.fillStyle = 'rgba(240, 92, 120, 0.34)'
     ctx.beginPath()
-    ctx.ellipse(hx - 4, hy - 6.5, 3, 1.6, -0.5, 0, Math.PI * 2)
+    ctx.ellipse(ex - 6.7, hy + 5, 2.1, 1.4, 0, 0, Math.PI * 2)
+    ctx.ellipse(ex + 5.6, hy + 5, 1.7, 1.4, 0, 0, Math.PI * 2)
     ctx.fill()
+    for (const side of [-1, 1]) {
+        const cx = ex + side * 3.8
+        if (blink) {
+            ctx.strokeStyle = '#2a1b30'
+            ctx.lineWidth = 1.1
+            ctx.beginPath()
+            ctx.arc(cx, eyeY - 0.4, 1.7, 0.12 * Math.PI, 0.88 * Math.PI)
+            ctx.stroke()
+        } else {
+            ctx.fillStyle = '#241529'
+            ctx.beginPath()
+            ctx.ellipse(cx, eyeY, 1.85, 2.6, 0, 0, Math.PI * 2)
+            ctx.fill()
+            // The iris: a warm glow low in the eye.
+            ctx.fillStyle = 'rgba(150, 96, 70, 0.9)'
+            ctx.beginPath()
+            ctx.ellipse(cx, eyeY + 1.1, 1.15, 1.15, 0, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.fillStyle = '#ffffff'
+            ctx.beginPath()
+            ctx.arc(cx - 0.55, eyeY - 1, 0.85, 0, Math.PI * 2)
+            ctx.arc(cx + 0.75, eyeY + 1.1, 0.4, 0, Math.PI * 2)
+            ctx.fill()
+        }
+        // Brows.
+        ctx.strokeStyle = darken(look.hair, 0.3)
+        ctx.lineWidth = 1.05
+        ctx.beginPath()
+        ctx.moveTo(cx - 1.7, eyeY - 4.2 + (side < 0 ? 0.5 : 0))
+        ctx.quadraticCurveTo(cx, eyeY - 5, cx + 1.7, eyeY - 4.2 + (side > 0 ? 0.5 : 0))
+        ctx.stroke()
+    }
+    // Nose.
+    ctx.strokeStyle = darken(look.skin, 0.28)
+    ctx.lineWidth = 0.9
+    ctx.beginPath()
+    ctx.arc(ex + 0.3, hy + 3.9, 0.9, 0.1 * Math.PI, 0.85 * Math.PI)
+    ctx.stroke()
+    // An open smile.
+    ctx.fillStyle = '#7a1f3a'
+    ctx.beginPath()
+    ctx.moveTo(ex - 2, hy + 6)
+    ctx.quadraticCurveTo(ex, hy + 6.6, ex + 2, hy + 6)
+    ctx.quadraticCurveTo(ex + 1.5, hy + 8.5, ex, hy + 8.5)
+    ctx.quadraticCurveTo(ex - 1.5, hy + 8.5, ex - 2, hy + 6)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.moveTo(ex - 1.7, hy + 6.1)
+    ctx.quadraticCurveTo(ex, hy + 6.6, ex + 1.7, hy + 6.1)
+    ctx.quadraticCurveTo(ex, hy + 7.3, ex - 1.7, hy + 6.1)
+    ctx.closePath()
+    ctx.fill()
+}
+
+/** Light on the crown: a soft band of gloss across hair, a shine on a bald head. */
+function drawGloss(ctx: CanvasRenderingContext2D, look: Look, hx: number, hy: number) {
+    ctx.lineCap = 'round'
+    if (look.style === 'bald') {
+        ctx.fillStyle = 'rgba(255,255,255,0.42)'
+        ctx.beginPath()
+        ctx.ellipse(hx - 4.2, hy - 6.2, 2.9, 1.6, -0.55, 0, Math.PI * 2)
+        ctx.fill()
+        return
+    }
+    if (look.style === 'mohawk' || look.style === 'afro') return
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)'
+    ctx.lineWidth = 1.7
+    ctx.beginPath()
+    ctx.arc(hx + 0.4, hy + 0.6, 8.6, Math.PI * 1.17, Math.PI * 1.4)
+    ctx.stroke()
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.arc(hx + 0.4, hy + 0.6, 8.6, Math.PI * 1.47, Math.PI * 1.52)
+    ctx.stroke()
+}
+
+/** A plain shirt still has a collar, a hem and a chest pocket. */
+function drawShirt(ctx: CanvasRenderingContext2D, look: Look, x: number, torsoY: number, back: boolean) {
+    ctx.save()
+    roundRect(ctx, x - 8, torsoY, 16, 15, 6)
+    ctx.clip()
+    ctx.fillStyle = darken(look.shirt, 0.16)
+    ctx.fillRect(x - 9, torsoY + 12.9, 18, 2.4)
+    if (!back) {
+        // A round neck with a bit of skin, and the pocket.
+        ctx.fillStyle = lighten(look.shirt, 0.32)
+        ctx.beginPath()
+        ctx.ellipse(x, torsoY, 5.2, 3.8, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = darken(look.skin, 0.06)
+        ctx.beginPath()
+        ctx.ellipse(x, torsoY - 0.4, 3.9, 2.8, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = darken(look.shirt, 0.14)
+        roundRect(ctx, x + 1.8, torsoY + 5.4, 3.8, 3.6, 0.9)
+        ctx.fill()
+        ctx.fillStyle = lighten(look.shirt, 0.24)
+        ctx.fillRect(x + 1.8, torsoY + 5.4, 3.8, 0.9)
+    }
     ctx.restore()
 }
 
@@ -1023,9 +1269,12 @@ function drawAccessory(ctx: CanvasRenderingContext2D, look: Look, x: number, tor
             if (back) {
                 ctx.strokeStyle = '#1a1424'
                 ctx.lineWidth = 1.2
+                // Only the ends over the ears show; the rest is under the hair.
                 ctx.beginPath()
-                ctx.moveTo(hx - 10.4, hy)
-                ctx.lineTo(hx + 10.4, hy)
+                ctx.moveTo(hx - 10.6, hy)
+                ctx.lineTo(hx - 8.4, hy + 0.5)
+                ctx.moveTo(hx + 10.6, hy)
+                ctx.lineTo(hx + 8.4, hy + 0.5)
                 ctx.stroke()
                 return
             }
@@ -1216,13 +1465,19 @@ const circle = (cx: number, cy: number, r: number): Path => (c) => {
 
 /** An afro's cloud: a big ball with a ring of puffs, so its outline is bumpy. */
 function cloud(cx: number, cy: number, r: number, lower = false): Path[] {
-    const out: Path[] = [circle(cx, cy, r)]
+    const out: Path[] = []
     for (let k = 0; k < 11; k++) {
         const a = (k / 11) * Math.PI * 2 + 0.2
         // Under a hat only the puffs below the brim line show.
         if (lower && Math.sin(a) < 0.1) continue
         out.push(circle(cx + Math.cos(a) * r * 0.86, cy + Math.sin(a) * r * 0.86, r * 0.32))
     }
+    // An inner ring in front, then the ball: curls all over, no hole in the middle.
+    for (let k = 0; k < 7 && !lower; k++) {
+        const a = (k / 7) * Math.PI * 2 + 0.5
+        out.push(circle(cx + Math.cos(a) * r * 0.52, cy + Math.sin(a) * r * 0.52, r * 0.36))
+    }
+    out.push(circle(cx, cy, lower ? r : r * 0.4))
     return out
 }
 
@@ -1274,8 +1529,21 @@ function hairShapes(look: Look, hx: number, hy: number, back: boolean, t: number
             }
             return { behind, over }
         }
-        over.push(backHair)
-        if (style === 'long') over.push(c => roundRect(c, hx - 11, hy - 2, 22, 16, 6))
+        if (style === 'spiky' && !covered) over.push(spikes(hx, hy))
+        if (style === 'long') {
+            // One curtain from the crown to the shoulders.
+            over.push((c) => {
+                c.beginPath()
+                c.arc(hx, hy - 0.5, 11.2, Math.PI, 0)
+                c.lineTo(hx + 11.6, hy + 8)
+                c.quadraticCurveTo(hx + 11.8, hy + 14, hx + 6, hy + 14.4)
+                c.quadraticCurveTo(hx, hy + 15.2, hx - 6, hy + 14.4)
+                c.quadraticCurveTo(hx - 11.8, hy + 14, hx - 11.6, hy + 8)
+                c.closePath()
+            })
+        } else {
+            over.push(backHair)
+        }
         if (style === 'bun') over.push(covered ? circle(hx, hy + 6, 4.4) : circle(hx, hy - 12, 4.6))
         if (style === 'ponytail') {
             over.push((c) => {
@@ -1286,7 +1554,6 @@ function hairShapes(look: Look, hx: number, hy: number, back: boolean, t: number
                 c.closePath()
             })
         }
-        if (style === 'spiky' && !covered) over.push(spikes(hx, hy))
         return { behind, over }
     }
 
@@ -1384,6 +1651,18 @@ function drawHairDetail(ctx: CanvasRenderingContext2D, look: Look, hx: number, h
     const covered = COVERING.has(look.hat)
     if (look.hat === 'hardhat' || look.style === 'bald') return
     switch (look.style) {
+        case 'long':
+            if (!back) return
+            // Strands down the curtain.
+            ctx.strokeStyle = darken(look.hair, 0.2)
+            ctx.lineWidth = 0.8
+            ctx.beginPath()
+            for (const [from, to] of [[-3, -6.4], [0.4, -1.6], [3.4, 3.6], [6.4, 7.6]] as const) {
+                ctx.moveTo(hx + from, hy + 1)
+                ctx.quadraticCurveTo(hx + to * 1.05, hy + 6, hx + to, hy + 12.6)
+            }
+            ctx.stroke()
+            return
         case 'mohawk':
             if (back) return
             // Stubble on the shaved sides (under the crest).
@@ -1425,21 +1704,30 @@ function drawHairDetail(ctx: CanvasRenderingContext2D, look: Look, hx: number, h
             // Under a hat the tie sits below the brim, not over it.
             const tie = covered ? hy + 1.4 : hy - 3.6
             if (back) {
-                // The tail hangs over the hair: its edges in a darker strand.
-                ctx.strokeStyle = darken(look.hair, 0.32)
-                ctx.lineWidth = 0.9
+                // The tail hangs over the hair and the shirt, a little to one side.
                 ctx.beginPath()
-                ctx.moveTo(hx - 2.6, tie + 2.1)
-                ctx.quadraticCurveTo(hx - 5.6, hy + 6, hx - 3.8, hy + 10.4)
-                ctx.moveTo(hx + 2.6, tie + 2.1)
-                ctx.quadraticCurveTo(hx + 5.6, hy + 6, hx + 3.8, hy + 10.4)
+                ctx.moveTo(hx - 1.6, tie + 1)
+                ctx.bezierCurveTo(hx - 6.4, hy + 3, hx - 5.4, hy + 11, hx + 1.4, hy + 15.5)
+                ctx.bezierCurveTo(hx + 4.4, hy + 11, hx + 6.6, hy + 4, hx + 1.6, tie + 1)
+                ctx.closePath()
+                ctx.fillStyle = lighten(look.hair, 0.06)
+                ctx.fill()
+                ctx.strokeStyle = darken(look.hair, 0.4)
+                ctx.lineWidth = 0.9
+                ctx.stroke()
+                ctx.lineWidth = 0.7
+                ctx.beginPath()
+                ctx.moveTo(hx - 0.4, tie + 4)
+                ctx.quadraticCurveTo(hx - 2.4, hy + 7, hx + 0.6, hy + 12)
+                ctx.moveTo(hx + 1, tie + 4)
+                ctx.quadraticCurveTo(hx + 2.4, hy + 6, hx + 1.6, hy + 10)
                 ctx.stroke()
             }
             ctx.fillStyle = '#e8594f'
             ctx.strokeStyle = INK
             ctx.lineWidth = 0.8
             ctx.beginPath()
-            if (back) roundRect(ctx, hx - 3.4, tie, 6.8, 2.4, 1.2)
+            if (back) roundRect(ctx, hx - 2.4, tie, 4.8, 2.2, 1.1)
             else ctx.ellipse(hx - 11.6, hy - 6.2, 1.4, 2.4, 0.7, 0, Math.PI * 2)
             ctx.fill()
             ctx.stroke()

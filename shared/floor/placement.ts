@@ -146,6 +146,12 @@ export function targetRect(target: PlaceTarget, at: Tile): Rect {
 
 let doorTiles: Uint8Array | null = null
 
+/** Whether a target standing at `at` blocks a doorway (or the porch). Flat things may lie there. */
+export function doorwayProblem(target: PlaceTarget, at: Tile): boolean {
+    const piece = pieceOf(target, at)
+    return piece.blocks && tilesOf(piece.rect).some(isDoorTile)
+}
+
 /** Doorway tiles (both sides of every doorway) and the porch: nothing may stand there. */
 function doorMask(): Uint8Array {
     if (doorTiles) return doorTiles

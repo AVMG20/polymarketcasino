@@ -20,7 +20,7 @@ const progress = computed(() => {
     const { xp, levelXp, nextXp } = lv.value
     return nextXp === null ? 1 : Math.max(0, Math.min(1, (xp - levelXp) / Math.max(1, nextXp - levelXp)))
 })
-const unlocks = computed(() => levelUnlocks())
+const unlocks = computed(() => levelUnlocks(tycoon.legacy.value))
 /** The next level that unlocks something. */
 const next = computed(() => unlocks.value.find(u => u.level > lv.value.level) ?? null)
 const gameName = (slug: string) => findGame(slug)?.name ?? slug
@@ -108,12 +108,12 @@ const peekLift = computed<SpecialLift | null>(() => {
           :class="peekIn(u) ? 'z-30' : ''"
         >
           <span
-            class="g-num grid size-9 shrink-0 place-items-center rounded-full border-2 text-sm"
-            :class="u.level <= lv.level ? 'border-[#1b8a33] bg-[#3fd25a] text-white' : u.level === next?.level ? 'border-[#a879ff] bg-[#a879ff]/25 opacity-60' : 'border-black/40 bg-black/30 opacity-60'"
+            class="g-num relative grid size-9 shrink-0 place-items-center rounded-full border-2 text-sm"
+            :class="u.level <= lv.level ? 'border-[#3fd25a] bg-[#3fd25a]/20 text-white' : u.level === next?.level ? 'border-[#a879ff] bg-[#a879ff]/25 opacity-60' : 'border-black/40 bg-black/30 opacity-60'"
             :title="u.level <= lv.level ? `Level ${u.level}: reached` : `Level ${u.level}`"
           >
-            <Check v-if="u.level <= lv.level" class="size-4.5" :stroke-width="4" />
-            <template v-else>{{ u.level }}</template>
+            {{ u.level }}
+            <span v-if="u.level <= lv.level" class="absolute -right-1.5 -bottom-1 grid size-4.5 place-items-center rounded-full border-2 border-[#1b1329] bg-[#3fd25a]"><Check class="size-2.5 text-white" :stroke-width="5" /></span>
           </span>
           <span class="flex min-w-0 flex-1 flex-wrap gap-1.5">
             <span v-for="slug in u.games" :key="slug" @pointerenter="enter($event, `game:${slug}`)" @pointerleave="leave($event, `game:${slug}`)">

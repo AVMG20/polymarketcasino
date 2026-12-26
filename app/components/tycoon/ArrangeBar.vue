@@ -51,7 +51,7 @@ const game = computed(() => {
     const level = st.games[item.id] ?? 0
     const building = st.constructions.some(c => c.kind === 'game' && c.id === item.id)
     return {
-        seats: seatsOf(item.id, level),
+        seats: seatsOf(item.id, level, tycoon.legacy.value),
         earns: level >= 1 ? gameIncomePerHour(st, item.id, level, st.serverNow) : 0,
         building,
         fromStorage: !building && tycoon.storedGames.value.includes(item.id)

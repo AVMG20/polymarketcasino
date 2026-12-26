@@ -1,25 +1,30 @@
 import type { Application, ColorMatrixFilter, Container, Graphics, Sprite, Ticker } from 'pixi.js'
 import { formatCoins } from '#shared/money'
 import { ZONES, type ZoneId } from '#shared/tycoon'
+import type { CityId } from '#shared/cities'
 import { DEFAULT_SKIN, type AvatarLook, type SkinId } from '#shared/cosmetics'
 import { Actor, figureFrames, figureKeys, makeNameTag, type NameTag } from './actors'
 import { TextureBank, type Baked } from './art/bank'
 import { PLAYER_LOOK_PREFIX, avatarLook, lookKey } from './art/characters'
-import { drawBackdrop, drawBuildingShadow, drawPillar, drawPorch, drawWall, drawZoneFloor, rectBounds, sconceLight, wallHeight, wallKey, WALL_T, type WallLook, type WallVariant, type ZoneLook } from './art/floor'
+import { drawBuildingShadow, drawPorch, drawZoneFloor, rectBounds, type ZoneLook } from './art/floor'
+import { WALL_T, drawPillar, drawWall, sconceLight, wallBulbs, wallHeight, wallKey, type WallLook, type WallVariant } from './art/walls'
 import { bakeFx, type FxTextures } from './art/fx'
-import { CHIP_TINT, COIN_TINT, CONFETTI } from './art/palette'
-import { CHANDELIER_LIGHT, CHANDELIER_Z, LAMP_POST_LIGHT, drawChandelier, drawDoorRope, drawLampPost } from './art/props'
+import { CHIP_TINT, COIN_TINT, CONFETTI, skinStyle } from './art/palette'
+import { CARD_SEATS, STOOL_Z, cardSeat } from './art/machines'
+import { LAMP_POST_LIGHT, drawDoorRope, drawLampPost } from './art/props'
 import { decorSize } from './art/decor'
 import { ArrangeController, arrangeKey, type ArrangeEvents } from './arrange'
 import { DecorView, decorTexture } from './decor-view'
 import { Camera, FloorInput } from './camera'
+import { CityView } from './city'
+import { forgetSprite } from './art/sprites'
 import { rankStatics, tileRanks, type DepthBox } from './depth'
 import { FloatTexts, Particles, coinBurst } from './effects'
 import { GuestCrowd, type GuestSpot } from './guests'
 import { StaffCrew } from './staff'
 import { HH, HW, footprintCanvas, hashString, project, unproject, type Pt } from './iso'
 import {
-    ARCH_SIZE, CAGE, CHANDELIERS, DESK, DOORWAYS, GRID_H, GRID_W, PLOTS, PORCH, SPAWN, ZONE_RECTS, ZONE_ORDER,
+    ARCH_SIZE, CAGE, DESK, DOORWAYS, GRID_H, GRID_W, LIGHT_POOLS, PLOTS, PORCH, SPAWN, ZONE_RECTS, ZONE_ORDER,
     areaAt, doorwayBetween, frontRow, plotAt, saleSpot, zoneAt, zonesBounds, type PlotLayout, type Rect, type Tile
 } from '#shared/floor/layout'
 import { NavGrid } from '#shared/floor/nav'
@@ -214,7 +219,11 @@ export class FloorEngine implements FloorApi {
     private readonly onInteract: (target: FloorTarget) => void
     private readonly names: Record<string, string>
 
-    private readonly bg: Sprite
+    /** Behind everything (screen space): the city's sky. */
+    private readonly sky: Container
+    /** Under the building (world space): the city round it. */
+    private readonly surroundings: Container
+    private city: CityView | null = null
     private readonly vignette: Sprite
     private readonly world: Container
     private readonly ground: Container
@@ -346,10 +355,8 @@ export class FloorEngine implements FloorApi {
         this.bank = new TextureBank(PIXI, bakeResolution(app))
         this.fx = bakeFx(this.bank)
 
-        // Backdrop: a warm night gradient with a soft glow behind the building.
-        const bgTex = this.bank.get('bg', () => this.bank.bake(256, 256, 0, 0, (_p, c) => drawBackdrop(c, 256)))
-        this.bg = new PIXI.Sprite(bgTex.texture)
-        this.bg.anchor.set(0)
+        this.sky = new PIXI.Container()
+        this.surroundings = new PIXI.Container()
         const vigTex = this.bank.get('vignette', () => this.bank.bake(128, 128, 0, 0, (_p, c) => {
             const g = c.createRadialGradient(64, 60, 20, 64, 64, 92)
             g.addColorStop(0, 'rgba(10, 5, 20, 0)')
@@ -373,13 +380,14 @@ export class FloorEngine implements FloorApi {
         this.screenFx = new PIXI.Container()
         this.rugLayer = new PIXI.Container()
         this.ghostLayer = new PIXI.Container()
-        this.world.addChild(this.ground, this.rugLayer, this.floorFx, this.fog, this.objects, this.lights, this.ghostLayer, this.overlay, this.fxLayer)
-        app.stage.addChild(this.bg, this.world, this.vignette, this.screenFx)
+        this.world.addChild(this.surroundings, this.ground, this.rugLayer, this.floorFx, this.fog, this.objects, this.lights, this.ghostLayer, this.overlay, this.fxLayer)
+        app.stage.addChild(this.sky, this.world, this.vignette, this.screenFx)
 
         this.camera = new Camera(this.reduced)
         this.camera.resize(app.screen.width, app.screen.height)
         this.picker = new Picker(PIXI)
-        this.hoverFilter = new PIXI.ColorMatrixFilter()
+        // Pixi filters render at 1x unless told otherwise, half the sharpness of a Retina floor.
+        this.hoverFilter = new PIXI.ColorMatrixFilter({ resolution: 'inherit', antialias: 'inherit' })
         this.hoverFilter.brightness(1.28, false)
         this.hoverGfx = new PIXI.Graphics()
         this.input = new FloorInput(opts.input, this.camera, {
@@ -525,6 +533,7 @@ export class FloorEngine implements FloorApi {
     setScene(scene: FloorScene) {
         if (this.destroyed) return
         this.scene = scene
+        this.setCity(scene.city ?? 'polynux')
         const look = avatarLook(scene.player.name || 'player', scene.player.avatar)
         if (scene.player.name && lookKey(look) !== this.playerLook) {
             this.playerLook = lookKey(look)
@@ -594,6 +603,20 @@ export class FloorEngine implements FloorApi {
                 this.announce(!!path)
             }
         }
+    }
+
+    /** The casino stands in another city now (or the first scene came in): its sky and surroundings. */
+    private setCity(id: CityId) {
+        if (this.city?.id === id) return
+        if (this.city) {
+            this.city.destroy()
+            // A large picture: only the current city's stays decoded.
+            forgetSprite(`cities/${this.city.id}`)
+        }
+        this.city = new CityView({ PIXI: this.PIXI, bank: this.bank, fx: this.fx, reduced: this.reduced }, id)
+        this.sky.addChild(this.city.sky)
+        this.surroundings.addChild(this.city.ground)
+        this.city.resize(this.app.screen.width, this.app.screen.height)
     }
 
     /**
@@ -832,7 +855,7 @@ export class FloorEngine implements FloorApi {
             if (look === 'owned') this.skinned.push({ sprite, zone: id, key: floorKey, bake })
             else this.plainFloors.push(floorKey(skin))
         }
-        worldSprite(worldBaked('porch', rectBounds({ x: 18, y: 22, w: 2, h: 1 }, 20), p => drawPorch(p, PORCH)), this.ground)
+        worldSprite(worldBaked('porch', rectBounds({ x: 18, y: 22, w: 2, h: 2 }, 24), p => drawPorch(p, PORCH)), this.ground)
 
         const addStatic = (id: string, view: Container, box: DepthBox, occludes = true) => {
             this.objects.addChild(view)
@@ -880,16 +903,29 @@ export class FloorEngine implements FloorApi {
                     const bOwned = !!b && b !== 'porch' && this.owned.has(b)
                     const tall = !b || (aOwned && !bOwned)
                     const index = axis === 'x' ? y : x
-                    let variant: WallVariant = 'plain'
-                    if (tall && aOwned) {
-                        if (decor >= 1 && index % 3 === 1) variant = 'sconce'
-                        else if (!b && index % 4 === 2) variant = 'window'
-                        else if (b && index % 5 === 3) variant = 'art'
-                        else if (!b && decor >= 2 && index % 6 === 4) variant = 'art'
+                    const skin = this.skins.get(a) ?? DEFAULT_SKIN
+                    if (a === 'rooftop' && !b) {
+                        // Open air: a balustrade under string lights, a planter now and then.
+                        const run = index - ZONE_RECTS.rooftop[axis === 'x' ? 'y' : 'x']
+                        segs.push({ axis, x, y, look: { zone: a, tall: true, decor, variant: run % 4 === 2 ? 'art' : 'plain', rail: run % 4, skin } })
+                        continue
                     }
-                    segs.push({ axis, x, y, look: { zone: a, owned: aOwned, tall, decor, variant, skin: this.skins.get(a) ?? DEFAULT_SKIN } })
+                    let variant: WallVariant = 'plain'
+                    if (tall) {
+                        // Along an outside wall: a window between two sconces, then a picture.
+                        const spot = index % 4
+                        if (spot === 2) variant = b ? 'art' : 'window'
+                        else if (spot === 0) variant = decor >= 2 ? 'art' : 'plain'
+                        else if (decor >= 1) variant = 'sconce'
+                    }
+                    segs.push({ axis, x, y, look: { zone: a, tall, decor, variant, picture: hashString(`${x},${y}`), skin } })
                 }
             }
+        }
+        if (this.owned.has('rooftop')) {
+            // Its front side is an edge too: a low glass rail, just outside the deck.
+            const r = ZONE_RECTS.rooftop
+            for (let y = r.y; y < r.y + r.h; y++) segs.push({ axis: 'x', x: r.x + r.w, y, look: { zone: 'rooftop', tall: false, decor, variant: 'plain', rail: -1 } })
         }
         const wallBaked = (axis: 'x' | 'y', look: WallLook) => bank.get(wallKey(axis, look), () => {
             const c = footprintCanvas(1.3, 1.3, wallHeight(look.tall) + 6, 10)
@@ -902,16 +938,20 @@ export class FloorEngine implements FloorApi {
             view.anchor.set(baked.ox / baked.width, baked.oy / baked.height)
             const seg = s
             this.skinned.push({ sprite: view, zone: s.look.zone, key: k => wallKey(seg.axis, { ...seg.look, skin: k }), bake: k => wallBaked(seg.axis, { ...seg.look, skin: k }) })
-            const at = project(s.x, s.y)
+            const front = s.look.rail === -1
+            const at = project(front ? s.x + WALL_T : s.x, s.y)
             view.position.set(at.x, at.y)
-            const box: DepthBox = s.axis === 'y'
+            const box: DepthBox = front
+                ? { minX: s.x, maxX: s.x + WALL_T, minY: s.y, maxY: s.y + 1, height: 34 }
+                : s.axis === 'y'
                 ? { minX: s.x, maxX: s.x + 1, minY: s.y - WALL_T, maxY: s.y, height: wallHeight(s.look.tall) }
-                : { minX: s.x - WALL_T, maxX: s.x, minY: s.y, maxY: s.y + 1, height: wallHeight(s.look.tall) }
-            addStatic(`wall:${s.axis}:${s.x}:${s.y}`, view, box)
+                    : { minX: s.x - WALL_T, maxX: s.x, minY: s.y, maxY: s.y + 1, height: wallHeight(s.look.tall) }
+            addStatic(`wall:${s.axis}:${s.x}:${s.y}`, view, box, !front)
             if (s.look.variant === 'sconce') {
                 const l = sconceLight(s.axis)
-                addGlow(at.x + l.x, at.y + l.y, 0.75, 0.55)
+                addGlow(at.x + l.x, at.y + l.y, 1, 0.42)
             }
+            for (const l of wallBulbs(s.axis, s.look)) addGlow(at.x + l.x, at.y + l.y, 0.32, 0.6)
         }
 
         // Pillars where walls end, turn, or change height.
@@ -931,12 +971,12 @@ export class FloorEngine implements FloorApi {
             const axes = new Set(v.segs.map(s => s.axis))
             const heights = new Set(v.segs.map(s => s.look.tall))
             if (v.segs.length > 1 && axes.size === 1 && heights.size === 1) continue
-            const best = v.segs.reduce((a, b) => (Number(b.look.tall) * 2 + Number(b.look.owned) > Number(a.look.tall) * 2 + Number(a.look.owned) ? b : a))
-            const look = { ...best.look, variant: 'plain' as const }
+            const best = v.segs.reduce((a, b) => (Number(b.look.tall) > Number(a.look.tall) ? b : a))
+            const look = { ...best.look, variant: 'plain' as const, ...(best.look.rail !== undefined && { rail: 0 }) }
             const pillarBaked = (k: SkinId) => {
                 const skinned = { ...look, skin: k }
                 return bank.get(`pillar:${wallKey('y', skinned)}`, () => {
-                    const c = footprintCanvas(0.6, 0.6, wallHeight(look.tall) + 12, 8)
+                    const c = footprintCanvas(0.6, 0.6, wallHeight(look.tall) + 14, 8)
                     const o = shifted(c, 0.3, 0.3)
                     return bank.bake(c.width, c.height, o.ox, o.oy, p => drawPillar(p, skinned), true)
                 })
@@ -958,9 +998,9 @@ export class FloorEngine implements FloorApi {
             if (fo === bo) continue
             const len = door.to - door.from
             const baked = bank.get(`rope:${door.axis}:${len}`, () => {
-                const c = footprintCanvas(door.axis === 'y' ? len + 0.4 : 0.6, door.axis === 'x' ? len + 0.4 : 0.6, 40, 12)
-                const o = door.axis === 'y' ? shifted(c, 0.2, 0.3) : shifted(c, 0.3, 0.2)
-                return bank.bake(c.width, c.height, o.ox, o.oy, p => drawDoorRope(p, door.axis, len))
+                const c = footprintCanvas(door.axis === 'y' ? len : 1.2, door.axis === 'x' ? len : 1.2, 40, 14)
+                const o = door.axis === 'y' ? shifted(c, 0, 0.6) : shifted(c, 0.6, 0)
+                return bank.bake(c.width, c.height, o.ox, o.oy, p => drawDoorRope(p, door.axis), true)
             })
             const view = new PIXI.Sprite(baked.texture)
             view.anchor.set(baked.ox / baked.width, baked.oy / baked.height)
@@ -984,21 +1024,15 @@ export class FloorEngine implements FloorApi {
                 const gx = r.w >= r.h ? r.x + r.w * a : r.x + r.w / 2
                 const gy = r.w >= r.h ? r.y + r.h / 2 : r.y + r.h * a
                 const f = project(gx, gy)
-                addPool(f.x, f.y, 3.4, 0.2)
+                // Pale marble and an open terrace need less of it.
+                addPool(f.x, f.y, 3.4, id === 'rooftop' || skinStyle(id, this.skins.get(id)).kind === 'marble' ? 0.09 : 0.2)
             }
         }
 
         if (decor >= 4) {
-            for (const ch of CHANDELIERS) {
-                if (!this.owned.has(ch.zone)) continue
-                const baked = bank.get('chandelier', () => bank.bake(60, 70 + CHANDELIER_Z, 30, CHANDELIER_Z + 30, p => drawChandelier(p), true))
-                const view = new PIXI.Sprite(baked.texture)
-                view.anchor.set(baked.ox / baked.width, baked.oy / baked.height)
-                const at = project(ch.at.x, ch.at.y)
-                view.position.set(at.x, at.y)
-                // Hangs from the ceiling: clicks pass through to the floor and machines below.
-                addStatic(`chandelier:${ch.at.x}:${ch.at.y}`, view, { minX: ch.at.x - 0.05, maxX: ch.at.x + 0.05, minY: ch.at.y - 0.05, maxY: ch.at.y + 0.05, height: CHANDELIER_Z + 20 }, false)
-                addGlow(at.x + CHANDELIER_LIGHT.x, at.y + CHANDELIER_LIGHT.y, 1.6, 0.5)
+            for (const pool of LIGHT_POOLS) {
+                if (!this.owned.has(pool.zone)) continue
+                const at = project(pool.at.x, pool.at.y)
                 addPool(at.x, at.y, 2.6, 0.3)
             }
         }
@@ -1180,7 +1214,7 @@ export class FloorEngine implements FloorApi {
             const existing = this.plots.get(plot.id)
             const view = existing && existing.key === plotKey(plot, show) && sameRect(existing.layout.rect, rect) ? existing : null
             if (view) {
-                if (plot.occupancy) view.setSeated(plot.occupancy.seated, plot.occupancy.seats)
+                if (plot.occupancy) view.setSeated(plot.occupancy.seated)
                 continue
             }
             existing?.destroy()
@@ -1278,12 +1312,15 @@ export class FloorEngine implements FloorApi {
             if (view.show !== 'built') continue
             const layout = view.layout
             const r = layout.rect
-            const occupied = layout.archetype === 'cards' ? view.plot.occupancy?.seated.length ?? 0 : 0
+            // Card tables: players take the stools from the first one (`setSeated`), guests the free ones in front.
+            const cards = layout.archetype === 'cards'
+            const occupied = cards ? view.plot.occupancy?.seated.length ?? 0 : 0
             layout.spots.forEach((t, i) => {
                 if (!this.nav.isWalkable(t.x, t.y)) return
-                // Leave the middle spot of a full live table to the players watching.
-                if (occupied >= (view.plot.occupancy?.seats ?? 99) && i === 1) return
-                spots.push({ key: `${id}:${i}`, tile: t, face: { x: t.x, y: r.y + r.h - 1 } })
+                const seat = cards ? cardSeat(CARD_SEATS - 2 - i) : null
+                if (seat && occupied > CARD_SEATS - 2 - i) return
+                const at = seat && project(r.x + seat.gx, r.y + seat.gy, STOOL_Z + 1)
+                spots.push({ key: `${id}:${i}`, tile: t, face: { x: t.x, y: r.y + r.h - 1 }, ...(at && { stool: { ...at, right: seat.gx <= 1.5 } }) })
             })
         }
         this.guests.setWorld(this.nav, spots)
@@ -1385,7 +1422,7 @@ export class FloorEngine implements FloorApi {
         const plot = this.scene?.plots.find(p => p.id === item.id)
         if (!plot) return this.fx.dust
         const rect = plotRect(plot) ?? { x: 0, y: 0, ...ARCH_SIZE[plot.archetype] }
-        return machineTexture(this.ctx, plot, plotLayout(plot, rect), Math.max(1, plot.level), plot.golden, plot.occupancy?.seats ?? 5).baked
+        return machineTexture(this.ctx, plot, plotLayout(plot, rect), Math.max(1, plot.level), plot.golden, true).baked
     }
 
     /** Why `item` can't stand at `at`, in the words the server uses (a game being built moves like any other). */
@@ -1872,8 +1909,7 @@ export class FloorEngine implements FloorApi {
         // A hidden host measures 0: keep the last real size instead of collapsing the view.
         if (w < 2 || h < 2) return
         this.camera.resize(w, h)
-        this.bg.width = w
-        this.bg.height = h
+        this.city?.resize(w, h)
         this.vignette.width = w
         this.vignette.height = h
     }
@@ -1999,6 +2035,7 @@ export class FloorEngine implements FloorApi {
         // Arrange mode: guests and other players fade, the avatar steps out of the picture.
         this.updateArrange(dt)
 
+        this.city?.update(dt)
         // Machines and props.
         for (const view of this.plots.values()) view.update(dt)
         for (const view of this.decorViews.values()) view.update(dt)
@@ -2119,6 +2156,7 @@ export class FloorEngine implements FloorApi {
         for (const s of this.structureSigns) s.destroy()
         this.cage?.destroy()
         this.desk?.destroy()
+        this.city?.destroy()
         this.particles.clear()
         this.screenParticles.clear()
         this.floaters.clear()

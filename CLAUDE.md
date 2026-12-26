@@ -36,21 +36,22 @@ the Bun and Nuxt versions; don't move the dev server to Node (bun:sqlite would n
   walk grid (`nav.ts`): the client draws it, the server checks placements and floor-socket moves on it),
   `tycoon.ts` (My Casino: catalog, economy numbers, pure helpers and the API shapes), `visitors.ts` (guest tiers, the
   per-tick visitor model, house rules, history shapes), `casino-level.ts` (XP, levels, game unlock levels),
-  `decor.ts` (decorations: catalog, specials' bonuses, API bodies).
+  `decor.ts` (decorations: catalog, specials' bonuses, API bodies), `cities.ts` + `legacy.ts` (the World Tour: cities,
+  their game ladders and modifiers, crowns, perks, the sale).
 - `server/utils/`: `ledger.ts` (the only way coins move), `stars.ts`, `wallet.ts` (convert, wallet state),
   `rounds.ts` (play and settle a round), `games.ts` (server half of every game), `steps.ts` (multi-step
   rounds: start, move, cash out, abandoned-round sweep), `hub.ts` (hub client),
   `launch.ts`, `session.ts`, `env.ts`, `tables/` (the live tables: `table.ts` base, `escrow.ts`,
   `socket.ts`, one file per game, `index.ts` registry), `chips.ts` (the only way chips move),
   `tycoon.ts` (casino profile, constructions, cage, build, campaigns, house rules, history, decorations and
-  placement), `tycoon-gems.ts` (gem purchases),
+  placement), `tycoon-gems.ts` (gem purchases), `legacy.ts` (the World Tour: selling up, perks),
   `floor-presence.ts` (live floor rooms, pure) + `floor-socket.ts` (its upgrade auth, DB source and the
   process's rooms), `socket-auth.ts` (Origin + session checks every socket shares), `rate-limit.ts`.
 - `server/api/`: `auth/launch`, `auth/logout`, `dev/login`, `config`, `me`, `wallet/*`,
   `games/[slug]/play`, `games/[slug]/{start,act,cashout,round}` (multi-step games), `games`, `tables` (occupancy), `tables/[slug]/ws` (WebSocket), `floor/[casinoId]/ws` (who walks
   around a casino floor: positions and looks, no money, no writes; the owner also hears visitors' rakeback), `tycoon`
   (state), `tycoon/collect`, `tycoon/build`, `tycoon/campaign`, `tycoon/gems`, `tycoon/rules`, `tycoon/history`,
-  `tycoon/decor` (buy a decoration), `tycoon/place` (move a game, place or put away a decoration). `server/routes/healthz`.
+  `tycoon/legacy/{reopen,perk}` (the World Tour), `tycoon/decor` (buy a decoration), `tycoon/place` (move a game, place or put away a decoration). `server/routes/healthz`.
   `server/plugins/hub-sync.ts` (manifest, heartbeat, retry sweeps), `server/plugins/tables.ts` (escrow
   refunds at boot, shutdown and every five minutes), `server/plugins/step-rounds.ts` (settles multi-step
   rounds idle for a day). `server/middleware/`: `frame-ancestors` (CSP on pages), `same-origin`
@@ -58,11 +59,16 @@ the Bun and Nuxt versions; don't move the dev server to Node (bun:sqlite would n
 - `app/`: `composables/` (`useCasinoSession`, `useWallet`, `useHubBridge`, `useGameRound`,
   `useSlotSound`, `useLiveTable`, `useTableSound`, `useFloorPresence`: the floor socket, feeding
   CasinoFloor's `remotes` and sending its `move`s), `components/casino/` (shell and lobby),
-  `components/game/` (shared game UI), `components/live-table/` (the live tables: shell, stage, seats/plates, phase ring, chip rack, bet bar; `components/table/` keeps Avatar, Bankroll, Feed),
+  `components/game/` (shared game UI), `components/live-table/` (the live tables: shell, scene, seats/plates, bet spots, dock with rack and buttons, result; `components/table/` keeps Avatar, Bankroll, Feed),
   `components/games/` (one component per game; ported slots sit on the old site's slot shell in
   `components/slots/` + `useSlotGame`, see `docs/slot-porting.md`), `utils/slots/` (slot art, synths,
   control-bar themes), `utils/game-components.ts`, `components/tycoon/` + `utils/floor/` (the My Casino
   floor; `utils/floor/types.ts` is its contract).
+- `art/blender/`: the floor's 3D art as code (see its README): Blender models rendered to `public/floor/<set>/*.webp` with a
+  manifest per set (`app/utils/floor/art/sprites/*.json`), drawn by `app/utils/floor/art/sprites.ts`. `/dev/art` shows every
+  piece (`?set=figures`: the people, drawn in code by `utils/floor/art/characters.ts`), `/dev/floor` the floor. The city around the casino is
+  `utils/floor/city.ts` + `art/city.ts` (one per World Tour city), what moves on decorations `utils/floor/decor-living.ts`, the skinned walls `art/walls.ts`. Change a model, run `art/blender/render.sh <set> [pieces]`, commit the sprite and the
+  manifest. The build never needs Blender.
 - `scripts/`: `migrate.ts`, `tycoon-sim.ts` (My Casino pace) and `<game>-rtp.ts` balance simulations (`bun scripts/<name>.ts`). Feature buys
   are high variance: judge a buy price on 100k+ buys (the slot scripts take `[buys]` as a 4th argument).
 
@@ -110,6 +116,12 @@ Multiplayer tables over WebSockets (`nitro.experimental.websocket`), one in-memo
 - A player who disconnects keeps their seat while money is on the round; the clocks act for them
   (stand, fold) and the hand settles. Restart: the boot sweep refunds every `open` row; shutdown
   refunds open hands; a five-minute sweep refunds open rows older than 30 minutes no table holds.
+- **The scene**: `LiveTableScene` lays a Blender plate (`public/tables/<slug>/<wide|tall>.webp`), a Pixi canvas (`TableStage`,
+  `app/utils/live-table/stage.ts`: cards, chips, dealer, lights) and DOM labels over each other, all placed in felt units through
+  `layout.json` + `camera.ts`. Your seat is always drawn in the middle (`seatSlot`). A game hands the stage `CardSpec`s and
+  `PileSpec`s from the snapshot; the stage works out what to deal, turn or sweep. Labels wait for the picture (`scene.up(card)`),
+  outcomes for the last card (`scene.onOutcome`): never print a total or a result straight from the snapshot. Your own chips show
+  before the server answers (`useQuickBets`).
 - Snapshots are per viewer (`seatGame`): hole cards of other seats and the dealer stay redacted until
   the showdown. Shuffles use `Shoe` from `shared/tables/cards.ts` with `cryptoRng`.
 
@@ -119,10 +131,17 @@ The home page is the player's own casino floor (`docs/casino-economy.md`, "My Ca
 the backroom (Pegfall, Spiñata); everything else is built with **chips**, and a game must be built to play it
 (403) or to sit at its live table (watching stays open).
 
-- **Casino level** (`shared/casino-level.ts`, 1-30): XP = the chips the finished build steps cost ÷ 10,
+- **The World Tour** (`shared/legacy.ts`, `server/utils/legacy.ts`, `casino_profiles.legacy`): a finished casino
+  (`progressOf` 1) can be sold and reopened in another city, which deals the games other places on the ladder and changes
+  seats, crowd, prices, pace and tiers (`modsOf`). **Anything that prices, unlocks, seats or sizes something takes the casino's
+  `legacy`** (`nextCost`, `gameUnlockLevel`, `levelUnlocks`, `casinoValue`, `seatsOf`, `cageCapacity`, `FloorView.legacy`): never read
+  `TYCOON_GAMES[].levels` for a price or `starter` for a start, use `ladderStep` / `starterGames(city)`. Modifiers never touch
+  odds or payouts. `legacy` is written only by `server/utils/legacy.ts`. Star goals reached before a sale stay (`keptGoals`), and
+  goals never grow with new content (`later` specials and `rooftop` games don't count): an update must not take a star away.
+- **Casino level** (`shared/casino-level.ts`, 1-35): XP = the chips the finished build steps cost ÷ 10,
   worked out from the build, never stored. Games unlock by level (`gameUnlockLevel`), not by room; rooms
   still need the previous room, upgrades their `requiresZone`. Decorations unlock by level too. The room
-  look (carpet, walls, lights, chandeliers, 0-5) follows the level (`roomLook`).
+  look (carpet, walls, lights, 0-5) follows the level (`roomLook`).
 - **Placement** (`shared/floor/placement.ts`): a game stands at its stored spot
   (`casino_profiles.placements`) or its home spot; a new game's spot is stored when its first build starts
   (`buildSpot`: home, else the nearest free spot in an owned room; none = the build is refused). Games (built
@@ -191,7 +210,7 @@ the backroom (Pegfall, Spiñata); everything else is built with **chips**, and a
 - Gem purchases (`server/utils/tycoon-gems.ts`: skip, rush, builder, golden) follow the convert flow:
   pending row (checked and priced in the same transaction; one pending per player, item and target) → hub
   spend → guarded settle that delivers. Retried by the hub-sync sweep.
-- A rush is priced from the best full floor (`rushGems`: every seat taken under the richest rules and every
+- A rush adds at most `VISITOR_MODEL.rushExtra` coins an hour (what its dearest price is worth) and is priced from the best full floor (`rushGems`: every seat taken under the richest rules and every
   wealth ad the casino can run, every special it owns placed, for its four hours, × 1.25 at the convert rate), never from the occupancy,
   rules or ads at purchase: a rush must never be a cheaper way to coins than converting (tested).
 - Tune numbers in `shared/tycoon.ts` (`CHIP_SCALE`, `GUEST_SCALE`, the catalog, campaign `costHours`),

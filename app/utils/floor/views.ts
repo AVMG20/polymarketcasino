@@ -6,10 +6,11 @@ import type { Baked, TextureBank } from './art/bank'
 import { FIGURE_FOOT, FIGURE_H, FIGURE_W, WORKER_LOOK, avatarLook, lookKey } from './art/characters'
 import type { FxTextures } from './art/fx'
 import {
-    DICE_SPOTS, FLIGHT_CENTER, HANDS_GLOVES, HANDS_GRID, HILO_CARD, MINES_GRID, ROCKET_BASE, ROULETTE_CENTER, ROULETTE_RADIUS, STOOL_Z, WHEEL_CENTER, WHEEL_RADIUS,
-    cardSeat, drawCardFace, drawGem, drawGlove, drawMachine, drawPlane, drawRocket, drawRouletteFace, drawWheelFace, handsCell, machineHeight, minesCell, plinkoBoard, slotScreens, type MachineInfo
+    CARD_SEATS, DICE_CELL, DICE_SPOTS, FLIGHT, HANDS_GLOVES, HANDS_GRID, HILO_CALLS, HILO_CARD, MINES_GRID, PLANE_CELL, PLANE_HEADINGS, ROCKET_BASE, ROULETTE_CENTER, ROULETTE_RADIUS, STOOL_Z, UPRIGHT, WHEEL_CENTER, WHEEL_RIM,
+    cardSeat, drawCardFace, drawCell, drawMachine, handsCell, machineHeight, minesCell, partSprite, plinkoBoard, reelScale, slotScreens, type MachineInfo, type SheetCell
 } from './art/machines'
-import { BADGE, BUILD_SIGN, CAGE_PILE, CAGE_TOP, DESK_TOP, SALE_SIGN, craneHook, drawBuildBadge, drawBuildSign, drawCage, drawDesk, drawLockSign, drawPlotOutline, drawSaleSign, drawScaffold, type CageLights } from './art/props'
+import { BADGE, BUILD_SIGN, CAGE_PILE, CAGE_TOP, DESK_TOP, SALE_SIGN, SCAFFOLD_H, craneHook, drawBuildBadge, drawBuildSign, drawCage, drawDesk, drawLockSign, drawPlotOutline, drawSaleSign, drawScaffold, type CageLights } from './art/props'
+import { drawSprite, spriteMeta } from './art/sprites'
 import { footprintCanvas, hexNum, project, type Pt } from './iso'
 import type { PlotLayout } from '#shared/floor/layout'
 import type { FloorPlot } from './types'
@@ -35,17 +36,33 @@ export interface ViewContext {
 
 const machineInfo = new Map<string, MachineInfo>()
 
-export function machineTexture(ctx: ViewContext, plot: Pick<FloorPlot, 'id' | 'archetype' | 'accent'>, layout: PlotLayout, level: number, golden: boolean, seats: number): { baked: Baked, info: MachineInfo } {
-    const key = `m:${plot.id}:${level}:${golden ? 1 : 0}:${seats}`
+/** A machine's baked art. `idle` draws its moving parts at rest too, for a machine nobody animates (a preview, a ghost, one being upgraded). */
+export function machineTexture(ctx: ViewContext, plot: Pick<FloorPlot, 'id' | 'archetype' | 'accent'>, layout: PlotLayout, level: number, golden: boolean, idle = false): { baked: Baked, info: MachineInfo } {
+    const key = `m:${plot.id}:${level}:${golden ? 1 : 0}:${idle ? 1 : 0}`
     const { w, h } = layout.rect
     const height = machineHeight(plot.archetype, level) + 8
     const baked = ctx.bank.get(key, () => {
         const c = footprintCanvas(w, h, height, 16)
         return ctx.bank.bake(c.width, c.height, c.ox, c.oy, (p) => {
-            machineInfo.set(key, drawMachine(p, plot.archetype, { accent: plot.accent, level, golden, name: ctx.names[plot.id] ?? plot.id, seats }))
+            machineInfo.set(key, drawMachine(p, plot.archetype, { slug: plot.id, accent: plot.accent, level, golden, name: ctx.names[plot.id] ?? plot.id, idle }))
         }, true)
     })
     return { baked, info: machineInfo.get(key) ?? { lights: [], height } }
+}
+
+/** A machine's moving part. Wheels keep their centre as origin, upright pieces (`standing`) the floor under their middle. */
+function partTexture(ctx: ViewContext, part: string, golden: boolean, standing = false): Baked {
+    const key = partSprite(part, golden)
+    return ctx.bank.get(`part:${key}`, () => {
+        const meta = spriteMeta(key) ?? { w: 1, h: 1, ox: 0, oy: 0 }
+        return ctx.bank.bake(meta.w, meta.h, meta.ox, meta.oy + (standing ? 16 : 0), p => drawSprite(p, key, standing ? -0.5 : 0, standing ? -0.5 : 0), true)
+    })
+}
+
+/** Piece `n` of a sheet of parts. */
+function cellTexture(ctx: ViewContext, part: string, golden: boolean, cell: SheetCell, n: number): Baked {
+    const key = partSprite(part, golden)
+    return ctx.bank.get(`part:${key}:${n}`, () => ctx.bank.bake(cell.w, cell.h, cell.ox, cell.oy, p => drawCell(p, key, { x: 0, y: 0 }, cell, n), true))
 }
 
 function flatTexture(ctx: ViewContext, key: string, w: number, h: number, ox: number, oy: number, draw: (c: CanvasRenderingContext2D) => void): Baked {
@@ -130,14 +147,14 @@ export class Countdown {
 interface Twinkle {
     sprite: Sprite
     phase: number
-    speed: number
 }
+const MAX_BULBS = 24
 
 /** Plot status as the floor shows it (an unowned zone's plots are only outlines). */
 export type PlotShow = 'ghost' | 'locked' | 'available' | 'building' | 'built'
 
 export function plotKey(plot: FloorPlot, show: PlotShow): string {
-    return [show, plot.level, plot.golden ? 1 : 0, plot.occupancy?.seats ?? 0, plot.construction?.readyAt ?? 0, plot.construction?.startedAt ?? 0, plot.accent].join('|')
+    return [show, plot.level, plot.golden ? 1 : 0, plot.construction?.readyAt ?? 0, plot.construction?.startedAt ?? 0, plot.accent].join('|')
 }
 
 /**
@@ -157,6 +174,7 @@ export class PlotView {
     private hook: Graphics | null = null
     private countdown: Countdown | null = null
     private twinkles: Twinkle[] = []
+    private chase = Math.random() * 6
     private sparkles: Sprite[] = []
     private seated: Sprite[] = []
     private tags: Container[] = []
@@ -181,7 +199,6 @@ export class PlotView {
         const origin = project(layout.rect.x, layout.rect.y)
         this.container.position.set(origin.x, origin.y)
         const { w, h } = layout.rect
-        const seats = plot.occupancy?.seats ?? 5
         this.height = show === 'built' || (show === 'building' && plot.level >= 1)
             ? machineHeight(plot.archetype, Math.max(1, plot.level)) : show === 'building' ? 80 : 56
 
@@ -200,7 +217,7 @@ export class PlotView {
 
         if (show === 'available' || show === 'locked') {
             // A faint preview of the machine, and the sign.
-            const { baked } = machineTexture(ctx, plot, layout, 1, false, seats)
+            const { baked } = machineTexture(ctx, plot, layout, 1, false, true)
             this.base = sprite(ctx, baked)
             this.base.alpha = show === 'available' ? 0.22 : 0.12
             this.base.tint = 0xb8b0d8
@@ -218,28 +235,27 @@ export class PlotView {
 
         if (show === 'building') {
             if (plot.level >= 1) {
-                const { baked } = machineTexture(ctx, plot, layout, plot.level, plot.golden, seats)
+                const { baked } = machineTexture(ctx, plot, layout, plot.level, plot.golden, true)
                 this.base = sprite(ctx, baked)
                 this.container.addChild(this.base)
             } else {
-                const { baked } = machineTexture(ctx, plot, layout, 1, false, seats)
+                const { baked } = machineTexture(ctx, plot, layout, 1, false, true)
                 this.base = sprite(ctx, baked)
                 this.base.alpha = 0.35
                 this.base.tint = 0xd8cfe8
                 this.container.addChild(this.base)
             }
             const crane = w * h >= 4
-            const sh = Math.max(46, Math.min(90, this.height * 0.75))
-            const scaffold = ctx.bank.get(`scaffold:${w}x${h}:${Math.round(sh)}:${plot.accent}:${crane ? 1 : 0}`, () => {
-                const c = footprintCanvas(w + 0.4, h + 0.4, sh + 60, 16)
-                return ctx.bank.bake(c.width, c.height, c.ox, c.oy, p => drawScaffold(p, w, h, sh, plot.accent, crane))
+            const scaffold = ctx.bank.get(`scaffold:${w}x${h}:${plot.accent}`, () => {
+                const c = footprintCanvas(w, h, crane ? SCAFFOLD_H + 62 : SCAFFOLD_H + 10, 18)
+                return ctx.bank.bake(c.width, c.height, c.ox, c.oy, p => drawScaffold(p, w, h, plot.accent), true)
             })
             const sc = sprite(ctx, scaffold)
             this.container.addChild(sc)
             if (crane) {
                 this.hook = new PIXI.Graphics()
                 this.container.addChild(this.hook)
-                const at = craneHook(w, sh)
+                const at = craneHook(w)
                 this.anim = (dt, t) => {
                     const swing = Math.sin(t * 1.3) * 4
                     const len = 22 + Math.sin(t * 0.7) * 6
@@ -266,7 +282,7 @@ export class PlotView {
         }
 
         // Built.
-        const { baked, info } = machineTexture(ctx, plot, layout, plot.level, plot.golden, seats)
+        const { baked, info } = machineTexture(ctx, plot, layout, plot.level, plot.golden)
         this.glow = new PIXI.Sprite(ctx.fx.pool.texture)
         this.glow.anchor.set(0.5)
         const mid = project(w / 2, h / 2)
@@ -279,17 +295,18 @@ export class PlotView {
         this.base = sprite(ctx, baked)
         this.container.addChild(this.base)
         this.buildAnimation()
-        for (let i = 0; i < info.lights.length; i += 1) {
-            if (i % 2 && info.lights.length > 14) continue
+        // Marquee bulbs glow in a running light (never more than MAX_BULBS sprites a machine).
+        const stride = Math.ceil(info.lights.length / MAX_BULBS)
+        for (let i = 0; i < info.lights.length; i += stride) {
             const l = info.lights[i]!
             const s = new PIXI.Sprite(ctx.fx.glow.texture)
             s.anchor.set(0.5)
             s.position.set(l.x, l.y)
-            s.scale.set(0.16)
-            s.tint = 0xffe39a
+            s.scale.set(0.17)
+            s.tint = 0xffdf8a
             s.blendMode = 'add'
             this.container.addChild(s)
-            this.twinkles.push({ sprite: s, phase: Math.random() * Math.PI * 2, speed: 2 + Math.random() * 3 })
+            this.twinkles.push({ sprite: s, phase: (i / stride) * 2.1 })
         }
         if (plot.golden && !ctx.reduced) {
             for (let i = 0; i < 3; i++) {
@@ -302,7 +319,7 @@ export class PlotView {
                 this.sparkles.push(s)
             }
         }
-        if (plot.occupancy) this.setSeated(plot.occupancy.seated, plot.occupancy.seats)
+        if (plot.occupancy) this.setSeated(plot.occupancy.seated)
     }
 
     private buildAnimation() {
@@ -312,45 +329,59 @@ export class PlotView {
         const accent = plot.accent
         switch (plot.archetype) {
             case 'slot': {
-                const screens = slotScreens(plot.level)
-                const reels: { s: Sprite, next: number }[] = []
-                for (const sc of screens) {
+                const symbols = fx.symbols[plot.id] ?? fx.symbols.nova7s!
+                const pick = () => symbols[Math.floor(Math.random() * symbols.length)]!.texture
+                const reels: { s: Sprite, y: number, drop: number, next: number, sy: number }[] = []
+                const glows: Sprite[] = []
+                for (const sc of slotScreens(plot.id, plot.level)) {
                     const holder = new PIXI.Container()
-                    holder.setFromMatrix(new PIXI.Matrix(1, 0.5, 0, 1, sc.origin.x, sc.origin.y))
-                    for (let k = 0; k < 3; k++) {
-                        const s = new PIXI.Sprite(fx.symbols[Math.floor(Math.random() * fx.symbols.length)]!.texture)
+                    holder.setFromMatrix(new PIXI.Matrix(1, 0.5, sc.cx, sc.cy, sc.x, sc.y))
+                    const k = reelScale(sc)
+                    for (let reel = 0; reel < 3; reel++) {
+                        const s = new PIXI.Sprite(pick())
                         s.anchor.set(0.5)
-                        s.position.set(sc.x + ((k + 0.5) * sc.w) / 3, sc.y + sc.h / 2)
-                        s.scale.set(Math.min(1, sc.w / 3 / 8))
+                        s.position.set(((reel + 0.5) * sc.w) / 3, sc.h / 2)
+                        s.scale.set(k.x, k.y)
                         holder.addChild(s)
-                        reels.push({ s, next: Math.random() * 2 })
+                        reels.push({ s, y: sc.h / 2, drop: 1, next: 0.5 + Math.random() * 4 + reel * 0.18, sy: k.y })
                     }
                     const shine = new PIXI.Sprite(fx.glow.texture)
                     shine.anchor.set(0.5)
-                    shine.position.set(sc.x + sc.w / 2, sc.y + sc.h / 2)
-                    shine.scale.set(sc.w / 50, sc.h / 60)
+                    shine.position.set(sc.w / 2, sc.h / 2)
+                    shine.scale.set(sc.w / 42, sc.h / 42)
                     shine.tint = hexNum(accent)
                     shine.blendMode = 'add'
-                    shine.alpha = 0.35
+                    shine.alpha = 0
                     holder.addChild(shine)
+                    glows.push(shine)
                     this.container.addChild(holder)
                 }
-                this.anim = (dt, _t, intensity) => {
+                this.anim = (dt, t, intensity) => {
+                    const fast = intensity > 0.5
                     for (const r of reels) {
                         r.next -= dt * (1 + intensity * 14)
                         if (r.next <= 0) {
-                            r.s.texture = fx.symbols[Math.floor(Math.random() * fx.symbols.length)]!.texture
-                            r.next = intensity > 0.5 ? 0.06 : 1.2 + Math.random() * 2.5
-                            r.s.alpha = intensity > 0.5 ? 0.75 : 1
+                            r.s.texture = pick()
+                            r.next = fast ? 0.6 + Math.random() * 0.3 : 2 + Math.random() * 4
+                            r.drop = 0
                         }
+                        // A new symbol rolls down onto the line and settles.
+                        if (r.drop < 1) r.drop = Math.min(1, r.drop + dt * (fast ? 16 : 5))
+                        const k = 1 - (1 - r.drop) ** 3
+                        r.s.y = r.y - (1 - k) * 5
+                        r.s.alpha = fast ? 0.8 : 0.3 + k * 0.7
+                        r.s.scale.y = r.sy * (fast ? 1.25 : 0.7 + k * 0.3)
                     }
+                    glows.forEach((g, i) => (g.alpha = 0.1 + intensity * (0.35 + Math.sin(t * 11 - i * 1.4) * 0.2)))
                 }
                 return
             }
             case 'dice': {
+                const faces = Array.from({ length: 6 }, (_, n) => cellTexture(ctx, 'dice', golden, DICE_CELL, n).texture)
+                const roll = () => faces[Math.floor(Math.random() * 6)]!
                 const dice = DICE_SPOTS.map((p) => {
-                    const s = new PIXI.Sprite(fx.dice[Math.floor(Math.random() * 6)]!.texture)
-                    s.anchor.set(0.5, 0.8)
+                    const s = new PIXI.Sprite(roll())
+                    s.anchor.set(DICE_CELL.ox / DICE_CELL.w, DICE_CELL.oy / DICE_CELL.h)
                     s.position.set(p.x, p.y)
                     this.container.addChild(s)
                     return { s, base: p, hop: -1, wait: 1 + Math.random() * 3 }
@@ -366,7 +397,7 @@ export class PlotView {
                         const k = Math.min(1, d.hop)
                         d.s.y = d.base.y - Math.sin(k * Math.PI) * (12 + intensity * 10)
                         d.s.rotation = (1 - k) * 4
-                        if (Math.random() < dt * 14) d.s.texture = fx.dice[Math.floor(Math.random() * 6)]!.texture
+                        if (Math.random() < dt * 14) d.s.texture = roll()
                         if (k >= 1) {
                             d.hop = -1
                             d.s.rotation = 0
@@ -377,8 +408,7 @@ export class PlotView {
                 return
             }
             case 'rocket': {
-                const rocketBaked = bank.get(`rocket:${accent}:${golden ? 1 : 0}`, () => bank.bake(30, 52, 15, 50, (_p, c) => drawRocket(c, 15, 50, accent, golden)))
-                const rocket = sprite(ctx, rocketBaked)
+                const rocket = sprite(ctx, partTexture(ctx, 'rocket', golden, true))
                 const flame = sprite(ctx, fx.flame)
                 flame.blendMode = 'add'
                 const pad = new PIXI.Sprite(fx.glow.texture)
@@ -389,49 +419,63 @@ export class PlotView {
                 pad.position.set(ROCKET_BASE.x, ROCKET_BASE.y + 2)
                 this.container.addChild(pad, flame, rocket)
                 this.anim = (_dt, t, intensity) => {
-                    const lift = 6 + Math.sin(t * 2.2) * 3 + intensity * (10 + Math.sin(t * 9) * 2)
+                    // It stands on the pad, breathes, and lifts off when somebody plays.
+                    const lift = Math.max(0, Math.sin(t * 0.9)) * 5 + intensity * (13 + Math.sin(t * 9) * 2)
                     const shake = intensity > 0.3 ? (Math.random() - 0.5) * 1.6 : 0
                     rocket.position.set(ROCKET_BASE.x + shake, ROCKET_BASE.y - lift)
-                    flame.position.set(ROCKET_BASE.x + shake, ROCKET_BASE.y - lift + 1)
+                    flame.position.set(ROCKET_BASE.x + shake, ROCKET_BASE.y - lift - 2)
+                    flame.alpha = Math.min(1, lift / 5)
                     flame.scale.set(0.8 + Math.random() * 0.15 + intensity * 0.4, 0.7 + Math.random() * 0.3 + intensity * 0.8)
-                    pad.alpha = 0.35 + intensity * 0.4 + Math.random() * 0.1
+                    pad.alpha = 0.2 + Math.min(1, lift / 8) * 0.45 + Math.random() * 0.08
                 }
                 return
             }
             case 'wheel': {
-                const r = WHEEL_RADIUS
-                const wheelBaked = bank.get(`wheelface:${accent}:${golden ? 1 : 0}`, () => bank.bake(r * 2 + 4, r * 2 + 4, r + 2, r + 2, (_p, c) => drawWheelFace(c, r + 2, r + 2, r, accent, golden)))
                 const holder = new PIXI.Container()
-                holder.setFromMatrix(new PIXI.Matrix(1, 0.5, 0, 1, WHEEL_CENTER.x, WHEEL_CENTER.y))
-                const wheel = sprite(ctx, wheelBaked)
-                holder.addChild(wheel)
-                const pointer = sprite(ctx, fx.pointer)
-                pointer.position.set(WHEEL_CENTER.x, WHEEL_CENTER.y - r + 3)
+                holder.setFromMatrix(new PIXI.Matrix(1, 0.5, 0, UPRIGHT, WHEEL_CENTER.x, WHEEL_CENTER.y))
+                const wheel = sprite(ctx, partTexture(ctx, 'wheel', golden))
+                // The light on the lacquer stays put while the wheel turns under it.
+                const gloss = new PIXI.Sprite(fx.glow.texture)
+                gloss.anchor.set(0.5)
+                gloss.position.set(-WHEEL_RIM * 0.3, -WHEEL_RIM * 0.42)
+                gloss.scale.set(0.55, 0.4)
+                gloss.alpha = 0.3
+                gloss.blendMode = 'add'
+                holder.addChild(wheel, gloss)
+                const pointer = sprite(ctx, partTexture(ctx, 'pointer', golden, true))
+                pointer.position.set(WHEEL_CENTER.x, WHEEL_CENTER.y - WHEEL_RIM * UPRIGHT)
                 this.container.addChild(holder, pointer)
                 let speed = 0.4
                 this.anim = (dt, _t, intensity) => {
                     const target = 0.35 + intensity * 9
                     speed += (target - speed) * Math.min(1, dt * 2)
                     wheel.rotation += speed * dt
+                    // The clapper ticks over the pegs.
+                    pointer.rotation = ((wheel.rotation * 16) / (Math.PI * 2)) % 1 * Math.min(0.22, speed * 0.05)
                 }
                 return
             }
             case 'flight': {
-                const planeBaked = bank.get(`plane:${accent}:${golden ? 1 : 0}`, () => bank.bake(34, 26, 17, 13, (_p, c) => drawPlane(c, 17, 13, accent, golden)))
-                const plane = sprite(ctx, planeBaked)
+                // A real lap round the island: the plane turns through its sixteen headings, its shadow on the water.
+                const headings = Array.from({ length: PLANE_HEADINGS }, (_, n) => cellTexture(ctx, 'planes', golden, PLANE_CELL, n).texture)
+                const plane = new PIXI.Sprite(headings[0])
+                plane.anchor.set(PLANE_CELL.ox / PLANE_CELL.w, PLANE_CELL.oy / PLANE_CELL.h)
                 const shadow = sprite(ctx, fx.shadow)
-                shadow.scale.set(0.5, 0.5)
-                shadow.alpha = 0.6
+                shadow.scale.set(0.55, 0.5)
+                shadow.alpha = 0.55
                 this.container.addChild(shadow, plane)
                 let a = Math.random() * 6
                 this.anim = (dt, t, intensity) => {
                     a += dt * (0.7 + intensity * 1.8)
-                    const x = Math.cos(a) * 20
-                    const y = Math.sin(a) * 9
-                    plane.position.set(FLIGHT_CENTER.x + x, FLIGHT_CENTER.y + y - Math.sin(t * 2) * 2)
-                    plane.scale.x = -Math.sin(a) >= 0 ? 1 : -1
-                    plane.rotation = Math.cos(a) * 0.12 * plane.scale.x
-                    shadow.position.set(FLIGHT_CENTER.x + x, FLIGHT_CENTER.y + y + 24)
+                    const gx = FLIGHT.gx + Math.cos(a) * FLIGHT.r
+                    const gy = FLIGHT.gy + Math.sin(a) * FLIGHT.r
+                    const at = project(gx, gy, FLIGHT.z + Math.sin(t * 1.7) * 2.5)
+                    plane.position.set(at.x, at.y)
+                    // Flying the circle from +gx to +gy: the nose is a quarter turn ahead.
+                    const turn = ((a + Math.PI / 2) / (Math.PI * 2)) * PLANE_HEADINGS
+                    plane.texture = headings[((Math.round(turn) % PLANE_HEADINGS) + PLANE_HEADINGS) % PLANE_HEADINGS]!
+                    const ground = project(gx, gy, FLIGHT.sea)
+                    shadow.position.set(ground.x, ground.y)
                 }
                 return
             }
@@ -442,11 +486,10 @@ export class PlotView {
                 cellGlow.anchor.set(0.5)
                 cellGlow.tint = hexNum(accent)
                 cellGlow.blendMode = 'add'
-                cellGlow.scale.set(0.42)
+                cellGlow.scale.set(0.42, 0.36)
                 grid.addChild(cellGlow)
                 const gloves = HANDS_GLOVES.map((p, i) => {
-                    const b = bank.get(`glove:${i}`, () => bank.bake(26, 26, 13, 13, (_p, c) => drawGlove(c, 13, 13, i === 1)))
-                    const s = sprite(ctx, b)
+                    const s = sprite(ctx, partTexture(ctx, i ? 'glove-right' : 'glove-left', golden, true))
                     s.position.set(p.x, p.y)
                     return { s, base: p, phase: i * 1.7 }
                 })
@@ -460,16 +503,18 @@ export class PlotView {
                         cellGlow.position.set(c.x, c.y)
                     }
                     cellGlow.alpha = 0.55 + Math.sin(t * 6) * 0.2
-                    for (const g of gloves) g.s.position.set(g.base.x + Math.sin(t * 1.1 + g.phase) * 3, g.base.y - Math.sin(t * 2 + g.phase) * 3 - intensity * 6)
+                    for (const g of gloves) {
+                        g.s.position.set(g.base.x + Math.sin(t * 1.1 + g.phase) * 3, g.base.y - Math.sin(t * 2 + g.phase) * 3 - intensity * 5)
+                        g.s.rotation = Math.sin(t * 1.6 + g.phase) * 0.12
+                    }
                 }
                 return
             }
             case 'roulette': {
                 const R = ROULETTE_RADIUS
-                const faceBaked = bank.get('roulette-face', () => bank.bake(R * 2 + 2, R * 2 + 2, R + 1, R + 1, (_p, c) => drawRouletteFace(c, R + 1, R + 1, R)))
                 const holder = new PIXI.Container()
                 holder.setFromMatrix(new PIXI.Matrix(1, 0.5, -1, 0.5, ROULETTE_CENTER.x, ROULETTE_CENTER.y))
-                const face = sprite(ctx, faceBaked)
+                const face = sprite(ctx, partTexture(ctx, 'rotor', golden))
                 const ball = new PIXI.Graphics()
                 ball.circle(0, 0, 1.6).fill(0xffffff).stroke({ color: 0x2a1b30, width: 0.6 })
                 holder.addChild(face, ball)
@@ -480,7 +525,7 @@ export class PlotView {
                     speed += (0.5 + intensity * 7 - speed) * Math.min(1, dt * 2)
                     face.rotation += speed * dt
                     ballA -= speed * 1.6 * dt
-                    const br = R * (intensity > 0.3 ? 0.88 : 0.76)
+                    const br = R * (intensity > 0.3 ? 0.98 : 0.83)
                     ball.position.set(Math.cos(ballA) * br, Math.sin(ballA) * br)
                 }
                 return
@@ -490,9 +535,10 @@ export class PlotView {
                 const b = plinkoBoard(plot.level)
                 const holder = new PIXI.Container()
                 holder.setFromMatrix(new PIXI.Matrix(1, 0.5, 0, 1, b.origin.x, b.origin.y))
-                const balls = [0, 1, 2].map(() => {
+                const balls = [0, 1, 2].map((i) => {
                     const g = new PIXI.Graphics()
-                    g.circle(0, 0, 2.1).fill(golden ? 0xffe9a6 : 0xffd23f).stroke({ color: 0x2a1b30, width: 0.8 })
+                    g.ellipse(0, 0, 2.2, 2.6).fill([0xffd23f, 0xff5ca8, 0x7dffb0][i]!).stroke({ color: 0x2a1b30, width: 0.8 })
+                    g.circle(-0.7, -0.9, 0.7).fill({ color: 0xffffff, alpha: 0.85 })
                     g.visible = false
                     holder.addChild(g)
                     return { g, t: -Math.random() * 3, path: [] as number[] }
@@ -540,8 +586,7 @@ export class PlotView {
                 glint.scale.set(0.3)
                 glint.alpha = 0
                 grid.addChild(glint)
-                const gemBaked = bank.get(`gem:${golden ? 1 : 0}`, () => bank.bake(12, 12, 6, 6, (_p, c) => drawGem(c, 6, 6, 4.2, golden ? '#f4c14f' : '#2fe0d0')))
-                const gem = sprite(ctx, gemBaked)
+                const gem = sprite(ctx, partTexture(ctx, 'gem', golden, true))
                 gem.alpha = 0
                 const sparkle = new PIXI.Sprite(fx.sparkle.texture)
                 sparkle.anchor.set(0.5)
@@ -585,7 +630,7 @@ export class PlotView {
                 const arrows = new PIXI.Sprite(fx.glow.texture)
                 arrows.anchor.set(0.5)
                 arrows.blendMode = 'add'
-                arrows.scale.set(0.35, 0.2)
+                arrows.scale.set(0.5)
                 arrows.alpha = 0
                 this.container.addChild(holder, arrows)
                 let face = 0
@@ -600,11 +645,11 @@ export class PlotView {
                         if (flip >= 0.5 && card.texture !== faces[(face + 1) % faces.length]!.texture) {
                             face = (face + 1) % faces.length
                             card.texture = faces[face]!.texture
-                            // Which call won: up or down glows on the felt.
+                            // Which call won: up or down glows on the frame.
                             const up = Math.random() < 0.5
-                            const p = project(up ? 0.62 : 1.38, 1.12, 17)
+                            const p = HILO_CALLS[up ? 0 : 1]!
                             arrows.position.set(p.x, p.y)
-                            arrows.tint = up ? 0x3fd25a : 0xff5470
+                            arrows.tint = up ? 0x3fd25a : 0xffa53d
                             arrows.alpha = 0.9
                         }
                         card.scale.x = Math.max(0.04, Math.abs(Math.cos(flip * Math.PI)))
@@ -625,9 +670,9 @@ export class PlotView {
     }
 
     /** Players seated at a live table, drawn on the stools with name tags. */
-    setSeated(seated: { name: string, image: string | null, avatar?: AvatarLook }[], seats: number) {
-        const looks = seated.slice(0, Math.max(seats, 1)).map(who => avatarLook(who.name, who.avatar))
-        const key = seated.map(s => s.name).join('\u0001') + `|${seats}|` + looks.map(lookKey).join('\u0001')
+    setSeated(seated: { name: string, image: string | null, avatar?: AvatarLook }[]) {
+        const looks = seated.slice(0, CARD_SEATS).map(who => avatarLook(who.name, who.avatar))
+        const key = seated.map(s => s.name).join('\u0001') + '|' + looks.map(lookKey).join('\u0001')
         if (key === this.seatKey || this.show !== 'built') return
         this.seatKey = key
         for (const s of this.seated) s.destroy()
@@ -635,11 +680,10 @@ export class PlotView {
         this.seated = []
         this.tags = []
         const { PIXI, bank } = this.ctx
-        const n = Math.max(seats, 1)
         const order: { s: Sprite, depth: number }[] = []
         this.seatLookKeys = looks.map(lookKey)
-        seated.slice(0, n).forEach((who, i) => {
-            const seat = cardSeat(i, n)
+        seated.slice(0, CARD_SEATS).forEach((who, i) => {
+            const seat = cardSeat(i)
             const frames = figureFrames(bank, looks[i]!)
             const s = new PIXI.Sprite(frames.sit)
             s.anchor.set(FIGURE_FOOT.x / FIGURE_W, FIGURE_FOOT.y / FIGURE_H)
@@ -687,8 +731,9 @@ export class PlotView {
             this.animShown = true
         }
         if (!reduced) {
+            this.chase += dt * (2.4 + this.intensity * 9)
             for (const tw of this.twinkles) {
-                tw.sprite.alpha = 0.35 + 0.4 * (0.5 + 0.5 * Math.sin(this.t * tw.speed * (1 + this.intensity * 2) + tw.phase))
+                tw.sprite.alpha = 0.22 + 0.62 * (0.5 + 0.5 * Math.sin(this.chase - tw.phase)) ** 2
             }
         } else if (!this.twinklesSet) {
             this.twinklesSet = true
@@ -777,7 +822,7 @@ export class CageView {
         this.container.position.set(origin.x, origin.y)
         const key = `cage:${level}`
         const baked = bank.get(key, () => {
-            const c = footprintCanvas(2, 2, 104, 14)
+            const c = footprintCanvas(2, 2, 104, 18)
             return bank.bake(c.width, c.height, c.ox, c.oy, (p) => {
                 cageLights.set(key, drawCage(p, level))
             }, true)

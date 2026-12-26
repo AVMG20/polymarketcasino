@@ -54,12 +54,12 @@ export const PAY_KEYS: SpinPaySymbol[] = [
     'maracas', 'cactus', 'sombrero', 'flower'
 ]
 
-// The old site ran wild at 3 (≈98.0% paid spins, 97.9% buys); 2.9 brings them
-// to 96.6% / 95.9% (scripts/spinata-rtp.ts) and leaves every pay as it was.
+// Wild sets the return: 3 gives 97.9% for paid spins and for buys (36M spins, 6M
+// buys, scripts/spinata-rtp.ts); 2.9 gave 96.6% / 95.9%.
 export const SYMBOL_WEIGHTS: Record<SpinSymbol, number> = {
     ten: 33, jack: 30, queen: 26, king: 22, ace: 18,
     maracas: 13, cactus: 9, sombrero: 6, flower: 4,
-    wild: 2.9, scatter: 3.8, bonus: 4
+    wild: 3, scatter: 3.8, bonus: 4
 }
 
 // Paytable: [3-of-a-kind, 4-of-a-kind, 5-of-a-kind] × LINE BET

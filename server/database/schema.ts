@@ -257,6 +257,14 @@ export const casinoProfiles = sqliteTable('casino_profiles', {
      * rows it read.
      */
     placements: text('placements', { mode: 'json' }).$type<Record<string, { x: number, y: number } | null>>().notNull().default({}),
+    /**
+     * The World Tour (shared/legacy.ts `LegacyState`): the city the casino
+     * stands in, casinos sold, crowns, perks. {} = the first casino. `goals`
+     * keeps the star goals reached before the last sale, so selling never
+     * costs a star. Written only by server/utils/legacy.ts, inside a BEGIN
+     * IMMEDIATE transaction that read it.
+     */
+    legacy: text('legacy', { mode: 'json' }).$type<Record<string, unknown>>().notNull().default({}),
     createdAt: createdAt()
 })
 

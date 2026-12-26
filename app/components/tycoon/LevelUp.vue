@@ -26,7 +26,7 @@ watch(() => tycoon.levelUp.value, (up) => {
 
 function show(level: number, key: number) {
     wait = null
-    const u = levelUnlocks().find(x => x.level === level)
+    const u = levelUnlocks(tycoon.legacy.value).find(x => x.level === level)
     moment.value = { key, level, games: u?.games ?? [], decor: u?.decor ?? [] }
     sound.play('levelUp')
     if (timer) clearTimeout(timer)

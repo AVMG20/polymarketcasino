@@ -50,8 +50,9 @@ const { db } = await import('../server/database')
 const { casinoConstructions, casinoCosmetics, casinoDecor, casinoProfiles, dailyMissions, gameRounds, players } = await import('../server/database/schema')
 const { and, eq } = await import('drizzle-orm')
 
-const SLUGS = TYCOON_GAMES.map(game => game.slug)
-const SPECIALS = DECOR.filter(def => def.special).map(def => def.type)
+// The goals ask for the first six rooms: the Rooftop came later.
+const SLUGS = TYCOON_GAMES.filter(game => game.zone !== 'rooftop').map(game => game.slug)
+const SPECIALS = DECOR.filter(def => def.special && !def.later).map(def => def.type)
 const FOR_SALE = CHIP_COSMETICS
 const STARTERS = Object.fromEntries(TYCOON_GAMES.filter(game => game.starter).map(game => [game.slug, 1]))
 const NO_UPGRADES = Object.fromEntries(UPGRADES.map(upgrade => [upgrade.id, 0])) as Record<UpgradeId, number>

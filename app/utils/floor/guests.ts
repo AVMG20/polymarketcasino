@@ -16,6 +16,8 @@ export interface GuestSpot {
     tile: Tile
     /** Tile to face while playing. */
     face: { x: number, y: number }
+    /** The stool to sit on there (world px of the seat), looking right or left. */
+    stool?: { x: number, y: number, right: boolean }
 }
 
 type State = 'idle' | 'walk' | 'play' | 'leave' | 'cheer'
@@ -118,10 +120,15 @@ export class GuestCrowd {
         const valid = this.spotByKey
         for (const key of [...this.taken]) if (!valid.has(key)) this.taken.delete(key)
         for (const g of this.guests) {
-            if (g.spot && !valid.has(g.spot)) {
+            // Their machine is gone, or stands elsewhere now.
+            const spot = g.spot ? valid.get(g.spot) : null
+            const at = g.actor.path[g.actor.path.length - 1] ?? g.actor.tile
+            if (g.spot && (!spot || spot.tile.x !== at.x || spot.tile.y !== at.y)) {
+                this.taken.delete(g.spot)
                 g.spot = null
                 g.state = 'idle'
                 g.timer = Math.random()
+                g.actor.stand()
             }
             const t = g.actor.tile
             if (!nav.isWalkable(t.x, t.y)) {
@@ -165,7 +172,7 @@ export class GuestCrowd {
         this.seq = (this.seq + 5) % (LOOKS_PER_TIER * 7)
         const color = this.colors[tier]
         const look = tierLooks(tier, color)[this.seq % LOOKS_PER_TIER]!
-        const start = atEntrance ? SPAWN : this.walkable[Math.floor(Math.random() * this.walkable.length)]!
+        const start = atEntrance ? SPAWN : this.roomyTile(null)
         const actor = new Actor(this.PIXI, figureFrames(this.bank, look), this.fx, start)
         actor.speed = (tier === 'whale' ? 1.5 : 1.9) + Math.random() * 0.8
         // The tier's colour as a soft disc under the feet, over the shadow.
@@ -208,6 +215,30 @@ export class GuestCrowd {
         return best
     }
 
+    /**
+     * Somewhere to stroll to with some room around it: a handful of random
+     * tiles, the one farthest from where the others stand or go (two tiles
+     * away is far enough), so nobody ends up standing inside someone else.
+     */
+    private roomyTile(self: Guest | null): Tile {
+        let best = this.walkable[Math.floor(Math.random() * this.walkable.length)]!
+        let bestRoom = -1
+        for (let tries = 0; tries < 8 && bestRoom < 2; tries++) {
+            const t = this.walkable[Math.floor(Math.random() * this.walkable.length)]!
+            let room = 2
+            for (const g of this.guests) {
+                if (g === self || g.state === 'leave') continue
+                const at = g.actor.path[g.actor.path.length - 1] ?? g.actor.tile
+                room = Math.min(room, Math.max(Math.abs(at.x - t.x), Math.abs(at.y - t.y)))
+            }
+            if (room > bestRoom) {
+                best = t
+                bestRoom = room
+            }
+        }
+        return best
+    }
+
     private freeSpot(): GuestSpot | null {
         const free = this.spots.filter(s => !this.taken.has(s.key))
         return free.length ? free[Math.floor(Math.random() * free.length)]! : null
@@ -215,8 +246,7 @@ export class GuestCrowd {
 
     private wander(g: Guest) {
         if (!this.nav || !this.walkable.length) return
-        const dest = this.walkable[Math.floor(Math.random() * this.walkable.length)]!
-        const path = this.nav.findPath(g.actor.nextTile, dest)
+        const path = this.nav.findPath(g.actor.nextTile, this.roomyTile(g))
         if (path && path.length) {
             g.actor.walk(path)
             g.state = 'walk'
@@ -345,6 +375,7 @@ export class GuestCrowd {
                         g.state = 'play'
                         g.timer = 6 + Math.random() * 12
                         g.actor.face(spot.face)
+                        if (spot.stool) g.actor.sit(spot.stool.x, spot.stool.y, spot.stool.right)
                     } else {
                         g.state = 'idle'
                         g.timer = 1 + Math.random() * 3

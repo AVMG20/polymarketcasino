@@ -1,4 +1,5 @@
 import type { AvatarLook, SkinId } from '#shared/cosmetics'
+import type { CityId } from '#shared/cities'
 import type { DecorType } from '#shared/decor'
 import type { Rect, Tile } from '#shared/floor/layout'
 import type { Archetype, ZoneId } from '#shared/tycoon'
@@ -70,7 +71,7 @@ export interface FloorScene {
         fill: number
         stored: number
     }
-    /** The room look 0..5 (from the casino level): carpet, walls, lights, chandeliers. Furniture is `decorations`. */
+    /** The room look 0..5 (from the casino level): carpet, walls, lights. Furniture is `decorations`. */
     decor: number
     /** The Cashier Cage upgrade level 0..5: the cage looks richer with each (missing = 0). */
     cageLevel?: number
@@ -100,6 +101,8 @@ export interface FloorScene {
     owner?: { name: string, image: string | null, avatar?: AvatarLook | null } | null
     /** Server time minus Date.now(), ms. */
     clockOffset: number
+    /** The city the casino stands in (missing = the home town): its surroundings and sky. */
+    city?: CityId
 }
 
 /** Another player on this floor right now (live presence), drawn walking with a name tag. */

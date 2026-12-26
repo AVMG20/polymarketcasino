@@ -74,8 +74,8 @@ export const FIRE_BAR_THEME: SlotTheme = {
     buy: '#e5484d',
     onBuy: '#fff1e6',
     panel: '#2a1a0f',
-    font: 'system-ui, sans-serif',
-    numberFont: '\'Alfa Slab One\', Georgia, serif'
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
+    numberFont: '\'Lilita One\', system-ui, sans-serif'
 }
 
 /** Book of Shadows: occult gold on black velvet. */
@@ -96,21 +96,21 @@ export const SHADOWS_BAR_THEME: SlotTheme = {
     numberFont: 'Cinzel, Georgia, serif'
 }
 
-/** Spiñata: fiesta magenta on dusk purple. */
+/** Spiñata: crepe pink on paper (its autoplay dialog only; the game has its own console). */
 export const SPINATA_BAR_THEME: SlotTheme = {
-    accent: '#ff2d6f',
-    accentDeep: '#a30d45',
-    onAccent: '#ffffff',
-    surface: 'rgba(36, 10, 48, 0.66)',
-    control: 'rgba(255, 255, 255, 0.13)',
-    line: 'rgba(255, 220, 240, 0.22)',
-    text: '#fff7ec',
-    muted: '#e6b8d8',
-    win: '#ffd23a',
-    buy: '#ffb400',
-    onBuy: '#3a1000',
-    panel: '#2a0c3a',
-    font: 'system-ui, -apple-system, \'Segoe UI\', sans-serif',
+    accent: '#f51f6d',
+    accentDeep: '#c40f52',
+    onAccent: '#fffaf0',
+    surface: '#e8b987',
+    control: 'rgba(143, 82, 34, 0.14)',
+    line: 'rgba(143, 82, 34, 0.35)',
+    text: '#43152f',
+    muted: '#8a5a4a',
+    win: '#c40f52',
+    buy: '#f51f6d',
+    onBuy: '#fffaf0',
+    panel: '#fff3da',
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
     numberFont: '\'Lilita One\', \'Arial Black\', sans-serif'
 }
 
@@ -153,4 +153,58 @@ export const EMBER_BAR_THEME: SlotTheme = {
     panel: '#16123a',
     font: '\'Nunito\', system-ui, sans-serif',
     numberFont: '\'Cinzel\', Georgia, serif'
+}
+
+/** Supernova 7s: the dialogs of a red lacquer cabinet (its console is its own component). */
+export const NOVA_BAR_THEME: SlotTheme = {
+    accent: '#ff9d2e',
+    accentDeep: '#c4400c',
+    onAccent: '#2a0505',
+    surface: 'rgba(38, 5, 9, 0.9)',
+    control: 'rgba(255, 214, 170, 0.09)',
+    line: 'rgba(255, 200, 150, 0.3)',
+    text: '#ffeeda',
+    muted: '#cfa58c',
+    win: '#ffc06a',
+    buy: '#ff9d2e',
+    onBuy: '#2a0505',
+    panel: 'linear-gradient(180deg, #3a070d, #1a0306)',
+    font: 'Inter, system-ui, sans-serif',
+    numberFont: 'Audiowide, system-ui, sans-serif'
+}
+
+/** Kraken Ways: lamp brass on deep water. Only its dialogs use this; the console is part of the bathysphere. */
+export const KRAKEN_BAR_THEME: SlotTheme = {
+    accent: '#ffb45e',
+    accentDeep: '#c2560f',
+    onAccent: '#241003',
+    surface: '#04161f',
+    control: 'rgba(116, 206, 214, 0.1)',
+    line: 'rgba(224, 162, 90, 0.32)',
+    text: '#fbeeda',
+    muted: '#93b3b6',
+    win: '#ffc67a',
+    buy: '#e5261c',
+    onBuy: '#fff1e0',
+    panel: 'linear-gradient(180deg, #0a3340, #04141d)',
+    font: '\'Inter\', system-ui, sans-serif',
+    numberFont: '\'Alfa Slab One\', Georgia, serif'
+}
+
+/** Piggy Riot: glazed crimson on cream enamel (its dialogs only; the game has its own console). */
+export const PIGGY_BAR_THEME: SlotTheme = {
+    accent: '#d8203c',
+    accentDeep: '#a30d28',
+    onAccent: '#fff6e6',
+    surface: '#f8dccb',
+    control: 'rgba(150, 40, 45, 0.1)',
+    line: 'rgba(150, 70, 40, 0.35)',
+    text: '#4a0f1c',
+    muted: '#9a5a50',
+    win: '#b0102c',
+    buy: '#d8203c',
+    onBuy: '#fff6e6',
+    panel: '#fff1de',
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
+    numberFont: '\'Alfa Slab One\', Georgia, serif'
 }

@@ -24,10 +24,9 @@ export interface FxTextures {
     ring: Baked
     cross: Baked
     emotes: Record<Emote, Baked>
-    symbols: Baked[]
-    dice: Baked[]
+    /** Reel symbols by slot. */
+    symbols: Record<string, Baked[]>
     flame: Baked
-    pointer: Baked
     chipStacks: Baked[]
     /** Gold coin stacks 1-6 high (the cage pays coins). */
     coinStacks: Baked[]
@@ -82,6 +81,156 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fi
     }
     ctx.closePath()
     ctx.fill()
+}
+
+// ── reel symbols ───────────────────────────────────────────────────────────
+
+type Draw = (ctx: CanvasRenderingContext2D) => void
+
+/** Fill a path with a dark line round it, so a symbol reads at seven px. */
+function shape(ctx: CanvasRenderingContext2D, fill: string, path: () => void, line = 0.9) {
+    ctx.beginPath()
+    path()
+    ctx.closePath()
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = INK
+    ctx.lineWidth = line * 2
+    ctx.stroke()
+    ctx.fillStyle = fill
+    ctx.fill()
+}
+
+const poly = (points: readonly (readonly [number, number])[]) => (ctx: CanvasRenderingContext2D) => points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+const ball = (fill: string, r = 4.4, x = 6, y = 6): Draw => ctx => shape(ctx, fill, () => ctx.arc(x, y, r, 0, Math.PI * 2))
+const cut = (fill: string, points: readonly (readonly [number, number])[]): Draw => ctx => shape(ctx, fill, () => poly(points)(ctx))
+const dot = (fill: string, x: number, y: number, r: number): Draw => ctx => circle(ctx, x, y, r, fill)
+const over = (...draws: Draw[]): Draw => ctx => draws.forEach(draw => draw(ctx))
+const line = (color: string, width: number, points: readonly (readonly [number, number])[]): Draw => (ctx) => {
+    ctx.beginPath()
+    poly(points)(ctx)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.stroke()
+}
+const letter = (text: string, fill: string, size = 12): Draw => (ctx) => {
+    ctx.font = `${size}px "Lilita One", "Fredoka", system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.8
+    ctx.strokeText(text, 6, 6.6)
+    ctx.fillStyle = fill
+    ctx.fillText(text, 6, 6.6)
+}
+const gem = (fill: string): Draw => over(cut(fill, [[1.4, 4.6], [3.6, 1.8], [8.4, 1.8], [10.6, 4.6], [6, 10.8]]), line('rgba(255,255,255,0.85)', 0.9, [[3.6, 4.6], [6, 4.6], [6, 8]]))
+const starry = (fill: string, points = 5, inner = 0.48): Draw => cut(fill, Array.from({ length: points * 2 }, (_, i) => {
+    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2
+    const r = i % 2 ? 5 * inner : 5
+    return [6 + Math.cos(a) * r, 6.3 + Math.sin(a) * r] as const
+}))
+const hearty = (fill: string): Draw => ctx => shape(ctx, fill, () => {
+    ctx.moveTo(6, 10.6)
+    ctx.bezierCurveTo(-1.4, 5.4, 3, -0.4, 6, 3.6)
+    ctx.bezierCurveTo(9, -0.4, 13.4, 5.4, 6, 10.6)
+})
+const flamy = (fill: string, core: string): Draw => over(cut(fill, [[6, 0.8], [8, 3.8], [9, 3], [10.4, 7], [8.8, 10.4], [6, 11.2], [3.2, 10.4], [1.6, 7], [3.4, 4.4], [4.4, 5]]), dot(core, 6, 8.2, 2.1))
+const coined = (mark: string): Draw => over(ball(PAL.coin), dot(PAL.goldLight, 6, 6, 2.9), dot(mark, 6, 6, 1.5))
+const eyed = (body: string, eyes: string): Draw => over(ball(body, 4.6), dot(eyes, 4.2, 5.6, 1.3), dot(eyes, 7.8, 5.6, 1.3))
+const candy = (fill: string, wrap: string): Draw => over(cut(wrap, [[0.6, 3.4], [4, 6], [0.6, 8.6]]), cut(wrap, [[11.4, 3.4], [8, 6], [11.4, 8.6]]), ball(fill, 3.1), dot('rgba(255,255,255,0.8)', 5, 5, 0.9))
+const piglet = (skin: string, snout: string): Draw => over(cut(skin, [[2, 1.4], [5, 2.8], [2.4, 5]]), cut(skin, [[10, 1.4], [7, 2.8], [9.6, 5]]), ball(skin, 4.3, 6, 6.6), dot(snout, 6, 7.8, 2), dot(INK, 4.2, 5.6, 0.7), dot(INK, 7.8, 5.6, 0.7), dot(INK, 5.3, 7.8, 0.45), dot(INK, 6.7, 7.8, 0.45))
+
+/** Every slot's own reels, in the order they roll. */
+const REELS: Record<string, readonly Draw[]> = {
+    spinata: [
+        starry('#ffd23f'),
+        over(line(INK, 3.4, [[6.4, 6.4], [9.6, 10.4]]), line('#ffd9a0', 1.7, [[6.4, 6.4], [9.6, 10.4]]), ball('#ff3d8b', 3.2, 4.6, 4.2), dot('#ffd23f', 4.6, 4.2, 1.2)),
+        over(cut('#e5252f', [[2, 2.6], [5, 3], [9, 6.4], [10.6, 10.6], [6, 9.4], [2.6, 6]]), line('#22a745', 1.6, [[2.6, 2.4], [3.4, 1]])),
+        candy('#22c6c0', '#ffd23f'),
+        over(cut('#8b5cf6', [[0.8, 8], [3.6, 7], [4.6, 2.6], [7.4, 2.6], [8.4, 7], [11.2, 8], [9, 10], [3, 10]]), line('#ffd23f', 1.1, [[3.8, 6.8], [8.2, 6.8]]))
+    ],
+    trashpanda: [
+        over(ball('#a3958f', 4.6), line('#2d2430', 3, [[3.4, 5.4], [8.6, 5.4]]), dot('#ffffff', 4.1, 5.4, 0.8), dot('#ffffff', 7.9, 5.4, 0.8), dot('#fbf4ea', 6, 8.4, 1.5)),
+        gem('#22d3ee'),
+        over(ball('#ff7ab8', 4.6), dot('#fff6fb', 6, 6, 1.7), dot('#ffd23f', 3.4, 4.4, 0.6), dot('#22c6c0', 8.6, 7.4, 0.6), dot('#ffffff', 7.6, 3.2, 0.6)),
+        over(cut('#ffc04a', [[1.4, 2.6], [10.6, 2.6], [6, 11]]), dot('#e5252f', 4.8, 4.8, 1.1), dot('#e5252f', 7.4, 5.4, 1)),
+        over(cut('#7bc67e', [[1, 3.4], [11, 3.4], [11, 8.8], [1, 8.8]]), dot('#ffffff', 6, 6.1, 1.6))
+    ],
+    fireinthehole: [
+        over(cut('#e5252f', [[3, 3.6], [5.8, 3.6], [5.8, 10.8], [3, 10.8]]), cut('#e5252f', [[6.4, 3.6], [9.2, 3.6], [9.2, 10.8], [6.4, 10.8]]), line('#ffd9a0', 1.4, [[3.2, 7.2], [9, 7.2]]), dot('#ffb020', 7.6, 1.6, 1.4)),
+        cut('#ffc42e', [[1.4, 7], [3.6, 3], [7.4, 2.2], [10.6, 5.6], [9, 9.8], [4, 10.4]]),
+        over(ball('#3b3547', 4, 5.4, 7), line('#d8a05c', 1.2, [[8, 4], [9.6, 2]]), dot('#ffb020', 10, 1.6, 1.3)),
+        gem('#22c55e'),
+        over(line(INK, 3.2, [[6, 3], [6, 11]]), line('#c98f52', 1.6, [[6, 3], [6, 11]]), cut('#c9cbd6', [[0.8, 5], [6, 1], [11.2, 5], [6, 3.6]]))
+    ],
+    candymadness: [
+        over(ball('#ff3f9a', 4.6), line('#ffffff', 1.3, [[6, 1.8], [6, 10.2]]), line('#ffffff', 1.3, [[1.8, 6], [10.2, 6]])),
+        candy('#22c55e', '#bbf7d0'),
+        hearty('#ef3e4a'),
+        starry('#3b82f6'),
+        over(ball('#a855f7', 4.4), dot('rgba(255,255,255,0.8)', 4.5, 4.3, 1.2))
+    ],
+    bookofshadows: [
+        over(cut('#7c1fe0', [[0.8, 2.6], [6, 3.6], [11.2, 2.6], [11.2, 9.6], [6, 10.8], [0.8, 9.6]]), cut('#fff2d0', [[2, 3.4], [5.8, 4.4], [5.8, 9.4], [2, 8.4]]), cut('#fff2d0', [[10, 3.4], [6.2, 4.4], [6.2, 9.4], [10, 8.4]])),
+        letter('A', '#ff5a5f'),
+        over(cut('#ffe7a8', [[0.8, 6], [6, 2], [11.2, 6], [6, 10]]), dot('#7c1fe0', 6, 6, 2.1), dot('#120626', 6, 6, 0.9)),
+        gem('#c084fc'),
+        letter('K', '#3b82f6')
+    ],
+    xenoslot: [
+        over(ctx => shape(ctx, '#7ee04a', () => ctx.ellipse(6, 5.8, 4.4, 5, 0, 0, Math.PI * 2)), dot(INK, 4.1, 6, 1.5), dot(INK, 7.9, 6, 1.5)),
+        letter('7', '#ff8a2e'),
+        gem('#a78bfa'),
+        over(ball('#ff5ca8', 3.4), line('#ffe08a', 1.3, [[0.8, 7.6], [11.2, 4.4]])),
+        over(ball('#7dffe0', 2.6, 6, 4.4), cut('#8fa3bd', [[0.6, 6.4], [6, 4.8], [11.4, 6.4], [6, 9.2]]))
+    ],
+    emberportals: [
+        flamy('#ff6a1a', '#ffe066'),
+        over(ball('#7c3aed', 4.8), dot('#ff8a1e', 6, 6, 3.1), dot('#ffe08a', 6, 6, 1.4)),
+        over(cut('#34d399', [[4.6, 1.4], [7.4, 1.4], [7.4, 4.4], [10.4, 9.4], [8.8, 11], [3.2, 11], [1.6, 9.4], [4.6, 4.4]]), dot('#d1fae5', 5, 8.4, 1)),
+        gem('#38bdf8'),
+        cut('#f472b6', [[6, 0.8], [8.4, 5], [8, 11], [4, 11], [3.6, 5]])
+    ],
+    aethergates: [
+        cut('#ffd23f', [[5.6, 0.8], [9.4, 0.8], [7, 4.8], [9.8, 4.8], [3.4, 11.4], [5.2, 6.6], [2.4, 6.6]]),
+        over(cut('#ffc42e', [[1.2, 3], [3.8, 6], [6, 1.6], [8.2, 6], [10.8, 3], [9.8, 10], [2.2, 10]]), dot('#ef4444', 6, 7.8, 1.1)),
+        gem('#22c55e'),
+        gem('#3b82f6'),
+        hearty('#a855f7')
+    ],
+    piggyriot: [
+        piglet('#ff8fa8', '#ff4d78'),
+        piglet('#59b8ff', '#2d7fe0'),
+        piglet('#ffd166', '#f59e0b'),
+        coined('#c98a1e'),
+        over(line(INK, 3, [[6, 5], [6, 11]]), line('#c98f52', 1.5, [[6, 5], [6, 11]]), cut('#9aa3c2', [[2, 1.6], [10, 1.6], [10, 5.4], [2, 5.4]]))
+    ],
+    nova7s: [
+        letter('7', '#ff2036', 13),
+        over(line('#16a34a', 1.2, [[3.8, 7], [7, 1.6], [8.4, 7]]), ball('#e11d48', 2.5, 3.6, 8.2), ball('#e11d48', 2.5, 8.4, 8.4)),
+        over(cut('#fff6e4', [[0.6, 3.6], [11.4, 3.6], [11.4, 8.6], [0.6, 8.6]]), line('#1d1a26', 1.6, [[2.6, 6.1], [9.4, 6.1]])),
+        starry('#ffc42e', 8, 0.55),
+        over(cut('#ffc42e', [[6, 1.2], [9, 4], [9.4, 8], [10.8, 9.6], [1.2, 9.6], [2.6, 8], [3, 4]]), dot('#c98a1e', 6, 10.4, 1.2))
+    ],
+    krakenways: [
+        over(line(INK, 3.2, [[3, 7], [1.6, 10.6]]), line(INK, 3.2, [[9, 7], [10.4, 10.6]]), line('#ff5d4d', 1.7, [[3, 7], [1.6, 10.6]]), line('#ff5d4d', 1.7, [[9, 7], [10.4, 10.6]]), line('#ff5d4d', 1.9, [[5, 8], [4.6, 11]]), line('#ff5d4d', 1.9, [[7, 8], [7.4, 11]]), ball('#ff5d4d', 4, 6, 5), dot('#ffffff', 4.5, 5.4, 1), dot('#ffffff', 7.5, 5.4, 1)),
+        over(ball('#e0a24a', 4.6), dot('#0c3947', 6, 6, 2.6), dot('#fff27a', 6, 6, 1)),
+        over(cut('#fbcfe8', [[1, 6.6], [3, 2.4], [6, 1.2], [9, 2.4], [11, 6.6], [6, 10.8]]), dot('#ffffff', 6, 6.6, 1.9)),
+        over(line(INK, 3.2, [[6, 2], [6, 10.4]]), line(INK, 3.2, [[2, 7.4], [6, 10.6], [10, 7.4]]), line('#ffd23f', 1.7, [[6, 2], [6, 10.4]]), line('#ffd23f', 1.7, [[2, 7.4], [6, 10.6], [10, 7.4]]), dot('#ffd23f', 6, 1.8, 1.5)),
+        gem('#22d3ee')
+    ]
+}
+
+/** How many symbols roll on a slot's reels. */
+export function symbolCount(slug: string): number {
+    return (REELS[slug] ?? REELS.nova7s!).length
+}
+
+/** Reel symbol `i` of a slot, in a 12 × 12 px box at the origin. */
+export function drawSymbol(ctx: CanvasRenderingContext2D, slug: string, i: number) {
+    ;(REELS[slug] ?? REELS.nova7s!)[i]?.(ctx)
 }
 
 export function bakeFx(bank: TextureBank): FxTextures {
@@ -231,65 +380,7 @@ export function bakeFx(bank: TextureBank): FxTextures {
     })
     const emotes = Object.fromEntries((['heart', 'coin', 'bang', 'note', 'star', 'what', 'smile'] as Emote[]).map(k => [k, emote(k)])) as Record<Emote, Baked>
 
-    // Reel symbols: tiny, bold, readable as a flicker.
-    const symbolDraws: ((ctx: CanvasRenderingContext2D) => void)[] = [
-        (ctx) => {
-            ctx.font = '9px "Lilita One", system-ui, sans-serif'
-            ctx.textAlign = 'center'
-            ctx.textBaseline = 'middle'
-            ctx.fillStyle = '#ef4444'
-            ctx.fillText('7', 4, 5)
-        },
-        (ctx) => {
-            circle(ctx, 2.6, 6, 1.9, '#dc2626')
-            circle(ctx, 5.4, 6.4, 1.9, '#dc2626')
-            ctx.strokeStyle = '#16a34a'
-            ctx.lineWidth = 0.8
-            ctx.beginPath()
-            ctx.moveTo(2.6, 4.5)
-            ctx.lineTo(5, 1.4)
-            ctx.lineTo(5.4, 4.8)
-            ctx.stroke()
-        },
-        ctx => star(ctx, 4, 5, 3.6, '#facc15'),
-        (ctx) => {
-            ctx.fillStyle = '#38bdf8'
-            ctx.beginPath()
-            ctx.moveTo(4, 1.5)
-            ctx.lineTo(7, 4.5)
-            ctx.lineTo(4, 8.5)
-            ctx.lineTo(1, 4.5)
-            ctx.closePath()
-            ctx.fill()
-        },
-        (ctx) => {
-            ctx.fillStyle = '#f5f5f5'
-            roundRect(ctx, 0.6, 3, 6.8, 3.6, 1)
-            ctx.fill()
-            ctx.fillStyle = INK
-            ctx.fillRect(1.6, 4.4, 4.8, 0.9)
-        },
-        ctx => heart(ctx, 4, 5, 2.8, '#f472b6')
-    ]
-    const symbols = symbolDraws.map((draw, i) => flat(`sym:${i}`, 8, 10, 4, 5, draw))
-
-    const dice = [1, 2, 3, 4, 5, 6].map(n => flat(`die:${n}`, 12, 12, 6, 6, (ctx) => {
-        ctx.fillStyle = INK
-        roundRect(ctx, 0.5, 0.5, 11, 11, 3)
-        ctx.fill()
-        ctx.fillStyle = '#ffffff'
-        roundRect(ctx, 1.5, 1.5, 9, 9, 2.4)
-        ctx.fill()
-        const pips: Record<number, [number, number][]> = {
-            1: [[6, 6]],
-            2: [[4, 4], [8, 8]],
-            3: [[3.6, 3.6], [6, 6], [8.4, 8.4]],
-            4: [[4, 4], [8, 4], [4, 8], [8, 8]],
-            5: [[3.6, 3.6], [8.4, 3.6], [6, 6], [3.6, 8.4], [8.4, 8.4]],
-            6: [[4, 3.4], [8, 3.4], [4, 6], [8, 6], [4, 8.6], [8, 8.6]]
-        }
-        for (const [x, y] of pips[n]!) circle(ctx, x, y, 0.95, n === 1 ? '#dc2626' : INK)
-    }))
+    const symbols = Object.fromEntries(Object.entries(REELS).map(([slug, set]) => [slug, set.map((_, i) => flat(`sym:${slug}:${i}`, 12, 12, 6, 6, ctx => drawSymbol(ctx, slug, i)))]))
 
     const flame = flat('flame', 16, 26, 8, 2, (ctx) => {
         const g = ctx.createLinearGradient(0, 2, 0, 24)
@@ -300,22 +391,6 @@ export function bakeFx(bank: TextureBank): FxTextures {
         ctx.beginPath()
         ctx.moveTo(3, 2)
         ctx.quadraticCurveTo(8, 34, 13, 2)
-        ctx.closePath()
-        ctx.fill()
-    })
-    const pointer = flat('pointer', 14, 14, 7, 12, (ctx) => {
-        ctx.fillStyle = INK
-        ctx.beginPath()
-        ctx.moveTo(1, 1)
-        ctx.lineTo(13, 1)
-        ctx.lineTo(7, 13)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = PAL.chip
-        ctx.beginPath()
-        ctx.moveTo(3.2, 2.4)
-        ctx.lineTo(10.8, 2.4)
-        ctx.lineTo(7, 10)
         ctx.closePath()
         ctx.fill()
     })
@@ -366,5 +441,5 @@ export function bakeFx(bank: TextureBank): FxTextures {
         ctx.closePath()
         ctx.fill()
     })
-    return { glow, pool, coin, chip, confetti, sparkle, dust, cloud, shadow, ring, cross, emotes, symbols, dice, flame, pointer, chipStacks, coinStacks, arrow }
+    return { glow, pool, coin, chip, confetti, sparkle, dust, cloud, shadow, ring, cross, emotes, symbols, flame, chipStacks, coinStacks, arrow }
 }

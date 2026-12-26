@@ -3,6 +3,7 @@ import { casinoLevel, gameUnlockLevel, type CasinoLevel } from '#shared/casino-l
 import type { CosmeticBuyBody } from '#shared/cosmetics'
 import { placedSpecials, specialBonus, type BuyDecorBody, type OwnedDecor, type PlaceBody, type SpecialBonus } from '#shared/decor'
 import { normalizeCoins, sumCoins } from '#shared/money'
+import { newLegacy, type CityId, type LegacyState, type PerkBody, type PerkId, type ReopenBody } from '#shared/legacy'
 import type { MissionKey, MissionView, WelcomeBack } from '#shared/missions'
 import {
     activeCampaigns, buildBlocker, campaignsOf, cageAt, campaignBlocker, campaignBoost, campaignCost, CAMPAIGNS, findCampaign, findTycoonGame, findUpgrade, findZone,
@@ -167,6 +168,8 @@ export function useTycoon() {
 
     /** The casino level, from what is built (XP from every finished build step). */
     const casino = computed<CasinoLevel>(() => (state.value ? casinoLevel(state.value) : { level: 1, xp: 0, levelXp: 0, nextXp: null }))
+    /** The World Tour: the city, the crowns, the perks. */
+    const legacy = computed<LegacyState>(() => state.value?.legacy ?? newLegacy())
     /** Every decoration the casino owns; put-away ones have x = y = null. */
     const decor = computed<OwnedDecor[]>(() => state.value?.decor ?? [])
     /** Where every game on the floor stands (origin tiles). */
@@ -268,11 +271,12 @@ export function useTycoon() {
         if (next.decorRefund && next.decorRefund > 0) decorRefund.value = next.decorRefund
         if (previous) {
             // Back after a while: the welcome card lists what finished instead.
-            if (!next.welcome) announceFinished(previous.constructions, next)
+            if (!next.welcome && next.legacy?.sold === previous.legacy?.sold) announceFinished(previous.constructions, next)
             announceMissions(previous, next)
             const before = casinoLevel(previous).level
             const after = casinoLevel(next).level
-            if (after > before) levelUp.value = { level: after, at: Date.now() }
+            // Another city is another casino: its level starts over without a fanfare.
+            if (after > before && next.legacy?.sold === previous.legacy?.sold) levelUp.value = { level: after, at: Date.now() }
         }
     }
 
@@ -344,7 +348,7 @@ export function useTycoon() {
         return refreshing
     }
 
-    async function act(path: string, body?: BuildBody | GemBody | { id: CampaignId | MissionKey } | CosmeticBuyBody | RulesBody | BuyDecorBody | PlaceBody): Promise<TycoonActionResponse | null> {
+    async function act(path: string, body?: BuildBody | GemBody | { id: CampaignId | MissionKey } | CosmeticBuyBody | RulesBody | BuyDecorBody | PlaceBody | ReopenBody | PerkBody): Promise<TycoonActionResponse | null> {
         if (busy.value) return null
         busy.value = true
         const run = (async () => {
@@ -417,6 +421,18 @@ export function useTycoon() {
     const place = (body: PlaceBody) => queued('/api/tycoon/place', body)
     /** Change house rules (only the given keys). Resolves with the response, or null when it failed (a toast says why). */
     const setRules = (body: RulesBody) => act('/api/tycoon/rules', body)
+    /** World Tour: sell the finished casino and open one in `city`. Null when it failed (a toast says why). */
+    async function reopen(city: CityId) {
+        if (busy.value && inflight) await inflight.catch(() => null)
+        const response = await act('/api/tycoon/legacy/reopen', { city })
+        if (response) {
+            potEpoch++
+            collectedAt = Math.max(collectedAt, state.value?.serverNow ?? Date.now())
+        }
+        return response
+    }
+    /** World Tour: the next rank of a perk, for crowns. */
+    const buyPerk = (perk: PerkId) => act('/api/tycoon/legacy/perk', { perk })
     /** Claim a finished mission (or the bonus): coins. Resolves with the coins paid (0 when it failed). */
     async function claimMission(id: MissionKey): Promise<number> {
         if (busy.value && inflight) await inflight.catch(() => null)
@@ -520,7 +536,7 @@ export function useTycoon() {
         const zone = s ? requiredZone(s, kind, id) : null
         const lockZoneId = s && zone && !s.zones.includes(zone) ? zone : null
         const lockZone = lockZoneId ? findZone(lockZoneId)?.name ?? lockZoneId : null
-        const needs = kind === 'game' && level === 0 && !running ? gameUnlockLevel(id) : 0
+        const needs = kind === 'game' && level === 0 && !running ? gameUnlockLevel(id, s?.legacy) : 0
         const lockLevel = s && needs > casino.value.level ? needs : null
         const noRoom = kind === 'game' && level === 0 && !running && !lockLevel && roomless.value.has(id)
         const stored = kind === 'game' && level >= 1 && !running && storedGames.value.includes(id)
@@ -585,7 +601,7 @@ export function useTycoon() {
 
     return {
         state, ready, loadFailed, chips, gems, busy, lastBuilt, serverTime, offset, welcome, missions, claimable, missionDone, levelUp, decorRefund,
-        level: casino, decor, placements, storedGames, specials,
+        level: casino, legacy, reopen, buyPerk, decor, placements, storedGames, specials,
         cageStored, cageRakeback, cageVisitors, cageTotal, cageFill, rushActive, rushLeftMs, rushPrice, queue,
         seats, visitors, visitorTiers, waiting, occupied, perHour, expectedPerHour, floorNow, house, campaign, runningCampaigns, campaigns,
         startable, suggestion,

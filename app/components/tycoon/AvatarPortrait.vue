@@ -46,6 +46,9 @@ const view = computed(() => {
 })
 const box = computed(() => ({ w: Math.round(props.size * view.value.w / view.value.h), h: props.size }))
 
+/** A step, feet together, the other step, together again. */
+const STRUT: readonly Frame[] = [1, 0, 2, 0]
+
 let raf = 0
 let started = 0
 let reduced = false
@@ -71,8 +74,8 @@ function draw(pose: Pose = 'front', frame: Frame = 0, flip = false, bob = 0) {
 /** The preview's little routine: face right, strut, face left, show the back. */
 function loop(t: number) {
     const s = ((t - started) / 1000) % 5.2
-    if (s < 1.3) draw('front', 0, false, Math.abs(Math.sin(s * 2.4)) * 0.8)
-    else if (s < 2.6) draw('front', Math.floor(s * 6) % 2 ? 1 : 2, false, Math.abs(Math.sin(s * Math.PI * 3)) * 1.6)
+    if (s < 1.3) draw('front', s > 0.7 && s < 0.82 ? 3 : 0, false, Math.abs(Math.sin(s * 2.4)) * 0.8)
+    else if (s < 2.6) draw('front', STRUT[Math.floor(s * 6 + 0.5) % 4]!, false, Math.abs(Math.sin(s * Math.PI * 3)) * 1.6)
     else if (s < 3.9) draw('front', 0, true, Math.abs(Math.sin(s * 2.4)) * 0.8)
     else draw('back', 0, s > 4.55)
     raf = requestAnimationFrame(loop)

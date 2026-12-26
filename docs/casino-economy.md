@@ -85,11 +85,15 @@ goal is something built, bought or played, so the level never goes down. Coins a
 | Going places | `level-15` | casino level 15 |
 | Big league | `level-20` | casino level 20 |
 | Grand casino | `level-25` | casino level 25 |
-| Full floor | `build-all` | every game in `TYCOON_GAMES` built |
+| Full floor | `build-all` | every game below the Rooftop built |
 | Tried them all | `play-all` | a settled round of every game (`game_rounds`: solo, multi-step and live tables, at home or visiting) |
-| Collector | `all-specials` | every special decoration owned (placed or put away) |
-| Top of the line | `max-all` | every game at level 5 |
+| Collector | `all-specials` | every special decoration from below the Rooftop owned (placed or put away) |
+| Top of the line | `max-all` | every game below the Rooftop at level 5 |
 | Best dressed | `all-cosmetics` | every cosmetic sold for chips owned (`CHIP_COSMETICS`: 11 items; free and gem-only ones never count, since a star level is never sold for gems) |
+
+The goals ask for the first six rooms only: the Rooftop, its three games and its two specials came later (`later`
+in `shared/decor.ts`, `zone: 'rooftop'`), so an update never took a star away. A casino sold on the World Tour
+keeps the goals it reached (`keptGoals`, `casino_profiles.legacy.goals`).
 
 The hub sees a level track (`STAR_LEVELS`, keys `goals-1` … `goals-10`, which retired the old `hold-*` chip
 keys): the ten goals with their names and descriptions, in the order above. The hub lights the first n entries
@@ -149,13 +153,14 @@ the floor's luck) and is how the numbers were tuned.
 ### Casino level (`shared/casino-level.ts`)
 
 Every finished build step earns XP: the chips it cost at catalog prices ÷ 10 (so XP is the casino value,
-`shared/social.ts`, ÷ 10, and a bigger step gives more). The level (1-30) is worked out from what is built,
+`shared/social.ts`, ÷ 10, and a bigger step gives more). The level (1-35) is worked out from what is built,
 never stored. A level comes every couple of builds in the first session (levels 1-5 on day 0), then about
-one a day mid-game and one every one to three days at the end; level 30 comes with the last few builds
-(`LEVEL_XP`, 144,000 XP of 144,962).
+one a day mid-game and one every one to three days at the end; level 30 comes with the last builds
+below the Rooftop (`LEVEL_XP`, 144,000 XP of 144,962). The Rooftop and its games carry a quicker last chapter,
+levels 31-35 at 155,000 / 165,000 / 173,000 / 181,000 / 189,000 XP (everything built: 190,000).
 
-**Room look.** The floor's carpet, walls, lights and chandeliers (look 0-5) follow the casino level, about one
-look per room: `roomLook(level)` is 1 from level 5, 2 from 10, 3 from 15, 4 from 21 (chandeliers) and 5 from 26
+**Room look.** The floor's carpet, walls and lights (look 0-5) follow the casino level, about one
+look per room: `roomLook(level)` is 1 from level 5, 2 from 10, 3 from 15, 4 from 21 (warm pools of ceiling light) and 5 from 26
 (`ROOM_LOOK_LEVELS`). Visits carry `level` and `look` so a visitor sees the same floor.
 
 | level | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
@@ -179,6 +184,7 @@ need, so the pace stayed where it was:
 | Slot Lounge | Book of Shadows 15, Xenoslot 16, Magic Hands 16, Ember Portals 17 |
 | High Limit Room | Baccarat 25, Casino Hold'em 26, Aether Gates 26 |
 | Penthouse | Gem Dig 29, Card Climb 29 |
+| Rooftop | Piggy Riot 31, Supernova 7s 31, Kraken Ways 32 |
 
 `buildBlocker` says `Reach casino level N` below it, and `No room for it: open a room or move things` when
 no owned room has a free spot. Where a game stands never changes income.
@@ -264,7 +270,7 @@ placed ones).
 **Free furniture.** The furniture that used to stand fixed (`PROPS`) is granted as plain decorations: once a
 casino owns a room, `advanceCasino` gives all of that room's pieces, each at its old spot when that is fine,
 else into storage. Each grant has a key (unique per casino), so a piece moved or put away never comes back
-twice. Chandeliers stay fixed overhead and follow the room look.
+twice.
 
 **The Decor upgrade is gone.** A casino that had built it gets the chips back once: what its levels cost at
 the last catalog prices (750 to 18,500 a level, 101,350 for all twelve; `DECOR_REFUND_CHIPS`, `decorRefund`),
@@ -421,7 +427,7 @@ against a 1.46 million catalog) would leave the chip economy.
 ### Chips in and out
 
 - In: round payouts (solo and live, every win, stake included). The rakeback is coins now (below).
-- Out: building (about 1,450,000 chips for everything; 376 build hours), ad campaigns, decorations (the
+- Out: building (about 1,900,000 chips for everything, the Rooftop 450,000 of it), selling up (`legacy:sale`, the chips that don't fit in the suitcase), ad campaigns, decorations (the
   twelve specials 162,000 together), and losing bets.
   Builds cost chips only (`Cost.coins` is always 0) and take time: seconds for the first ones (Limbo 10 s,
   Wheel 45 s, the starters' level 2 two minutes), 25 minutes for the Main Floor, level-ups from minutes early
@@ -466,6 +472,75 @@ earns coin rakeback too, betting chips turns them into coins at 1% of the turnov
 buys 1 / (100 × edge) coins (blackjack's 0.4% edge: 2.5 coins per chip lost; 3%: about 0.33). Coins only bet,
 so this feeds back into chips, but on games whose RTP is 99% or more the coin-and-chip loop pays more than it
 costs in expectation. If that matters, pay the rakeback only on a stake's coin part.
+
+### The Rooftop
+
+The seventh room (`rooftop`, after the Penthouse: 150,000 chips, nine hours), an open-air terrace behind the Table
+Pit with its door in the Penthouse wall. It has three slots (Piggy Riot, Supernova 7s, Kraken Ways), pool-side
+decorations (levels 31-33) and two specials: the DJ Booth (spend +3.5%, 90,000 chips, level 32) and the Ferris
+Wheel (prestige +0.4, 120,000 chips, level 34). A casino that had furnished the tiles of the new door gets them
+cleared on its next read (`clearDoorways`: a game to the nearest free spot, a decoration into storage).
+
+Its slots pay more than the older ones (97% to 98.5%):
+
+- **Piggy Riot** (98.0%, high): 243 ways. Every coin has a 1 in 96 chance to burst its pig into a hold & spin (Boom,
+  Grow, Greed or any mix). Jackpots 10/25/100/1,000× bet, capped at 10,000×. Buys: 72×, 74×, 72×, all three 420×.
+- **Supernova 7s** (98.0%, medium): a three-reel, one-line stepper; every stop and wedge is equally likely. ×2-×10 wild
+  Novas multiply each other and nudge in (20%, always in Nova Spins). Aftershock holds two reels and respins the third.
+  BONUS on reel 3 (1 in 126) spins a three-ring wheel up to 1,000×; five Novas in the seven Nova Spins add a Meltdown pull.
+  Buys: wheel 35× (97.6%), Nova Spins 81× (98.0%), cap 10,000×.
+- **Kraken Ways** (98.0%, high): six reels of 2-7 symbols under a sliding top reel (64 to 117,649 ways), tumbles with a
+  rising multiplier, and Slam, Ink and Grab at random. 4+ scatters start The Deep: the multiplier never resets and each
+  tumble sinks past depth marks with lasting perks, to a last all-ways spin at the Trench. Buys: 162× and 356×, cap 20,000×.
+
+### Fire in the Hole
+
+Rebuilt (rules and art): it returned 97% on paper, but only a fifth of that on normal spins. Now about 98% on spins and
+both buys, two thirds of it from normal spins (gems 35%, gold in the rock 30%, bonus 33%); medium volatility. A 6-column
+shaft with 3 of 6 rows open: 5+ touching gems pay, dynamite blasts and opens rows, every row hides coins, every drop raises
+the multiplier. A spin pays 30% of the time and gives the bet back 1 in 7. A full six-row dig comes 1 in 440 and averages
+53× the bet; the bonus (3+ lanterns, the Glitterdeep) comes 1 in 157 and averages 53×. Buys: Full dig 57×, the Glitterdeep
+36×. Cap 5,000×. `bun scripts/fireinthehole-rtp.ts` prints all of it.
+
+### The World Tour (`shared/legacy.ts`, `server/utils/legacy.ts`)
+
+Prestige. When **everything** is built (`progressOf` = 1, nothing under construction) the owner can sell the
+casino and open one in another city. The building starts over from the Backroom; every city deals other rules.
+
+| city | opens after | house style | starters |
+|---|---|---|---|
+| Polynux City | – | as at home | Pegfall, Spiñata |
+| Neon Harbour | 1 finished | slots +2 seats, every other game -1 (at least 1) | Supernova 7s, Kraken Ways |
+| Las Dunas | 1 | crowd × 0.66, spend × 1.2, every tier from day one, Whale odds × 4, Tourist odds × 0.4 | Blackjack, Roulette |
+| Isla Fortuna | 1 | crowd × 1.32, prestige × 0.6, Hospitality counts double | Poly Masters, Gem Dig |
+| Frostpeak | 1 | build time × 0.5, prices × 1.1, spend × 1.3, cage × 0.7 | Card Climb, Wheel |
+| Orbit One | 4 | spend × 1.6, Whale odds × 2, prices × 1.4, build time × 1.2 | Xeno Slot, Aethergates |
+
+- **The ladder.** A city deals the games other places (`cityGames`, `ladderStep`): the game at place n costs, takes
+  and unlocks what the home town's n-th game does. So every city has the same catalog value, XP and levels, in
+  another order. Everything that prices or unlocks a game takes the casino's `legacy` (`nextCost`,
+  `gameUnlockLevel`, `levelUnlocks`, `casinoValue`, `seatsOf`, `cageCapacity`); without it, it is the home town.
+- **Modifiers** (`modsOf`): city × perks × reputation (+12% spend and -8% build time per distinct city finished).
+  The visitor model reads them through `FloorView.legacy`. They never touch a game's odds or payouts.
+- **The sale** (`POST /api/tycoon/legacy/reopen { city }`, one coin unit): the cage and the pots are paid out as
+  coins; chips over the suitcase (100,000) are debited (`legacy:sale`); zones, games, upgrades, campaigns, rules
+  and placements start over; free furniture is granted again room by room. Kept: coins, stars (the goals reached),
+  cosmetics, golden skins, the gem builder, a running rush, and every bought or special decoration (in storage),
+  plus the city's trophy (once per city, `grant_key = trophy:<city>`). A burst of sales sells once: the next one
+  finds an unfinished casino.
+- **Crowns**: 4 for a finished casino, +2 the first time in a city, +1 for owning every special, +1 per 500,000
+  chips left behind (at most 3).
+- **Perks** (`POST /api/tycoon/legacy/perk { perk }`, crowns, for good): Famous Name (+8% guests a rank), Black Book
+  (+15% prestige), Old Foreman (-12% build time), Haggler (-6% prices), Deep Vault (cage +35% / +70% / ×2), Bigger
+  Suitcase (250K / 500K / 1M chips), Loyal Regulars (guest tiers one room early), Crew on Speed Dial (the crew is
+  there from the start), Old Blueprints (a new game opens at level 2 for the price of level 1). 44 crowns for all.
+- **The leaderboard** counts casinos sold (`legacy.value`) on top of the one standing.
+- **The rush cap.** The modifiers lift a full floor past what 200 gems (`RUSH_MAX_GEMS`) are worth, so a rush adds
+  at most 40,000 coins an hour (`VISITOR_MODEL.rushExtra`): never a cheaper way to coins than converting (tested for
+  every city with every perk).
+
+Pace (sim, seed 7, `bun scripts/tycoon-sim.ts 80 7 0 <city> <perks> <cities done>`): the first casino takes 32 / 23 /
+16 days (casual / regular / whale), the next about two thirds of that with the first crowns spent.
 
 ### Builders
 
@@ -538,7 +613,7 @@ levels for gems (the old chip pack is gone; a pack still pending from before v2 
 | item | gems | what |
 |---|---|---|
 | `skip` | 1-200, `ceil(0.71 × minutes^0.69)` (10 min: 4, 1 h: 12, 4 h: 32, 8 h: 51) | finish one construction now |
-| `rush` | 5-100, `ceil(best full-floor income × 4 h / 1,000 × 1.25)` (every rule and wealth ad the casino can run, every special it owns as if placed) (a new casino: 5; maxed: 81, with all six specials owned 96) | high rollers: every guest spends double for 4 hours; priced from the floor with every seat taken at the richest mix any rules the casino has unlocked let in (not from the occupancy at purchase, which a campaign started next would raise, nor from the rules now, which can change after), so a rush with or without a campaign, under any rules, is never a cheaper way to coins than converting (at most 800 coins a gem) |
+| `rush` | 5-200, `ceil(best full-floor income × 4 h / 1,000 × 1.25)` (every rule and wealth ad the casino can run, every special it owns as if placed) (a new casino: 5; maxed: 81, with all six specials owned 96) | high rollers: every guest spends double for 4 hours; priced from the floor with every seat taken at the richest mix any rules the casino has unlocked let in (not from the occupancy at purchase, which a campaign started next would raise, nor from the rules now, which can change after), so a rush with or without a campaign, under any rules, is never a cheaper way to coins than converting (at most 800 coins a gem) |
 | `builder` | 60 | a permanent extra builder (one more construction at once; once, next to the Crew) |
 | `golden` | 30 | a golden skin for one built game (cosmetic) |
 | `cosmetic` | 5-200 (target: the item key, `hat:crown`) | an avatar item or a premium zone skin (`shared/cosmetics.ts`; cosmetic only) |

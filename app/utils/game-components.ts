@@ -24,7 +24,10 @@ export const GAME_COMPONENTS: Record<string, Component> = {
     'emberportals': defineAsyncComponent(() => import('~/components/games/EmberPortalsGame.vue')),
     'xenoslot': defineAsyncComponent(() => import('~/components/games/XenoSlotGame.vue')),
     'bookofshadows': defineAsyncComponent(() => import('~/components/games/BookOfShadowsGame.vue')),
-    'fireinthehole': defineAsyncComponent(() => import('~/components/games/FireInTheHoleGame.vue'))
+    'fireinthehole': defineAsyncComponent(() => import('~/components/games/FireInTheHoleGame.vue')),
+    'piggyriot': defineAsyncComponent(() => import('~/components/games/PiggyRiotGame.vue')),
+    'nova7s': defineAsyncComponent(() => import('~/components/games/Nova7sGame.vue')),
+    'krakenways': defineAsyncComponent(() => import('~/components/games/KrakenWaysGame.vue'))
 }
 
 if (import.meta.dev) {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { HardHat, ListChecks, Megaphone, RotateCcw, ScrollText, Star } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
+import type { CityId } from '#shared/legacy'
 import type { MissionId } from '#shared/missions'
 import { homeSpot, type Tile } from '#shared/floor/layout'
 import type { BuildKind, ZoneId } from '#shared/tycoon'
@@ -17,6 +18,7 @@ const { scene, setTables } = useFloorScene()
 const cosmetics = useCosmetics()
 const sound = useTycoonSound()
 const leaderboard = useLeaderboard()
+const casinoStats = useCasinoStats()
 const houseRules = useHouseRules()
 const session = useCasinoSession()
 // Visitors walking around your casino (and you, in your other tabs' eyes). A visitor's
@@ -43,6 +45,9 @@ const campaignsOpen = ref(false)
 const buildersOpen = ref(false)
 const missionsOpen = ref(false)
 const starsOpen = ref(false)
+const tourOpen = ref(false)
+/** The move to another city, while its grand opening covers the floor. */
+const move = ref<{ city: CityId, crowns: number } | null>(null)
 const card = ref<{ kind: BuildKind, id: string } | null>(null)
 const arrange = useArrange()
 
@@ -175,6 +180,23 @@ function openPanel(panel: 'campaigns' | 'builders' | 'missions' | 'stars') {
     buildersOpen.value = panel === 'builders'
     missionsOpen.value = panel === 'missions'
     starsOpen.value = panel === 'stars'
+}
+
+/** The World Tour covers the whole floor. */
+function openTour() {
+    arrange.active.value = false
+    closePanels()
+    tourOpen.value = true
+}
+
+/** Sold: the grand opening plays over the floor while it rebuilds, then the camera finds the entrance. */
+function onMoved(city: CityId, crowns: number) {
+    move.value = { city, crowns }
+    tourOpen.value = false
+}
+function onMoveDone() {
+    move.value = null
+    focusFloor({ kind: 'zone', id: 'backroom' })
 }
 
 /** A mission's Go: take the player to where it is done. */
@@ -469,7 +491,7 @@ function retry() {
 }
 
 const hudPopover = ref(false)
-const overlayOpen = computed(() => !floorReady.value || arrange.active.value || arrange.levelOpen.value || buildOpen.value || gamesOpen.value || campaignsOpen.value || buildersOpen.value || !!card.value || !!playSlug.value || hudPopover.value || cosmetics.wardrobe.value.open || missionsOpen.value || starsOpen.value || houseRules.open.value || leaderboard.open.value || !!tycoon.welcome.value)
+const overlayOpen = computed(() => !floorReady.value || arrange.active.value || arrange.levelOpen.value || buildOpen.value || gamesOpen.value || campaignsOpen.value || buildersOpen.value || !!card.value || !!playSlug.value || hudPopover.value || cosmetics.wardrobe.value.open || missionsOpen.value || starsOpen.value || tourOpen.value || !!move.value || houseRules.open.value || leaderboard.open.value || casinoStats.open.value || !!tycoon.welcome.value)
 
 onMounted(() => {
     void tycoon.refresh({ welcome: true })
@@ -513,7 +535,7 @@ useHead({ title: 'My Casino' })
 
     <template v-if="scene">
       <TycoonArrangeBar v-if="arrange.active.value" :carrying="carrying" :problem="problem" :busy="arranging" @done="arrange.active.value = false" @cancel="cancelCarry" @store="storeCarried" @shop="openDecorShop" @take="carry" />
-      <TycoonHud v-else @build="openMenu()" @games="gamesOpen = true" @cage="walkFloor({ kind: 'cage' })" @shop="openMenu('gems')" @zone="id => openCard('zone', id)" @popover="open => (hudPopover = open)" @campaigns="openPanel('campaigns')" @missions="openPanel('missions')" @level="arrange.levelOpen.value = true" @decor="arrange.start()" @stars="openPanel('stars')" />
+      <TycoonHud v-else @build="openMenu()" @games="gamesOpen = true" @cage="walkFloor({ kind: 'cage' })" @shop="openMenu('gems')" @zone="id => openCard('zone', id)" @popover="open => (hudPopover = open)" @campaigns="openPanel('campaigns')" @missions="openPanel('missions')" @level="arrange.levelOpen.value = true" @decor="arrange.start()" @stars="openPanel('stars')" @tour="openTour()" />
       <TycoonOnboarding ref="onboarding" :paused="overlayOpen || arrange.active.value" @cage="walkFloor({ kind: 'cage' })" @games="gamesOpen = true" @limbo="openCard('game', 'limbo')" @build="(kind, id) => openCard(kind, id)" />
     </template>
 
@@ -538,6 +560,8 @@ useHead({ title: 'My Casino' })
     </TycoonDrawer>
     <TycoonDecorShop :open="arrange.shopOpen.value" @close="arrange.shopOpen.value = false" />
     <TycoonLevelSheet />
+    <TycoonWorldTour :open="tourOpen" @close="tourOpen = false" @opened="onMoved" @build="tourOpen = false; openMenu()" />
+    <TycoonTourOpening :move="move" @done="onMoveDone" />
     <TycoonCelebration />
     <TycoonLevelUp />
     <TycoonDecorRefundNote />

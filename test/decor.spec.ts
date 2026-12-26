@@ -199,7 +199,8 @@ describe('casino level', () => {
     it('climbs from 1 to the top with the builds, every level further than the last', () => {
         expect(LEVEL_XP).toHaveLength(MAX_CASINO_LEVEL)
         for (let i = 1; i < LEVEL_XP.length; i++) expect(LEVEL_XP[i]!).toBeGreaterThan(LEVEL_XP[i - 1]!)
-        for (let i = 2; i < LEVEL_XP.length; i++) expect(LEVEL_XP[i]! - LEVEL_XP[i - 1]!, `level ${i + 1}`).toBeGreaterThanOrEqual(LEVEL_XP[i - 1]! - LEVEL_XP[i - 2]!)
+        // The rooftop's levels (31-35) are a second, quicker chapter.
+        for (let i = 2; i < 30; i++) expect(LEVEL_XP[i]! - LEVEL_XP[i - 1]!, `level ${i + 1}`).toBeGreaterThanOrEqual(LEVEL_XP[i - 1]! - LEVEL_XP[i - 2]!)
         expect(casinoLevel(fresh)).toEqual({ level: 1, xp: 0, levelXp: 0, nextXp: LEVEL_XP[1] })
         const top = casinoLevel(maxed)
         expect(top.level).toBe(MAX_CASINO_LEVEL)
@@ -247,18 +248,19 @@ describe('specials in the visitor model', () => {
         expect(tierOdds({ ...top, specials: prestige }).whale).toBeGreaterThan(tierOdds(top).whale)
         expect(expectedFloor({ ...top, specials: all }).demand).toBeCloseTo(expectedFloor(top).demand, 9)
         // At the top: the richer-guests specials take over the old Decor upgrade's ~+15% (no more), all of
-        // them together about +25%, and with every ad running they don't stack past +100%.
+        // them together about +30%, and with every ad running they don't stack past +120%.
         const best = (v: FloorView, at?: number) => Math.max(...ruleCombos(v).map(rules => expectedPerHour({ ...v, rules }, at)))
         const lift = (bonus: ReturnType<typeof specialBonus>, at?: number, campaigns: FloorView['campaigns'] = []) => best({ ...top, campaigns, specials: bonus }, at) / best({ ...top, campaigns }, at) - 1
         expect(lift(specialBonus(richer.map(d => d.type)))).toBeGreaterThan(0.12)
-        expect(lift(specialBonus(richer.map(d => d.type)))).toBeLessThan(0.18)
+        expect(lift(specialBonus(richer.map(d => d.type)))).toBeLessThan(0.22)
         expect(lift(all)).toBeGreaterThan(0.2)
-        expect(lift(all)).toBeLessThan(0.3)
-        expect(lift(all, 0, CAMPAIGNS.map(c => ({ id: c.id, until: 1e15 })))).toBeLessThan(1)
+        expect(lift(all)).toBeLessThan(0.35)
+        expect(lift(all, 0, CAMPAIGNS.map(c => ({ id: c.id, until: 1e15 })))).toBeLessThan(1.2)
     })
 
     it('climbs the rarity ladder: a richer-guests special every few levels, each shifting guests up at its level', () => {
-        const levels = richer.map(d => d.level)
+        const ladder = richer.filter(d => !d.later)
+        const levels = ladder.map(d => d.level)
         for (let i = 1; i < levels.length; i++) {
             expect(levels[i]! - levels[i - 1]!).toBeGreaterThanOrEqual(2)
             expect(levels[i]! - levels[i - 1]!).toBeLessThanOrEqual(5)
@@ -266,7 +268,7 @@ describe('specials in the visitor model', () => {
         // At the level each one unlocks (the rooms open by then, the earlier ones placed), it moves guests up a tier.
         const roomAt = (level: number) => ALL_ZONES.slice(0, level < 6 ? 1 : level < 11 ? 2 : level < 16 ? 3 : level < 25 ? 4 : level < 28 ? 5 : 6)
         const placed: { id: number, type: DecorType, x: number, y: number }[] = []
-        for (const def of richer) {
+        for (const def of ladder) {
             const zones = roomAt(def.level)
             const state = { zones, games: Object.fromEntries(TYCOON_GAMES.filter(g => zones.includes(g.zone)).map(g => [g.slug, 3])), upgrades: { cage: 2, marketing: 2, hospitality: 2, crew: 0 }, rushUntil: null, campaign: null, decor: [...placed] }
             const odds = specialOdds(state, def.type)

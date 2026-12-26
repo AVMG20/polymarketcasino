@@ -1,8 +1,9 @@
 import { skinOf } from '#shared/cosmetics'
+import { ladderStep, type LegacyView } from '#shared/legacy'
 import { gameUnlockLevel, roomLook } from '#shared/casino-level'
 import { homeSpot, type Rect } from '#shared/floor/layout'
 import { buildSpot, layoutOf, layoutStateOf, targetRect, type LayoutInput } from '#shared/floor/placement'
-import { activeCampaign, findTycoonGame, TYCOON_GAMES, ZONES, type TableOccupancy, type TycoonState } from '#shared/tycoon'
+import { activeCampaign, TYCOON_GAMES, ZONES, type TableOccupancy, type TycoonState } from '#shared/tycoon'
 import type { FloorDecoration, FloorPlot, FloorScene, FloorZone } from '~/utils/floor/types'
 
 /** Where a game on the floor stands: its stored spot, else its home spot. */
@@ -18,9 +19,9 @@ export function standingRect(placements: TycoonState['placements'], slug: string
  * would both promise one spot: only the cheaper game's is drawn, the other's
  * shows once that one is built.
  */
-function hintRects(layout: LayoutInput, slugs: readonly string[]): Map<string, Rect> {
+function hintRects(layout: LayoutInput, slugs: readonly string[], legacy?: LegacyView): Map<string, Rect> {
     const out = new Map<string, Rect>()
-    const byPrice = [...slugs].sort((a, b) => (findTycoonGame(a)?.levels[0]?.chips ?? 0) - (findTycoonGame(b)?.levels[0]?.chips ?? 0))
+    const byPrice = [...slugs].sort((a, b) => (ladderStep(a, legacy)?.levels[0]?.chips ?? 0) - (ladderStep(b, legacy)?.levels[0]?.chips ?? 0))
     for (const slug of byPrice) {
         const at = buildSpot(layout, slug)
         if (!at) continue
@@ -90,8 +91,8 @@ export function useFloorScene() {
         const casinoLevel = tycoon.level.value.level
         const layout = layoutOf(layoutStateOf(s))
         const hints = hintRects(layout, TYCOON_GAMES
-            .filter(game => (s.games[game.slug] ?? 0) === 0 && !s.constructions.some(c => c.kind === 'game' && c.id === game.slug) && gameUnlockLevel(game.slug) <= casinoLevel)
-            .map(game => game.slug))
+            .filter(game => (s.games[game.slug] ?? 0) === 0 && !s.constructions.some(c => c.kind === 'game' && c.id === game.slug) && gameUnlockLevel(game.slug, s.legacy) <= casinoLevel)
+            .map(game => game.slug), s.legacy)
         const plots: FloorPlot[] = TYCOON_GAMES.map((game) => {
             const level = s.games[game.slug] ?? 0
             const construction = s.constructions.find(c => c.kind === 'game' && c.id === game.slug) ?? null
@@ -100,7 +101,7 @@ export function useFloorScene() {
             const stored = !construction && level >= 1 && !!s.storedGames?.includes(game.slug)
             const onFloor = !stored && (!!construction || level >= 1)
             // A game not built yet: a dashed "build here" hint where it would go, once the level allows it.
-            const unlocked = gameUnlockLevel(game.slug) <= casinoLevel
+            const unlocked = gameUnlockLevel(game.slug, s.legacy) <= casinoLevel
             const rect = onFloor ? standingRect(s.placements, game.slug) : unlocked && !stored ? hints.get(game.slug) ?? null : null
             const status = stored ? 'stored' : construction ? 'building' : level >= 1 ? 'built' : unlocked && rect ? 'available' : 'locked'
             return {
@@ -121,7 +122,7 @@ export function useFloorScene() {
             plots,
             decorations: placedDecorations(s.decor),
             cage,
-            // The room look (carpet, walls, lights, chandeliers) grows with the casino level.
+            // The room look (carpet, walls, lights) grows with the casino level.
             decor: roomLook(casinoLevel),
             cageLevel: s.upgrades.cage ?? 0,
             hospitality: s.upgrades.hospitality ?? 0,
@@ -132,7 +133,8 @@ export function useFloorScene() {
             campaign: activeCampaign(s, s.serverNow)?.id ?? null,
             rush: tycoon.rushActive.value,
             player: { name: session.player.value?.name ?? 'You', image: session.player.value?.image ?? null, avatar: s.cosmetics?.avatar ?? null },
-            clockOffset: tycoon.offset.value
+            clockOffset: tycoon.offset.value,
+            city: s.legacy?.city
         }
     })
 

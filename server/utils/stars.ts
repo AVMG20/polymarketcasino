@@ -2,7 +2,8 @@ import { and, eq, isNotNull, lt, lte, sql } from 'drizzle-orm'
 import { db, writeTx, type DbExecutor } from '../database'
 import { casinoConstructions, casinoCosmetics, casinoDecor, casinoProfiles, gameRounds, players } from '../database/schema'
 import { CASINO_GAME_SLUG, goalLevel, goalSummary, starGoals, type StarGoalKey, type StarSummary, type StarView } from '../../shared/stars'
-import { findTycoonGame, findUpgrade, findZone, TYCOON_GAMES, type UpgradeId, type ZoneId } from '../../shared/tycoon'
+import { keptGoals, readLegacy, starterGames } from '../../shared/legacy'
+import { findTycoonGame, findUpgrade, findZone, type UpgradeId, type ZoneId } from '../../shared/tycoon'
 import { hub, HubError } from './hub'
 
 /**
@@ -54,10 +55,10 @@ export function playedGames(playerId: string, ex: DbExecutor = db): string[] {
 
 /** What the goals read for a player, as of `now` (a missing casino reads as a new one). */
 export function starView(playerId: string, ex: DbExecutor = db, now = Date.now()): StarView {
-    const profile = ex.select({ zones: casinoProfiles.zones, games: casinoProfiles.games, upgrades: casinoProfiles.upgrades })
+    const profile = ex.select({ zones: casinoProfiles.zones, games: casinoProfiles.games, upgrades: casinoProfiles.upgrades, legacy: casinoProfiles.legacy })
         .from(casinoProfiles).where(eq(casinoProfiles.playerId, playerId)).get()
     const zones = new Set<ZoneId>((profile?.zones ?? ['backroom']) as ZoneId[])
-    const games: Record<string, number> = profile ? { ...profile.games } : Object.fromEntries(TYCOON_GAMES.filter(game => game.starter).map(game => [game.slug, 1]))
+    const games: Record<string, number> = profile ? { ...profile.games } : Object.fromEntries(starterGames().map(slug => [slug, 1]))
     const upgrades: Record<string, number> = { ...profile?.upgrades }
     if (profile) {
         // Constructions that are ready count now, applied or not (advanceCasino applies them on the next tycoon unit).
@@ -76,10 +77,11 @@ export function starView(playerId: string, ex: DbExecutor = db, now = Date.now()
         .all()
     const cosmetics = ex.select({ item: casinoCosmetics.item }).from(casinoCosmetics).where(eq(casinoCosmetics.playerId, playerId)).all()
     return {
-        casino: { zones: [...zones], games, upgrades: upgrades as Record<UpgradeId, number> },
+        casino: { zones: [...zones], games, upgrades: upgrades as Record<UpgradeId, number>, legacy: readLegacy(profile?.legacy) },
         decor: specials.map(row => ({ type: row.type! })) as StarView['decor'],
         played: playedGames(playerId, ex),
-        cosmetics: cosmetics.map(row => row.item)
+        cosmetics: cosmetics.map(row => row.item),
+        kept: keptGoals(profile?.legacy)
     }
 }
 

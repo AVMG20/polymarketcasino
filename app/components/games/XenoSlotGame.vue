@@ -49,8 +49,7 @@ const info = findGame('xenoslot')!
 useHead({ title: info.name })
 onMounted(() => useHubBridge().postTitle(info.name))
 
-// Shown in the header and rules. The volatility rating sits a tier below
-// Fire in the Hole, whose max win is twice as high.
+// Shown in the header and rules.
 const XS_RTP = `${Math.round(info.rtp * 1000) / 10}%`
 const XS_VOLATILITY = 4
 

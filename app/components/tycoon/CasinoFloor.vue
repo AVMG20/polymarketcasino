@@ -3,7 +3,9 @@ import '@fontsource/lilita-one/400.css'
 import '@fontsource/fredoka/600.css'
 import { GAMES } from '#shared/games/registry'
 import type { FloorEngine, FloorView } from '~/utils/floor/engine'
+import { loadSprites, spriteReady } from '~/utils/floor/art/sprites'
 import { holdGlobalPixiResources } from '~/utils/floor/pixi-guard'
+import { nextSprites, sceneSprites } from '~/utils/floor/scene-sprites'
 import type { ArrangeItem, ArrangeState, FloorApi, FloorMove, FloorRemote, FloorScene, FloorTarget, Tile } from '~/utils/floor/types'
 import { safeDestroy } from '~/utils/slot-pixi'
 
@@ -79,8 +81,20 @@ function isLost(): boolean {
     return !!gl && gl.isContextLost()
 }
 
-watch(() => props.scene, (scene) => {
-    if (scene) engine?.setScene(scene)
+/** The rendered art the scene needs that isn't loaded yet (baking is synchronous). */
+function missingArt(): string[] {
+    return props.scene ? sceneSprites(props.scene).filter(key => !spriteReady(key)) : []
+}
+
+watch(() => props.scene, async (scene) => {
+    if (!scene || !engine) return
+    const missing = missingArt()
+    if (missing.length) {
+        await loadSprites(missing)
+        // A newer scene came in while loading: it applies itself.
+        if (props.scene !== scene) return
+    }
+    engine?.setScene(scene)
 })
 // The page updates the cage in place between scene rebuilds.
 watch(() => [props.scene?.cage?.fill, props.scene?.cage?.stored] as const, ([fill, stored]) => {
@@ -243,6 +257,7 @@ async function boot(resume: FloorView | null) {
     syncPaused()
     engine.redraw()
     emit('ready')
+    void loadSprites(nextSprites(props.scene))
 }
 
 function teardown() {
@@ -281,6 +296,7 @@ onMounted(async () => {
         document.fonts.load('16px "Lilita One"'),
         document.fonts.load('600 12px "Fredoka"')
     ]).catch(() => {})
+    await loadSprites(missingArt())
     if (destroyed || !host.value) return
     await boot(null)
     if (destroyed || !host.value) return

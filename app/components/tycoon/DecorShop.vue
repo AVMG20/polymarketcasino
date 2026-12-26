@@ -18,7 +18,8 @@ const arrange = useArrange()
 const level = computed(() => tycoon.level.value.level)
 
 const specials = computed(() => DECOR.filter(def => def.special))
-const plain = computed(() => DECOR.filter(def => !def.special))
+// Trophies are earned on the World Tour: they show once there is one.
+const plain = computed(() => DECOR.filter(def => !def.special && (!def.trophy || tycoon.decor.value.some(item => item.type === def.type))))
 /** Coins an hour each special adds on the floor, against the casino as it is (read at the state's clock). */
 const gains = computed<Record<string, number>>(() => {
     const st = tycoon.state.value
@@ -57,7 +58,7 @@ function card(def: DecorDef): Card {
         def,
         locked: def.level > level.value,
         owned: mine.length,
-        state: def.special && mine.length ? (stored ? 'stored' : 'placed') : null,
+        state: (def.special || def.trophy) && mine.length ? (stored ? 'stored' : 'placed') : null,
         storedId: stored?.id ?? null,
         affordable: tycoon.chips.value >= def.chips
     }
@@ -100,7 +101,7 @@ function tap(c: Card) {
               <span v-if="c.state === 'placed'" class="absolute top-1 right-1 grid size-6 place-items-center rounded-full border-2 border-black/50 bg-[#3fd25a]"><Check class="size-3.5 text-white" :stroke-width="4" /></span>
             </span>
             <p class="mt-1 truncate px-0.5 text-center text-[13px] font-semibold" :title="c.def.blurb">{{ c.def.name }}</p>
-            <TycoonSpecialStat class="mt-0.5 justify-center text-center" :class="c.locked ? 'opacity-60' : ''" :lifts="[lifts[c.def.type]]" :gain="gains[c.def.type]" :stored="c.state === 'stored'" />
+            <TycoonSpecialStat brief class="mt-0.5 justify-center text-center" :class="c.locked ? 'opacity-60' : ''" :lifts="[lifts[c.def.type]]" :gain="gains[c.def.type]" :stored="c.state === 'stored'" />
             <span v-if="c.locked" class="state-pill mt-1 text-[#ffc93a]" :title="`Reach casino level ${c.def.level}`"><Lock class="size-3.5" :stroke-width="3" /><span class="g-num">Level {{ c.def.level }}</span></span>
             <span v-else-if="c.state === 'placed'" class="state-pill mt-1 text-[#7ee08f]" title="It stands on your floor: its bonus counts"><Check class="size-3.5" :stroke-width="3" />On the floor</span>
             <button v-else-if="c.state === 'stored'" type="button" class="g-btn g-blue mt-1 h-11 w-full rounded-xl px-1 text-[14px]" title="In storage: its bonus only counts on the floor" @click="tap(c)">
@@ -132,10 +133,14 @@ function tap(c: Card) {
             <span class="relative block aspect-square overflow-hidden rounded-[14px] border-2 border-black/50">
               <TycoonDecorArt :type="c.def.type" :dim="c.locked" />
               <span v-if="c.locked" class="absolute inset-0 grid place-items-center"><span class="grid size-9 place-items-center rounded-full border-2 border-black/50 bg-[#1b1329]/90"><Lock class="size-4 text-[#ffc93a]" :stroke-width="3" /></span></span>
-              <span v-if="c.owned" class="g-num absolute top-1 right-1 rounded-full border-2 border-black/50 bg-[#1b1329]/90 px-1.5 text-[11px] leading-4" :title="`You own ${c.owned}`">×{{ c.owned }}</span>
+              <span v-if="c.owned && !c.def.trophy" class="g-num absolute top-1 right-1 rounded-full border-2 border-black/50 bg-[#1b1329]/90 px-1.5 text-[11px] leading-4" :title="`You own ${c.owned}`">×{{ c.owned }}</span>
             </span>
             <p class="mt-1 truncate px-0.5 text-center text-[12.5px] font-semibold" :title="c.def.blurb">{{ c.def.name }}</p>
             <span v-if="c.locked" class="state-pill mt-1 text-[#ffc93a]" :title="`Reach casino level ${c.def.level}`"><Lock class="size-3.5" :stroke-width="3" /><span class="g-num">Level {{ c.def.level }}</span></span>
+            <span v-else-if="c.state === 'placed'" class="state-pill mt-1 text-[#7ee08f]"><Check class="size-3.5" :stroke-width="3" />On show</span>
+            <button v-else-if="c.state === 'stored'" type="button" class="g-btn g-blue mt-1 h-11 w-full rounded-xl px-1 text-[14px]" title="A trophy from the World Tour" @click="tap(c)">
+              <Package class="size-4" :stroke-width="2.75" /> Place it
+            </button>
             <button
               v-else
               :key="shake === c.def.type ? 'shake' : 'still'"

@@ -62,7 +62,8 @@ export const ZONE_STYLE: Record<ZoneId, ZoneStyle> = {
     pit: { wall: '#2f7d5c', trim: '#f0d79a', floor: '#2f8a64', floorAlt: '#277553', pattern: '#f5d48c', kind: 'carpet', rug: '#1f5c42' },
     lounge: { wall: '#6a4ab0', trim: '#f2d39b', floor: '#7553c2', floorAlt: '#6446ab', pattern: '#ffd47e', kind: 'carpet', rug: '#4c3388' },
     highlimit: { wall: '#2c4a8e', trim: '#f4cf7c', floor: '#30509c', floorAlt: '#284486', pattern: '#f4c14f', kind: 'carpet', rug: '#1d3166' },
-    penthouse: { wall: '#e6d8c2', trim: '#f4c14f', floor: '#f2ebe0', floorAlt: '#e4d8c6', pattern: '#e0b452', kind: 'marble', rug: '#b3243f' }
+    penthouse: { wall: '#e6d8c2', trim: '#f4c14f', floor: '#f2ebe0', floorAlt: '#e4d8c6', pattern: '#e0b452', kind: 'marble', rug: '#b3243f' },
+    rooftop: { wall: '#3a5a78', trim: '#f4c14f', floor: '#b98a5e', floorAlt: '#a87a50', pattern: '#f1c27a', kind: 'wood', rug: '#2fa58f' }
 }
 
 /** A zone skin's signature motif, painted into its floor (and echoed on its walls). */

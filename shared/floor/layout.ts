@@ -1,3 +1,4 @@
+import type { DecorType } from '../decor'
 import { findTycoonGame, ZONES, type Archetype, type ZoneId } from '../tycoon'
 
 /**
@@ -7,7 +8,7 @@ import { findTycoonGame, ZONES, type Archetype, type ZoneId } from '../tycoon'
  * wall between owned and unowned is always a back wall that never hides
  * what the player owns.
  *
- *            penthouse  (0..13, 0..5)
+ *            penthouse  (0..13, 0..5)   rooftop (14..21, 0..5)
  *   highlimit   lounge    pit
  *   (0..5,     (6..13,   (14..21, 6..13)
  *    6..21)     6..13)
@@ -37,7 +38,8 @@ export const ZONE_RECTS: Record<ZoneId, Rect> = {
     pit: { x: 14, y: 6, w: 8, h: 8 },
     lounge: { x: 6, y: 6, w: 8, h: 8 },
     highlimit: { x: 0, y: 6, w: 6, h: 16 },
-    penthouse: { x: 0, y: 0, w: 14, h: 6 }
+    penthouse: { x: 0, y: 0, w: 14, h: 6 },
+    rooftop: { x: 14, y: 0, w: 8, h: 6 }
 }
 
 /**
@@ -45,7 +47,7 @@ export const ZONE_RECTS: Record<ZoneId, Rect> = {
  * ZONES: shared/tycoon.ts reaches this file through placement.ts, so nothing
  * here may read the catalog while the modules load.
  */
-export const ZONE_ORDER: ZoneId[] = ['backroom', 'main', 'pit', 'lounge', 'highlimit', 'penthouse']
+export const ZONE_ORDER: ZoneId[] = ['backroom', 'main', 'pit', 'lounge', 'highlimit', 'penthouse', 'rooftop']
 
 /** Tiles in front of the entrance, outside the building. */
 export const PORCH: Tile[] = [{ x: 18, y: 22 }, { x: 19, y: 22 }]
@@ -77,6 +79,7 @@ export const DOORWAYS: Doorway[] = [
     { front: 'lounge', back: 'highlimit', axis: 'x', at: 6, from: 9, to: 11 },
     { front: 'lounge', back: 'penthouse', axis: 'y', at: 6, from: 9, to: 11 },
     { front: 'highlimit', back: 'penthouse', axis: 'y', at: 6, from: 2, to: 4 },
+    { front: 'rooftop', back: 'penthouse', axis: 'x', at: 14, from: 2, to: 4 },
     { front: 'porch', back: 'backroom', axis: 'y', at: 22, from: 18, to: 20 }
 ]
 
@@ -123,7 +126,11 @@ const PLOT_ORIGINS: Record<string, Tile> = {
     'casino-holdem': { x: 1, y: 15 },
     // Penthouse
     mines: { x: 3, y: 1 },
-    hilo: { x: 8, y: 2 }
+    hilo: { x: 8, y: 2 },
+    // Rooftop
+    piggyriot: { x: 15, y: 0 },
+    nova7s: { x: 19, y: 0 },
+    krakenways: { x: 19, y: 3 }
 }
 
 export interface PlotLayout {
@@ -187,14 +194,14 @@ export const DESK = { rect: { x: 14, y: 20, w: 2, h: 1 }, front: { x: 15, y: 21 
 export type PropKind = 'plant' | 'lamp' | 'rope' | 'statue' | 'sofa' | 'bar' | 'piano' | 'fountain' | 'palm'
 
 export interface PropLayout {
-    kind: PropKind
+    kind: DecorType
     zone: ZoneId
     rect: Rect
     /** The grant's key (unique per casino): `<zone>:<kind>:<x>,<y>`. */
     key: string
 }
 
-const prop = (kind: PropKind, zone: ZoneId, x: number, y: number, w = 1, h = 1): PropLayout => ({ kind, zone, rect: { x, y, w, h }, key: `${zone}:${kind}:${x},${y}` })
+const prop = (kind: DecorType, zone: ZoneId, x: number, y: number, w = 1, h = 1): PropLayout => ({ kind, zone, rect: { x, y, w, h }, key: `${zone}:${kind}:${x},${y}` })
 
 /**
  * The free furniture. It used to stand fixed; now a casino is **granted** each
@@ -248,11 +255,18 @@ export const PROPS: PropLayout[] = [
     prop('plant', 'penthouse', 4, 5),
     prop('plant', 'penthouse', 11, 5),
     prop('lamp', 'penthouse', 9, 0),
-    prop('statue', 'penthouse', 13, 4)
+    prop('statue', 'penthouse', 13, 4),
+    // Rooftop
+    prop('pool', 'rooftop', 15, 4, 3, 2),
+    prop('lounger', 'rooftop', 16, 3, 2, 1),
+    prop('palm', 'rooftop', 18, 0),
+    prop('palm', 'rooftop', 14, 5),
+    prop('firepit', 'rooftop', 18, 5),
+    prop('cocktail-cart', 'rooftop', 21, 5)
 ]
 
-/** Chandeliers hang over these tiles from room look 4 (`roomLook`, shared/casino-level.ts; non-blocking). */
-export const CHANDELIERS: { zone: ZoneId, at: Tile }[] = [
+/** Warm pools of ceiling light on these tiles from room look 4 (`roomLook`, shared/casino-level.ts). */
+export const LIGHT_POOLS: { zone: ZoneId, at: Tile }[] = [
     { zone: 'backroom', at: { x: 17.5, y: 17.5 } },
     { zone: 'main', at: { x: 10, y: 16 } },
     { zone: 'pit', at: { x: 17, y: 10 } },

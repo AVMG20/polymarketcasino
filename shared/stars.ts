@@ -1,12 +1,14 @@
 import { casinoLevel, type LevelView } from './casino-level'
 import { COSMETICS } from './cosmetics'
 import { DECOR, ownedSpecials, type OwnedDecor } from './decor'
+import type { LegacyView } from './legacy'
 import { MAX_LEVEL, TYCOON_GAMES } from './tycoon'
 
 /**
  * The casino's star level, 0 to 10: how many of the ten casino goals the
  * player has reached, in any order. Every goal is something built, bought or
- * played, so the level never goes down. The level is reported to the hub
+ * played, and goals reached before a casino was sold on the World Tour stay
+ * reached (`kept`), so the level never goes down. The level is reported to the hub
  * whenever it differs from what the hub holds (server/utils/stars.ts).
  *
  * The hub sees a level track (`STAR_LEVELS`): the ten goals, listed as in the
@@ -33,10 +35,10 @@ export const STAR_GOALS: readonly StarGoalDef[] = [
     { key: 'level-15', name: 'Going places', description: 'Reach casino level 15' },
     { key: 'level-20', name: 'Big league', description: 'Reach casino level 20' },
     { key: 'level-25', name: 'Grand casino', description: 'Reach casino level 25' },
-    { key: 'build-all', name: 'Full floor', description: 'Build every game' },
-    { key: 'play-all', name: 'Tried them all', description: 'Play a round of every game' },
-    { key: 'all-specials', name: 'Collector', description: 'Own every special decoration' },
-    { key: 'max-all', name: 'Top of the line', description: `Bring every game to level ${MAX_LEVEL}` },
+    { key: 'build-all', name: 'Full floor', description: 'Build every game below the Rooftop' },
+    { key: 'play-all', name: 'Tried them all', description: 'Play a round of every game below the Rooftop' },
+    { key: 'all-specials', name: 'Collector', description: 'Own every special decoration from below the Rooftop' },
+    { key: 'max-all', name: 'Top of the line', description: `Bring every game below the Rooftop to level ${MAX_LEVEL}` },
     { key: 'all-cosmetics', name: 'Best dressed', description: 'Own every cosmetic sold for chips' }
 ]
 
@@ -65,12 +67,14 @@ export function starTitle(level: number): string | null {
 
 /** What the goals read: the build, the decorations owned, the games played and the cosmetics bought. */
 export interface StarView {
-    casino: LevelView
+    casino: LevelView & { legacy?: LegacyView | null }
     decor: readonly Pick<OwnedDecor, 'type'>[]
     /** Slugs of the games the player has a settled round of (anywhere, visits included). */
     played: readonly string[]
     /** Cosmetic keys bought (only the ones sold for chips count: free and gem-only ones never do). */
     cosmetics: readonly string[]
+    /** Goals reached in casinos sold since (the World Tour): done for good. */
+    kept?: readonly string[]
 }
 
 export interface StarGoal extends StarGoalDef {
@@ -89,7 +93,9 @@ export interface StarSummary {
     goals: StarGoal[]
 }
 
-const SPECIALS = DECOR.filter(def => def.special).map(def => def.type)
+// The Rooftop came after the goals: they keep asking for what they always did, so nobody loses a star to an update.
+const SPECIALS = DECOR.filter(def => def.special && !def.later).map(def => def.type)
+const GOAL_GAMES = () => TYCOON_GAMES.filter(game => game.zone !== 'rooftop').map(game => game.slug)
 /** The cosmetics the Best dressed goal asks for: every one sold for chips (a star level is never sold for gems). */
 export const CHIP_COSMETICS = COSMETICS.filter(def => def.chips > 0).map(def => def.key)
 
@@ -104,7 +110,8 @@ function count<T>(list: readonly T[], test: (item: T) => boolean): number {
 /** Every goal with its progress, in STAR_GOALS order. */
 export function starGoals(view: StarView): StarGoal[] {
     const level = casinoLevel(view.casino).level
-    const games = TYCOON_GAMES.map(game => game.slug)
+    const games = GOAL_GAMES()
+    const kept = new Set(view.kept)
     const levelOf = (slug: string) => view.casino.games[slug] ?? 0
     const played = new Set(view.played)
     const specials = new Set(ownedSpecials(view.decor))
@@ -121,7 +128,10 @@ export function starGoals(view: StarView): StarGoal[] {
         'max-all': progress(count(games, slug => levelOf(slug) >= MAX_LEVEL), games.length),
         'all-cosmetics': progress(count(CHIP_COSMETICS, key => cosmetics.has(key)), CHIP_COSMETICS.length)
     }
-    return STAR_GOALS.map(def => ({ ...def, ...tally[def.key], done: tally[def.key].have >= tally[def.key].need }))
+    return STAR_GOALS.map((def) => {
+        const { have, need } = tally[def.key]
+        return kept.has(def.key) ? { ...def, have: need, need, done: true } : { ...def, have, need, done: have >= need }
+    })
 }
 
 /** The star level: the number of goals done. */

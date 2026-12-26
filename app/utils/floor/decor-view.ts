@@ -3,6 +3,7 @@ import { isSpecial, type DecorType } from '#shared/decor'
 import type { Rect } from '#shared/floor/layout'
 import type { Baked } from './art/bank'
 import { decorCanvas, decorFlat, decorHeight, decorLights, decorPool, decorSize, drawDecor } from './art/decor'
+import { livingParts, stillTexture, type Living } from './decor-living'
 import { project } from './iso'
 import type { ViewContext } from './views'
 
@@ -14,6 +15,8 @@ export function decorTexture(ctx: ViewContext, type: DecorType): Baked {
     })
 }
 
+const BEAT = [0xff4fd8, 0x8a5bff, 0x35e6ff, 0xffb347]
+
 interface Light {
     sprite: Sprite
     base: number
@@ -24,7 +27,8 @@ interface Light {
 /**
  * One decoration on the floor. Its container depth-sorts as a static (a
  * rug's lies flat in the rug layer instead); a light pool goes on the floor.
- * Specials glow softly gold underneath and sparkle, so they read as special.
+ * Specials glow softly gold underneath and sparkle, so they read as special;
+ * some pieces have moving parts (decor-living.ts).
  */
 export class DecorView {
     readonly container: Container
@@ -37,6 +41,7 @@ export class DecorView {
     private pool: Sprite | null = null
     private lights: Light[] = []
     private sparkles: Sprite[] = []
+    private readonly living: Living[]
     private t = Math.random() * 10
     private hidden = false
 
@@ -51,10 +56,12 @@ export class DecorView {
         this.container = new PIXI.Container()
         const origin = project(x, y)
         this.container.position.set(origin.x, origin.y)
-        const baked = decorTexture(ctx, type)
+        const baked = (ctx.reduced ? null : stillTexture(ctx, type)) ?? decorTexture(ctx, type)
         const art = new PIXI.Sprite(baked.texture)
         art.anchor.set(baked.ox / baked.width, baked.oy / baked.height)
         this.container.addChild(art)
+        this.living = livingParts(ctx, type, this.container)
+        for (const part of this.living) part.update(0, this.t)
 
         const pool = decorPool(type)
         if (pool) {
@@ -104,6 +111,9 @@ export class DecorView {
         if (this.hidden) return
         this.t += dt
         if (this.ctx.reduced) return
+        for (const part of this.living) part.update(dt, this.t)
+        // The booth's light on the floor changes colour with the beat.
+        if (this.type === 'dj-booth' && this.pool) this.pool.tint = BEAT[Math.floor(this.t * 2) % BEAT.length]!
         for (const l of this.lights) {
             l.sprite.alpha = l.twinkle
                 ? l.base * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.t * 4 + l.phase * 3)))

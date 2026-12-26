@@ -30,6 +30,7 @@
 
 import type { AvatarLook, CosmeticsState } from './cosmetics'
 import { casinoLevel, gameUnlockLevel } from './casino-level'
+import { extraSeats, ladderStep, modsOf, type LegacyState, type LegacyView } from './legacy'
 import { ownedSpecials, placedSpecials, specialBonus, type DecorType, type OwnedDecor, type SpecialBonus } from './decor'
 import { buildSpot, layoutOf, layoutStateOf } from './floor/placement'
 import { COINS_PER_GEM } from './economy'
@@ -46,6 +47,7 @@ import {
     seatedTotal,
     tierOdds,
     zonesOf,
+    VISITOR_MODEL,
     type FloorNow,
     type FloorView,
     type HouseRules,
@@ -56,7 +58,7 @@ import {
 // ── Zones ────────────────────────────────────────────────────────────────
 
 /** Areas of the floor, bought in order. The client lays them out (shared/floor/layout.ts). */
-export type ZoneId = 'backroom' | 'main' | 'pit' | 'lounge' | 'highlimit' | 'penthouse'
+export type ZoneId = 'backroom' | 'main' | 'pit' | 'lounge' | 'highlimit' | 'penthouse' | 'rooftop'
 
 export interface Cost {
     chips: number
@@ -207,6 +209,8 @@ export interface TycoonState {
     decor?: OwnedDecor[]
     /** Share of everything buildable that is built, 0..1. */
     progress: number
+    /** The World Tour (shared/legacy.ts): the city, the perks and the crowns. Missing on old payloads = the home town. */
+    legacy?: LegacyState
     /** False for dev-login players (no hub, no gems). */
     gemsEnabled: boolean
     /** What the avatar wears, the zone skins and the cosmetics bought (shared/cosmetics.ts). Missing on old payloads. */
@@ -357,7 +361,8 @@ export const ZONES: readonly ZoneDef[] = [
     { id: 'pit', name: 'Table Pit', requires: 'main', cost: cost(3_000, 2 * HOUR) },
     { id: 'lounge', name: 'Slot Lounge', requires: 'pit', cost: cost(7_000, 4 * HOUR) },
     { id: 'highlimit', name: 'High Limit Room', requires: 'lounge', cost: cost(14_000, 7 * HOUR) },
-    { id: 'penthouse', name: 'Penthouse', requires: 'highlimit', cost: cost(22_000, 9 * HOUR) }
+    { id: 'penthouse', name: 'Penthouse', requires: 'highlimit', cost: cost(22_000, 9 * HOUR) },
+    { id: 'rooftop', name: 'Rooftop', requires: 'penthouse', cost: cost(30_000, 9 * HOUR) }
 ]
 
 /** Chip and time factors of levels 1-5 against a game's build. */
@@ -412,7 +417,11 @@ export const TYCOON_GAMES: readonly TycoonGameDef[] = [
     { slug: 'aethergates', zone: 'highlimit', archetype: 'slot', accent: '#eab308', levels: gameLevels(1_090, 135 * MIN) },
     // Penthouse
     { slug: 'mines', zone: 'penthouse', archetype: 'mines', accent: '#10b981', levels: gameLevels(1_150, 115 * MIN) },
-    { slug: 'hilo', zone: 'penthouse', archetype: 'hilo', accent: '#8b5cf6', levels: gameLevels(1_200, 135 * MIN) }
+    { slug: 'hilo', zone: 'penthouse', archetype: 'hilo', accent: '#8b5cf6', levels: gameLevels(1_200, 135 * MIN) },
+    // Rooftop
+    { slug: 'piggyriot', zone: 'rooftop', archetype: 'slot', accent: '#fb7185', levels: gameLevels(1_350, 140 * MIN) },
+    { slug: 'nova7s', zone: 'rooftop', archetype: 'slot', accent: '#e11d48', levels: gameLevels(1_400, 145 * MIN) },
+    { slug: 'krakenways', zone: 'rooftop', archetype: 'slot', accent: '#0891b2', levels: gameLevels(1_450, 150 * MIN) }
 ]
 
 /** What each Hospitality level brings (index = level - 1), for the build menu. */
@@ -503,8 +512,8 @@ export const MAX_BUILDERS = 3
 export const RUSH_MS = 4 * HOUR
 /** The cheapest a rush is (a young casino); the price grows with the casino (`rushGems`). */
 export const RUSH_GEMS = 5
-/** The dearest a rush is (the platform guide's ceiling for a boost). */
-export const RUSH_MAX_GEMS = 100
+/** The dearest a rush is (the platform guide's ceiling); `VISITOR_MODEL.rushExtra` caps what it can bring to match. */
+export const RUSH_MAX_GEMS = 200
 /** A rush costs this much more than converting gems into the same coins: gems only make it faster. */
 const RUSH_PREMIUM = 1.25
 /** The permanent gem builder (one more construction at once). */
@@ -522,8 +531,8 @@ function levelIndex(level: number, max: number): number {
     return Number.isFinite(level) ? Math.max(0, Math.min(max, Math.floor(level))) : 0
 }
 
-export function cageCapacity(level: number): number {
-    return CAGE_CAPACITY[levelIndex(level, CAGE_CAPACITY.length - 1)]!
+export function cageCapacity(level: number, legacy?: LegacyView | null): number {
+    return Math.round(CAGE_CAPACITY[levelIndex(level, CAGE_CAPACITY.length - 1)]! * modsOf(legacy).cage)
 }
 
 /** Builders a casino has: 1, +1 with the Construction Crew built, +1 with the gem builder hired. */
@@ -611,6 +620,7 @@ export type VisitorView = Pick<TycoonState, 'games' | 'upgrades' | 'rushUntil' |
     specials?: SpecialBonus
     /** Built games put away: the visitor model leaves them out. */
     storedGames?: readonly string[]
+    legacy?: LegacyView | null
 }
 
 /**
@@ -636,7 +646,8 @@ export function floorView(state: VisitorView): FloorView {
         campaign: state.campaign,
         campaigns: state.campaigns,
         rules: state.rules ?? state.house?.rules ?? DEFAULT_RULES,
-        specials: state.specials ?? specialBonus(placedSpecials(state.decor ?? []))
+        specials: state.specials ?? specialBonus(placedSpecials(state.decor ?? [])),
+        legacy: state.legacy
     }
 }
 
@@ -655,7 +666,7 @@ export function specialOdds(state: VisitorView, type: DecorType, at?: number): {
     }
 }
 
-type FullView = Pick<TycoonState, 'games'> & { zones?: readonly string[], upgrades?: Partial<Record<UpgradeId, number>>, decor?: DecorView }
+type FullView = Pick<TycoonState, 'games'> & { zones?: readonly string[], upgrades?: Partial<Record<UpgradeId, number>>, decor?: DecorView, legacy?: LegacyView | null }
 
 export function findCampaign(id: string): CampaignDef | undefined {
     return CAMPAIGNS.find(campaign => campaign.id === id)
@@ -670,15 +681,15 @@ function builtGames(state: Pick<TycoonState, 'games'>) {
     return built
 }
 
-/** Seats one game has at `level` (0 when not built). */
-export function seatsOf(slug: string, level: number): number {
+/** Seats one game has at `level` (0 when not built), in the casino's city. */
+export function seatsOf(slug: string, level: number, legacy?: LegacyView | null): number {
     const def = findTycoonGame(slug)
-    return def && level >= 1 ? SEATS[def.archetype] + Math.min(MAX_LEVEL, Math.floor(level)) - 1 : 0
+    return def && level >= 1 ? Math.max(1, SEATS[def.archetype] + Math.min(MAX_LEVEL, Math.floor(level)) - 1 + extraSeats(def.archetype, legacy)) : 0
 }
 
 /** Seats on the whole floor: the most visitors it holds (put-away games have none). */
-export function floorSeats(state: Pick<TycoonState, 'games'> & { storedGames?: readonly string[] }): number {
-    return builtGames({ games: floorGames(state) }).reduce((sum, { def, level }) => sum + seatsOf(def.slug, level), 0)
+export function floorSeats(state: Pick<TycoonState, 'games'> & { storedGames?: readonly string[], legacy?: LegacyView | null }): number {
+    return builtGames({ games: floorGames(state) }).reduce((sum, { def, level }) => sum + seatsOf(def.slug, level, state.legacy), 0)
 }
 
 /**
@@ -690,7 +701,7 @@ export function floorSeats(state: Pick<TycoonState, 'games'> & { storedGames?: r
  * read from the built games.
  */
 export function fullIncomePerHour(state: FullView): number {
-    return fullFloorPerHour({ zones: state.zones, games: state.games, upgrades: state.upgrades ?? {}, specials: specialBonus(ownedSpecials(state.decor ?? [])) }, DEFAULT_RULES)
+    return fullFloorPerHour({ zones: state.zones, games: state.games, upgrades: state.upgrades ?? {}, specials: specialBonus(ownedSpecials(state.decor ?? [])), legacy: state.legacy }, DEFAULT_RULES)
 }
 
 type CampaignHolder = { campaign?: RunningCampaignRef | null, campaigns?: readonly RunningCampaignRef[] }
@@ -823,7 +834,8 @@ export const MAX_CAMPAIGN_QUEUE_MS = 7 * 24 * HOUR
  */
 export function rushExtraCoins(state: FullView): number {
     const specials = specialBonus(ownedSpecials(state.decor ?? []))
-    return roundCoins(bestFullFloorPerHour({ zones: state.zones, games: state.games, upgrades: state.upgrades ?? {}, specials }) * RUSH_MS / HOUR)
+    const best = bestFullFloorPerHour({ zones: state.zones, games: state.games, upgrades: state.upgrades ?? {}, specials, legacy: state.legacy })
+    return roundCoins(Math.min(best, VISITOR_MODEL.rushExtra) * RUSH_MS / HOUR)
 }
 
 /**
@@ -852,7 +864,7 @@ export function cageAt(state: TycoonState, now: number): number {
     return Math.max(state.cage.stored, Math.min(state.cage.capacity, roundCoins(state.cage.stored + gained)))
 }
 
-type BuildView = Pick<TycoonState, 'zones' | 'games' | 'upgrades'>
+type BuildView = Pick<TycoonState, 'zones' | 'games' | 'upgrades'> & { legacy?: LegacyView | null }
 
 /** The level a game or upgrade is at now (0 = not built), or 1/0 for an owned zone. */
 export function levelOf(state: BuildView, kind: BuildKind, id: string): number {
@@ -861,15 +873,23 @@ export function levelOf(state: BuildView, kind: BuildKind, id: string): number {
     return state.upgrades[id as UpgradeId] ?? 0
 }
 
-/** What the next step of `kind:id` costs, or null when it is maxed or unknown. */
+/** What the next step of `kind:id` costs here (the city's ladder, prices and pace, the perks), or null when it is maxed or unknown. */
 export function nextCost(state: BuildView, kind: BuildKind, id: string): Cost | null {
+    const cost = catalogCost(state, kind, id)
+    if (!cost || !state.legacy) return cost
+    const mods = modsOf(state.legacy)
+    if (mods.chips === 1 && mods.time === 1) return cost
+    return { chips: roundChips(cost.chips * mods.chips), coins: 0, buildMs: cost.buildMs > 0 ? Math.max(5 * SEC, roundMs(cost.buildMs * mods.time)) : 0 }
+}
+
+/** The next step at catalog prices (what it is worth: XP and the casino value). */
+function catalogCost(state: BuildView, kind: BuildKind, id: string): Cost | null {
     if (kind === 'zone') {
         const zone = findZone(id)
         return zone && !state.zones.includes(zone.id) ? zone.cost : null
     }
     if (kind === 'game') {
-        const game = findTycoonGame(id)
-        return game?.levels[state.games[id] ?? 0] ?? null
+        return ladderStep(id, state.legacy)?.levels[state.games[id] ?? 0] ?? null
     }
     if (kind === 'upgrade') {
         const upgrade = findUpgrade(id)
@@ -883,7 +903,7 @@ function zoneName(id: ZoneId | null): string {
 }
 
 /** What `buildBlocker` reads of a state (`placements`, `storedGames` and `decor`: where a new game would stand). */
-export type BlockerView = Pick<TycoonState, 'zones' | 'games' | 'upgrades' | 'constructions' | 'builders' | 'placements' | 'storedGames' | 'decor'>
+export type BlockerView = Pick<TycoonState, 'zones' | 'games' | 'upgrades' | 'constructions' | 'builders' | 'placements' | 'storedGames' | 'decor'> & { legacy?: LegacyView | null }
 
 /**
  * Why `kind:id` can't start building now, or null when it can. Affordability
@@ -918,7 +938,7 @@ export function buildBlocker(state: BlockerView, kind: BuildKind, id: string): s
     if (state.constructions.some(c => c.kind === kind && c.id === id)) return 'Already under construction'
     if (requires && !state.zones.includes(requires)) return `Open the ${zoneName(requires)} first`
     if (newGame) {
-        const needs = gameUnlockLevel(id)
+        const needs = gameUnlockLevel(id, state.legacy)
         if (casinoLevel(state).level < needs) return `Reach casino level ${needs}`
     }
     if (state.constructions.length >= state.builders) return state.builders > 1 ? 'Every builder is busy' : 'Your builder is busy'

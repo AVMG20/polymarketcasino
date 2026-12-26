@@ -1,0 +1,15 @@
+[
+    { "value": 100, "label": "100", "face": "#eef1f8", "spot": "#7f8bb0", "inlay": "#ffffff", "ink": "#3a4163" },
+    { "value": 250, "label": "250", "face": "#ff7a1a", "spot": "#fff0dc", "inlay": "#d95a04", "ink": "#ffffff" },
+    { "value": 500, "label": "500", "face": "#ea2340", "spot": "#ffe3e6", "inlay": "#b80f2c", "ink": "#ffffff" },
+    { "value": 1000, "label": "1K", "face": "#17ab4e", "spot": "#e2ffe9", "inlay": "#0b7f37", "ink": "#ffffff" },
+    { "value": 2500, "label": "2,5K", "face": "#1497ee", "spot": "#e2f5ff", "inlay": "#0a6fb8", "ink": "#ffffff" },
+    { "value": 5000, "label": "5K", "face": "#2c2a44", "spot": "#ffd35a", "inlay": "#1a182d", "ink": "#ffd35a" },
+    { "value": 10000, "label": "10K", "face": "#a3541a", "spot": "#ffe9c4", "inlay": "#7a3a0c", "ink": "#ffffff" },
+    { "value": 25000, "label": "25K", "face": "#8a3ffc", "spot": "#efe3ff", "inlay": "#6420d0", "ink": "#ffffff" },
+    { "value": 50000, "label": "50K", "face": "#8c1040", "spot": "#ffc9da", "inlay": "#5f0729", "ink": "#ffffff" },
+    { "value": 100000, "label": "100K", "face": "#f5ae12", "spot": "#fffbe0", "inlay": "#ffd24a", "ink": "#5a3200" },
+    { "value": 250000, "label": "250K", "face": "#f23a9b", "spot": "#ffe4f3", "inlay": "#c71577", "ink": "#ffffff" },
+    { "value": 500000, "label": "500K", "face": "#2440b8", "spot": "#ffd35a", "inlay": "#152a86", "ink": "#ffd35a" },
+    { "value": 1000000, "label": "1M", "face": "#0fb5a6", "spot": "#fff6cf", "inlay": "#ffd24a", "ink": "#0a5e57" }
+]

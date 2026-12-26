@@ -6,26 +6,29 @@
  * **Casino value** (the leaderboard's score) is what everything finished in
  * a casino cost to build, in chips, at catalog prices: owned zones, every
  * game level and every upgrade level. A starter game's first level is free;
- * a construction counts once it is done. It only grows (nothing is ever
- * sold), it is the same for every player at the same build, and gems can't
- * buy it (a gem skip only makes a build finish sooner).
+ * a construction counts once it is done. It is the same for every player at
+ * the same build, and gems can't buy it (a gem skip only makes a build finish
+ * sooner). Casinos sold on the World Tour keep counting (`LegacyState.value`), so
+ * the score only grows.
  */
 
 import type { FloorNow } from './visitors'
 import type { AvatarLook, ZoneSkins } from './cosmetics'
 import type { OwnedDecor } from './decor'
+import { ladderStep, type CityId, type LegacyView } from './legacy'
 import { TYCOON_GAMES, UPGRADES, ZONES, type CampaignId, type ZoneId } from './tycoon'
 
 /** What the value reads: owned zones, game levels and upgrade levels (missing = 0). */
-type BuildView = { zones: readonly string[], games: Record<string, number>, upgrades: Partial<Record<string, number>> }
+type BuildView = { zones: readonly string[], games: Record<string, number>, upgrades: Partial<Record<string, number>>, legacy?: LegacyView | null }
 
 /** Chips it took to build everything finished in this casino (see above). */
 export function casinoValue(state: BuildView): number {
     let chips = 0
     for (const zone of ZONES) if (state.zones.includes(zone.id)) chips += zone.cost.chips
     for (const game of TYCOON_GAMES) {
-        const level = Math.max(0, Math.min(game.levels.length, Math.floor(state.games[game.slug] ?? 0)))
-        for (let i = 0; i < level; i++) chips += game.levels[i]!.chips
+        const levels = ladderStep(game.slug, state.legacy)!.levels
+        const level = Math.max(0, Math.min(levels.length, Math.floor(state.games[game.slug] ?? 0)))
+        for (let i = 0; i < level; i++) chips += levels[i]!.chips
     }
     for (const upgrade of UPGRADES) {
         const level = Math.max(0, Math.min(upgrade.levels.length, Math.floor(state.upgrades[upgrade.id] ?? 0)))
@@ -55,8 +58,11 @@ export interface LeaderboardEntry {
     /** 1 = the most valuable casino. */
     rank: number
     owner: CasinoOwner
-    /** Casino value in chips (`casinoValue`). */
+    /** Casino value in chips (`casinoValue`), casinos sold on the World Tour included. */
     value: number
+    /** The city it stands in, and how many casinos its owner sold before it. Missing on old payloads. */
+    city?: CityId
+    sold?: number
     /** The furthest zone owned. */
     tier: ZoneId
     /** Zones owned, in catalog order. */
@@ -93,6 +99,9 @@ export interface CasinoVisit {
     owner: CasinoOwner
     rank: number | null
     value: number
+    /** The city it stands in, and how many casinos its owner sold before it. Missing on old payloads. */
+    city?: CityId
+    sold?: number
     tier: ZoneId
     zones: ZoneId[]
     /** Built games standing on the floor and their level (1..5); put-away ones are private. */
@@ -101,7 +110,7 @@ export interface CasinoVisit {
     golden: string[]
     /** The casino level (shared/casino-level.ts). Missing on old payloads. */
     level?: number
-    /** The room look the floor draws (0-5, `roomLook` of the level: carpet, walls, lights, chandeliers). Missing on old payloads. */
+    /** The room look the floor draws (0-5, `roomLook` of the level: carpet, walls, lights). Missing on old payloads. */
     look?: number
     /** Where each game on the floor stands (its origin tile): built ones and `building` ones, home spots included. Missing on old payloads = every game at home. */
     placements?: Record<string, { x: number, y: number }>

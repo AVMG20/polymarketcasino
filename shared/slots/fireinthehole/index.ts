@@ -1,40 +1,37 @@
 import type { Rng } from '../../rng'
 
 /**
- * Fire in the Hole: a 6×6 mine shaft that starts with 3 open rows.
+ * Fire in the Hole: a mine shaft of 6 columns, 3 rows open and 3 rows of solid rock below them.
  *
- * - Base game: clusters of 5+ touching (up, down, left, right) matching ores
- *   pay per symbol in the cluster. Dynamite is wild; when it pays it blasts
- *   its 8 neighbours too (chaining into other dynamite). Winners and blasted
- *   cells fall away and new symbols drop in; every cascade raises the pay
- *   multiplier. Dynamite that blows up in the bottom two open rows opens one
- *   more row each (up to 6).
- * - Bonus: 3+ lanterns (scatters) on the open rows at rest start 10 free
- *   spins on that many rows. Coins land with values (× bet), pickaxes add
- *   their value to every coin each spin, x2 doubles every coin, and a
- *   collector sweeps all coins into itself. The bonus pays the sum of the
- *   values left on the board after the last spin.
+ * - Clusters: 5 or more touching gems of a kind (up, down, left, right) pay by size, times the multiplier.
+ * - Dynamite is wild, and it always goes off once the clusters have paid: it clears the 8 cells around it
+ *   (lanterns survive) and sets off other dynamite. Each stick on the lowest open row blows open the row under it.
+ * - Gold: every row that opens has coins in it. They pay what they say, at once. Row six is nothing but gold.
+ * - Then everything drops, the multiplier goes up by one, and it starts again until the shaft is quiet.
+ * - "Fire in the hole!": now and then, on a spin that found nothing, dynamite is thrown in: two sticks
+ *   on the lowest row, so two rows open, and sometimes a third.
+ * - Bonus: 3+ lanterns in a quiet shaft lead to the Glitterdeep. Every lantern leaves a coin. For 8 spins coins land
+ *   and stay; pickaxes add to all of them, a blasting cap doubles them, dynamite digs a row (one more spin), and a
+ *   cart takes what all of them are worth to the vault while the coins stay put. The last cart comes after the last spin.
  *
- * Every amount here is a multiple of the bet (bet = 1); the server pays
- * bet × win rounded down to 0.0001 coin. The whole round, bonus included, is resolved in one call.
+ * Every amount here is a multiple of the bet; the server pays bet × win rounded down to 0.0001 coin.
+ * The whole round, bonus included, is resolved in one call.
  */
 
 export const FITH_COLS = 6
 export const FITH_ROWS = 6
-export const FITH_STARTING_LINES = 3
-export const FITH_MAX_LINES = 6
-export const FITH_MIN_CONNECTION = 5
-export const FITH_MAX_CASCADES = 8
-export const FITH_SCATTERS_FOR_BONUS = 3
-export const FITH_FREE_SPINS = 10
-/** Hard cap on a round's total win, × bet (the old site's cap). */
-export const FITH_MAX_WIN = 20_000
-/** Feature buy price, × bet. RTP retune: 46 on the old site (~97.7% → ~95.6%). Tuned with scripts/fireinthehole-rtp.ts. */
-export const FITH_BUY_COST = 47
+export const FITH_START_ROWS = 3
+export const FITH_MIN_CLUSTER = 5
+export const FITH_LANTERNS = 3
+/** Hard cap on a round's total win, × bet. */
+export const FITH_MAX_WIN = 5_000
+/** No round has ever come near this; it only makes the loop provably end. */
+const MAX_STEPS = 40
 
-export type FireSymbol = 'coal' | 'ore' | 'ruby' | 'sapphire' | 'emerald' | 'bomb' | 'scatter' | 'coin' | 'boost' | 'double' | 'collector' | 'empty' | 'rock'
-export type FirePaySymbol = Extract<FireSymbol, 'coal' | 'ore' | 'ruby' | 'sapphire' | 'emerald'>
-export type FireBonusSymbol = 'coin' | 'boost' | 'double' | 'collector'
+export const FITH_GEMS = ['quartz', 'amethyst', 'sapphire', 'emerald', 'ruby'] as const
+export type FireGem = typeof FITH_GEMS[number]
+export type FireSymbol = FireGem | 'dynamite' | 'lantern' | 'coin' | 'rock'
+/** grid[col][row], row 0 at the top. */
 export type FireGrid = FireSymbol[][]
 
 export interface FireCell {
@@ -42,107 +39,136 @@ export interface FireCell {
     row: number
 }
 
-export interface FireBonusDrop extends FireCell {
-    symbol: FireBonusSymbol
+export interface FireCoin extends FireCell {
+    value: number
+}
+
+export interface FireCluster {
+    gem: FireGem
+    cells: FireCell[]
+    /** × bet, the multiplier included. */
+    pay: number
+}
+
+export interface FireOpenedRow {
+    row: number
+    /** What was in the rock, left to right: gems, and coins where `coins` says so. */
+    symbols: FireSymbol[]
+    coins: FireCoin[]
+}
+
+export interface FireStep {
     multiplier: number
-}
-
-export interface FireBonusValueEvent {
-    type: 'add' | 'double' | 'collect'
-    source: FireBonusDrop
-    target: FireBonusDrop
-    amount: number
-    before: number
-    after: number
-}
-
-export interface FireBonusStep {
-    spin: number
+    clusters: FireCluster[]
+    /** Sticks in the order they go off; `chained` ones were set off by a blast before them. */
+    blasts: (FireCell & { chained: boolean })[]
+    /** Every cell in the open rows this step empties (clusters and blasts; not the coins in opened rows). */
+    cleared: FireCell[]
+    opened: FireOpenedRow[]
+    rows: number
+    pay: number
+    /** Everything after it has dropped. */
     grid: FireGrid
-    drops: FireBonusDrop[]
-    /** Every coin, pickaxe and collector on the board after this spin. */
-    coins: FireBonusDrop[]
-    valueEvents: FireBonusValueEvent[]
-    appliedAdd: number
-    appliedDouble: boolean
-    collected: number
-    totalMultiplier: number
 }
 
-export interface FireBonusResult {
-    freeSpins: number
-    activeLines: number
-    steps: FireBonusStep[]
-    /** What the bonus pays, × bet (before the round cap). */
-    totalMultiplier: number
+export type FireFind = 'coin' | 'pickaxe' | 'double' | 'dynamite' | 'cart'
+
+export interface FireDrop extends FireCell {
+    kind: FireFind
+    /** Coin: what it is worth. Pickaxe: what it adds to every coin. */
+    value: number
 }
 
-export interface FireCascadeStep {
-    grid: FireGrid
-    activeLinesBefore: number
-    activeLinesAfter: number
-    winCells: FireCell[]
-    bombCells: FireCell[]
-    unlockedRows: number[]
-    stepPay: number
-    totalPay: number
+export interface FireBonusSpin {
+    drops: FireDrop[]
+    opened: FireOpenedRow[]
+    rows: number
+    /** Every coin once this spin's finds have done their work. */
+    coins: FireCoin[]
+    /** What the carts of this spin brought to the vault. */
+    carted: number
+    vault: number
+    /** Spins left after this one. */
+    left: number
 }
+
+export interface FireBonus {
+    startRows: number
+    startSpins: number
+    /** The coins the lanterns left. */
+    start: FireCoin[]
+    spins: FireBonusSpin[]
+    /** The last cart: every coin still in the rock. */
+    last: number
+    /** Vault and last cart, × bet, before the round cap. */
+    win: number
+}
+
+export type FireBuy = 'dig' | 'bonus'
 
 export interface FireInTheHoleOutcome {
-    bought: boolean
+    buy: FireBuy | null
     /** Total win × bet, capped at FITH_MAX_WIN. */
     win: number
     capped: boolean
     /** The bonus ran this round. */
     feature: boolean
-    /** The cascades' win × bet (capped). */
-    basePayout: number
-    /** The first grid that lands. */
+    /** What the shaft paid before the bonus, × bet (capped). */
+    baseWin: number
     grid: FireGrid
-    steps: FireCascadeStep[]
-    /** The grid once the cascades stop. */
-    restGrid: FireGrid
-    scatterCells: FireCell[]
-    activeLines: number
-    bonus: FireBonusResult | null
+    /** Where the sticks were thrown, when somebody shouted. The throw comes after `grid` lands. */
+    thrown: FireCell[] | null
+    steps: FireStep[]
+    rows: number
+    lanterns: FireCell[]
+    bonus: FireBonus | null
 }
 
-export const FITH_PAY_SYMBOLS: readonly FirePaySymbol[] = ['coal', 'ore', 'ruby', 'sapphire', 'emerald']
-const PAY_WEIGHTS = [34, 28, 18, 13, 9]
-const BOMB_WEIGHT = 7
-/** RTP retune: 1.104 on the old site (~97.7% → ~96.9%). */
-const SCATTER_WEIGHT = 1.1
+// --- the numbers (tuned with scripts/fireinthehole-rtp.ts) ------------------------------------------
 
-/** Pay per symbol in a winning connection, × bet. */
-export const FITH_SYMBOL_PAY: Record<FirePaySymbol, number> = {
-    coal: 0.012,
-    ore: 0.017,
-    ruby: 0.025,
-    sapphire: 0.035,
-    emerald: 0.048
+export const FITH_BUY_COST: Record<FireBuy, number> = { dig: 57, bonus: 36 }
+
+/** Smallest cluster of each pay column. */
+export const FITH_SIZES = [5, 6, 7, 8, 10, 12, 15] as const
+/** Pay × bet by cluster size, before the multiplier. */
+export const FITH_PAYS: Record<FireGem, readonly number[]> = {
+    quartz: [0.3, 0.4, 0.5, 0.7, 1.2, 2.5, 6],
+    amethyst: [0.4, 0.5, 0.6, 0.8, 1.5, 3, 10],
+    sapphire: [0.5, 0.6, 0.8, 1, 2, 5, 15],
+    emerald: [0.6, 0.8, 1, 1.5, 3, 8, 25],
+    ruby: [1, 1.2, 1.5, 2.5, 5, 15, 50]
 }
 
-/** Every cascade after the first adds this much to the step's pay multiplier. */
-export const FITH_CHAIN_STEP = 0.18
+type Table = readonly (readonly [number, number])[]
 
-/** Pay multiplier for cascade `chain` (0 = the first connection of the spin). */
-export function fithChainMultiplier(chain: number): number {
-    return 1 + chain * FITH_CHAIN_STEP
+const GEM_WEIGHTS = [25, 23, 20, 17, 15]
+/** Dynamite in the first landing, and in what drops in later: a dig that is going tends to keep going. */
+const DYNAMITE_WEIGHT = 1.2
+const DYNAMITE_FALLING = 4.6
+const LANTERN_WEIGHT = 1.6
+/** One dead spin in this many gets dynamite thrown in. */
+const THROW_ONE_IN = 40
+
+/** Coins in the rock by row: how many, and what they are worth. */
+const GOLD: Record<number, { count: Table, value: Table }> = {
+    3: { count: [[1, 80], [2, 20]], value: [[0.5, 44], [1, 40], [1.5, 8], [2, 6], [5, 2]] },
+    4: { count: [[2, 75], [3, 25]], value: [[1, 56], [2, 30], [3, 9], [5, 4], [10, 1]] },
+    5: { count: [[6, 1]], value: [[3, 25], [5, 28], [8, 24], [12, 16], [20, 7]] }
 }
 
-/** Coin values (× bet) and their weights. */
-export const FITH_COIN_VALUES: readonly (readonly [number, number])[] = [
-    [0.13, 18], [0.33, 22], [0.64, 22], [1.23, 16], [2.07, 8], [3.25, 5], [4.93, 3], [7.4, 2.4], [13.3, 1.1], [24.6, 0.5]
-]
-/** What a pickaxe adds to every coin each spin (× bet), and the weights. */
-export const FITH_BOOST_VALUES: readonly (readonly [number, number])[] = [
-    [1.23, 45], [3.25, 30], [7.4, 18], [18.2, 7]
-]
+export const FITH_BONUS_SPINS = 8
+/** Extra spins for every lantern above three. */
+export const FITH_LANTERN_SPINS = 2
+const FIND_CHANCE: Record<FireFind, number> = { coin: 0.081, pickaxe: 0.002, double: 0.001, dynamite: 0.003, cart: 0.009 }
+const COIN_VALUES: Table = [[1, 60], [2, 28], [3, 8], [5, 3], [10, 0.8], [25, 0.2]]
+const PICKAXE_VALUES: Table = [[0.5, 50], [1, 40], [2, 10]]
+
+// --- drawing ------------------------------------------------------------------------------------------
 
 /** Strip float noise: every amount is kept to a millionth of the bet. */
-const round6 = (value: number) => Math.round(value * 1e6) / 1e6
+const tidy = (value: number) => Math.round(value * 1e6) / 1e6
 
-function weightedValue(rng: Rng, table: readonly (readonly [number, number])[]): number {
+function draw(rng: Rng, table: Table): number {
     let total = 0
     for (const [, weight] of table) total += weight
     let roll = rng.next() * total
@@ -153,402 +179,298 @@ function weightedValue(rng: Rng, table: readonly (readonly [number, number])[]):
     return table[table.length - 1]![0]
 }
 
-const DRAW_ALL = [...FITH_PAY_SYMBOLS, 'bomb', 'scatter'] as const
-const DRAW_ALL_WEIGHTS = [...PAY_WEIGHTS, BOMB_WEIGHT, SCATTER_WEIGHT]
-const DRAW_NO_BOMB = [...FITH_PAY_SYMBOLS, 'scatter'] as const
-const DRAW_NO_BOMB_WEIGHTS = [...PAY_WEIGHTS, SCATTER_WEIGHT]
+const GEM_TOTAL = GEM_WEIGHTS.reduce((sum, w) => sum + w, 0)
 
-function pick<T>(rng: Rng, items: readonly T[], weights: readonly number[]): T {
-    let total = 0
-    for (const weight of weights) total += weight
-    let roll = rng.next() * total
-    for (let i = 0; i < items.length; i++) {
-        roll -= weights[i]!
-        if (roll < 0) return items[i]!
+/** One symbol. Rock that opens has no dynamite in it: only what drops in from above does. */
+function drawSymbol(rng: Rng, dynamite = DYNAMITE_WEIGHT): FireSymbol {
+    let roll = rng.next() * (GEM_TOTAL + LANTERN_WEIGHT + dynamite)
+    for (let i = 0; i < GEM_WEIGHTS.length; i++) {
+        roll -= GEM_WEIGHTS[i]!
+        if (roll < 0) return FITH_GEMS[i]!
     }
-    return items[items.length - 1]!
+    return roll < LANTERN_WEIGHT ? 'lantern' : 'dynamite'
 }
 
-function drawSymbol(rng: Rng, canBomb = true): FireSymbol {
-    return canBomb ? pick(rng, DRAW_ALL, DRAW_ALL_WEIGHTS) : pick(rng, DRAW_NO_BOMB, DRAW_NO_BOMB_WEIGHTS)
-}
-
-function cloneGrid(grid: FireGrid): FireGrid {
-    return grid.map(col => [...col])
-}
-
-function isLocked(row: number, activeLines: number): boolean {
-    return row >= activeLines
-}
-
-function createGrid(rng: Rng, activeLines: number): FireGrid {
+function drawGrid(rng: Rng): FireGrid {
     return Array.from({ length: FITH_COLS }, () =>
-        Array.from({ length: FITH_ROWS }, (_, row): FireSymbol => (isLocked(row, activeLines) ? 'rock' : drawSymbol(rng))))
+        Array.from({ length: FITH_ROWS }, (_, row): FireSymbol => (row < FITH_START_ROWS ? drawSymbol(rng) : 'rock')))
 }
 
-function key(cell: FireCell): string {
-    return `${cell.col}:${cell.row}`
+/** `count` different entries of 0…n-1. */
+function pickSome(rng: Rng, n: number, count: number): number[] {
+    const from = Array.from({ length: n }, (_, i) => i)
+    return Array.from({ length: Math.min(count, n) }, () => from.splice(Math.floor(rng.next() * from.length), 1)[0]!)
 }
 
-function inBounds(col: number, row: number): boolean {
-    return col >= 0 && col < FITH_COLS && row >= 0 && row < FITH_ROWS
-}
+const copy = (grid: FireGrid): FireGrid => grid.map(col => [...col])
 
-function neighbours(cell: FireCell): FireCell[] {
-    return [
-        { col: cell.col + 1, row: cell.row },
-        { col: cell.col - 1, row: cell.row },
-        { col: cell.col, row: cell.row + 1 },
-        { col: cell.col, row: cell.row - 1 }
-    ].filter(next => inBounds(next.col, next.row))
-}
+// --- the shaft -----------------------------------------------------------------------------------------
 
-function surroundingCells(cell: FireCell): FireCell[] {
-    const cells: FireCell[] = []
-    for (let col = cell.col - 1; col <= cell.col + 1; col++) {
-        for (let row = cell.row - 1; row <= cell.row + 1; row++) {
-            if (col === cell.col && row === cell.row) continue
-            if (inBounds(col, row)) cells.push({ col, row })
-        }
-    }
-    return cells
+/** What a cluster pays before the multiplier. */
+export function clusterPay(gem: FireGem, size: number): number {
+    let pay = 0
+    for (let i = 0; i < FITH_SIZES.length; i++) if (size >= FITH_SIZES[i]!) pay = FITH_PAYS[gem][i]!
+    return pay
 }
 
 /**
- * Cells in winning clusters: 5+ orthogonally touching cells of one ore (with
- * dynamite as wild, at least one real ore). An earlier, cheaper ore claims a
- * shared dynamite first.
+ * Clusters of 5+ touching gems of a kind. Dynamite belongs to every cluster it touches, but never
+ * connects two pieces of dynamite into a cluster without a gem.
  */
-export function detectConnections(grid: FireGrid, activeLines: number): FireCell[] {
-    const claimed = new Set<string>()
-    const winners: FireCell[] = []
-
-    for (const symbol of FITH_PAY_SYMBOLS) {
-        const visited = new Set<string>()
+export function findClusters(grid: FireGrid, rows: number): Omit<FireCluster, 'pay'>[] {
+    const clusters: Omit<FireCluster, 'pay'>[] = []
+    const seen = new Int8Array(FITH_COLS * FITH_ROWS).fill(-1)
+    const stack: number[] = []
+    for (let g = 0; g < FITH_GEMS.length; g++) {
+        const gem = FITH_GEMS[g]!
         for (let col = 0; col < FITH_COLS; col++) {
-            for (let row = 0; row < activeLines; row++) {
-                const id = `${col}:${row}`
-                const value = grid[col]![row]
-                if (visited.has(id) || claimed.has(id) || (value !== symbol && value !== 'bomb')) continue
-
-                const stack: FireCell[] = [{ col, row }]
-                const cluster: FireCell[] = []
-                let hasPaySymbol = false
-                visited.add(id)
-
-                while (stack.length > 0) {
-                    const current = stack.pop()!
-                    cluster.push(current)
-                    if (grid[current.col]![current.row] === symbol) hasPaySymbol = true
-                    for (const next of neighbours(current)) {
-                        if (isLocked(next.row, activeLines)) continue
-                        const nextId = key(next)
-                        const nextValue = grid[next.col]![next.row]
-                        if (visited.has(nextId) || claimed.has(nextId)) continue
-                        if (nextValue !== symbol && nextValue !== 'bomb') continue
-                        visited.add(nextId)
+            for (let row = 0; row < rows; row++) {
+                // Starts at a gem, so dynamite alone is never a cluster.
+                if (grid[col]![row] !== gem || seen[col * FITH_ROWS + row] === g) continue
+                const cells: FireCell[] = []
+                stack.push(col * FITH_ROWS + row)
+                seen[col * FITH_ROWS + row] = g
+                while (stack.length) {
+                    const id = stack.pop()!
+                    const c = Math.floor(id / FITH_ROWS)
+                    const r = id % FITH_ROWS
+                    cells.push({ col: c, row: r })
+                    for (const [nc, nr] of [[c + 1, r], [c - 1, r], [c, r + 1], [c, r - 1]] as const) {
+                        if (nc < 0 || nc >= FITH_COLS || nr < 0 || nr >= rows) continue
+                        const next = nc * FITH_ROWS + nr
+                        const symbol = grid[nc]![nr]
+                        if (seen[next] === g || (symbol !== gem && symbol !== 'dynamite')) continue
+                        seen[next] = g
                         stack.push(next)
                     }
                 }
+                if (cells.length >= FITH_MIN_CLUSTER) clusters.push({ gem, cells })
+            }
+        }
+    }
+    return clusters
+}
 
-                if (hasPaySymbol && cluster.length >= FITH_MIN_CONNECTION) {
-                    for (const cell of cluster) {
-                        const cellKey = key(cell)
-                        if (!claimed.has(cellKey)) {
-                            claimed.add(cellKey)
-                            winners.push(cell)
+/** All dynamite in the open rows, in the order it goes off, and every cell it clears. */
+export function detonate(grid: FireGrid, rows: number): { blasts: FireStep['blasts'], cleared: FireCell[] } {
+    const blasts: FireStep['blasts'] = []
+    const cleared: FireCell[] = []
+    const gone = new Set<number>()
+    const lit = new Set<number>()
+    for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < FITH_COLS; col++) {
+            if (grid[col]![row] !== 'dynamite' || lit.has(col * FITH_ROWS + row)) continue
+            lit.add(col * FITH_ROWS + row)
+            const queue: FireStep['blasts'] = [{ col, row, chained: false }]
+            for (const stick of queue) {
+                blasts.push(stick)
+                for (let c = Math.max(0, stick.col - 1); c <= Math.min(FITH_COLS - 1, stick.col + 1); c++) {
+                    for (let r = Math.max(0, stick.row - 1); r <= Math.min(rows - 1, stick.row + 1); r++) {
+                        const symbol = grid[c]![r]
+                        const id = c * FITH_ROWS + r
+                        if (symbol === 'lantern') continue
+                        if (!gone.has(id)) {
+                            gone.add(id)
+                            cleared.push({ col: c, row: r })
+                        }
+                        if (symbol === 'dynamite' && !lit.has(id)) {
+                            lit.add(id)
+                            queue.push({ col: c, row: r, chained: true })
                         }
                     }
                 }
             }
         }
     }
-    return winners
+    return { blasts, cleared }
 }
 
-/**
- * Every winning dynamite blasts its 8 neighbours (lanterns survive), and
- * blasted dynamite blasts in turn. Dynamite in the bottom two open rows
- * opens a row each.
- */
-export function resolveBombExplosions(grid: FireGrid, connectionCells: FireCell[], activeLines: number) {
-    const winByKey = new Map(connectionCells.map(cell => [key(cell), cell]))
-    const bombByKey = new Map<string, FireCell>()
-    const queue = connectionCells.filter(cell => grid[cell.col]![cell.row] === 'bomb')
-    for (const bomb of queue) bombByKey.set(key(bomb), bomb)
+/** The rock gives way: what was in `row`. */
+function openRow(rng: Rng, row: number): FireOpenedRow {
+    const gold = GOLD[row]!
+    const coins = pickSome(rng, FITH_COLS, draw(rng, gold.count)).sort((a, b) => a - b).map(col => ({ col, row, value: draw(rng, gold.value) }))
+    const symbols = Array.from({ length: FITH_COLS }, (_, col): FireSymbol => (coins.some(c => c.col === col) ? 'coin' : drawSymbol(rng, 0)))
+    return { row, symbols, coins }
+}
 
-    for (let index = 0; index < queue.length; index++) {
-        const bomb = queue[index]!
-        for (const cell of surroundingCells(bomb)) {
-            if (isLocked(cell.row, activeLines)) continue
-            const cellKey = key(cell)
-            const symbol = grid[cell.col]![cell.row]
-            if (symbol !== 'scatter' && !winByKey.has(cellKey)) winByKey.set(cellKey, cell)
-            if (symbol === 'bomb' && !bombByKey.has(cellKey)) {
-                bombByKey.set(cellKey, cell)
-                queue.push(cell)
-            }
+/** One step: clusters pay, dynamite goes off, rock opens, gold pays, everything drops. Null when nothing happens. */
+function step(rng: Rng, grid: FireGrid, rows: number, multiplier: number): FireStep | null {
+    const clusters = findClusters(grid, rows).map(c => ({ ...c, pay: tidy(clusterPay(c.gem, c.cells.length) * multiplier) }))
+    const { blasts, cleared } = detonate(grid, rows)
+    if (!clusters.length && !blasts.length) return null
+
+    const gone = new Set(cleared.map(c => c.col * FITH_ROWS + c.row))
+    for (const { cells } of clusters) {
+        for (const cell of cells) {
+            const id = cell.col * FITH_ROWS + cell.row
+            if (gone.has(id)) continue
+            gone.add(id)
+            cleared.push(cell)
         }
     }
 
-    return {
-        winCells: [...winByKey.values()],
-        bombCells: [...bombByKey.values()],
-        lineBombCells: [...bombByKey.values()].filter(cell => cell.row >= activeLines - 2)
+    const next = copy(grid)
+    const opened: FireOpenedRow[] = []
+    let to = rows
+    for (const stick of blasts) {
+        if (stick.row !== rows - 1 || to >= FITH_ROWS) continue
+        const row = openRow(rng, to)
+        opened.push(row)
+        row.symbols.forEach((symbol, col) => (next[col]![to] = symbol))
+        to++
     }
-}
+    let pay = 0
+    for (const cluster of clusters) pay += cluster.pay
+    for (const { coins } of opened) for (const coin of coins) pay += coin.value
 
-function collapseGrid(rng: Rng, grid: FireGrid, winners: FireCell[], activeLines: number): FireGrid {
-    const next = cloneGrid(grid)
-    const removed = new Set(winners.map(key))
     for (let col = 0; col < FITH_COLS; col++) {
-        const survivors: FireSymbol[] = []
-        for (let row = activeLines - 1; row >= 0; row--) {
-            if (!removed.has(`${col}:${row}`)) survivors.push(next[col]![row]!)
+        const kept: FireSymbol[] = []
+        for (let row = to - 1; row >= 0; row--) {
+            if (!gone.has(col * FITH_ROWS + row) && next[col]![row] !== 'coin') kept.push(next[col]![row]!)
         }
-        for (let row = activeLines - 1; row >= 0; row--) next[col]![row] = survivors.shift() ?? drawSymbol(rng)
-        for (let row = activeLines; row < FITH_ROWS; row++) next[col]![row] = 'rock'
+        for (let row = to - 1, i = 0; row >= 0; row--, i++) next[col]![row] = kept[i] ?? drawSymbol(rng, DYNAMITE_FALLING)
     }
-    return next
+    return { multiplier, clusters, blasts, cleared, opened, rows: to, pay: tidy(pay), grid: next }
 }
 
-function applyUnlockedRows(rng: Rng, grid: FireGrid, activeLines: number, nextActiveLines: number): number[] {
-    const unlocked: number[] = []
-    for (let row = activeLines; row < nextActiveLines; row++) {
-        unlocked.push(row)
-        for (let col = 0; col < FITH_COLS; col++) grid[col]![row] = drawSymbol(rng, false)
-    }
-    return unlocked
-}
-
-/** Ores among the cleared cells pay their value × the cascade multiplier; dynamite and blasted lanterns pay nothing. */
-export function calculateStepPay(grid: FireGrid, winCells: FireCell[], chain: number): number {
-    let symbolPay = 0
-    for (const cell of winCells) {
-        const symbol = grid[cell.col]![cell.row]! as FirePaySymbol
-        if (FITH_SYMBOL_PAY[symbol] !== undefined) symbolPay += FITH_SYMBOL_PAY[symbol]
-    }
-    return round6(symbolPay * fithChainMultiplier(chain))
-}
-
-export function findScatters(grid: FireGrid, activeLines: number): FireCell[] {
+export function findLanterns(grid: FireGrid, rows: number): FireCell[] {
     const cells: FireCell[] = []
-    for (let col = 0; col < FITH_COLS; col++) {
-        for (let row = 0; row < activeLines; row++) {
-            if (grid[col]![row] === 'scatter') cells.push({ col, row })
-        }
-    }
+    for (let col = 0; col < FITH_COLS; col++) for (let row = 0; row < rows; row++) if (grid[col]![row] === 'lantern') cells.push({ col, row })
     return cells
 }
 
-/** A fresh grid with exactly enough lanterns forced in to start the bonus. */
-function buyBonusGrid(rng: Rng, activeLines: number): FireGrid {
-    const grid = createGrid(rng, activeLines)
-    const cells: FireCell[] = []
-    for (let row = 0; row < activeLines; row++) {
-        for (let col = 0; col < FITH_COLS; col++) cells.push({ col, row })
-    }
-    for (let i = 0; i < FITH_SCATTERS_FOR_BONUS; i++) {
-        const [cell] = cells.splice(Math.floor(rng.next() * cells.length), 1)
-        grid[cell!.col]![cell!.row] = 'scatter'
-    }
-    return grid
+/** Sticks thrown into a quiet shaft: `low` of them against the rock on the lowest row, `more` anywhere. Never on a lantern. */
+function throwDynamite(rng: Rng, grid: FireGrid, rows: number, low: number, more: number): FireCell[] {
+    const free: FireCell[] = []
+    for (let col = 0; col < FITH_COLS; col++) for (let row = 0; row < rows; row++) if (grid[col]![row] !== 'lantern') free.push({ col, row })
+    const floor = free.filter(c => c.row === rows - 1)
+    const sticks = pickSome(rng, floor.length, low).map(i => floor[i]!)
+    const rest = free.filter(c => !sticks.includes(c))
+    return [...sticks, ...pickSome(rng, rest.length, more).map(i => rest[i]!)]
 }
 
-function createBonusGrid(activeLines: number): FireGrid {
-    return Array.from({ length: FITH_COLS }, () =>
-        Array.from({ length: FITH_ROWS }, (_, row): FireSymbol => (isLocked(row, activeLines) ? 'rock' : 'empty')))
-}
+// --- the Glitterdeep --------------------------------------------------------------------------------------
 
-function bonusDropChances(occupied: number, capacity: number) {
-    // Coins, pickaxes and x2 thin out as the board fills; collectors don't.
-    const scale = Math.max(0, (capacity - occupied - 1) / Math.max(1, capacity - 1))
-    return {
-        coin: 0.04 * scale,
-        boost: 0.0034 * scale,
-        double: 0.006 * scale,
-        collector: 0.0017
-    }
-}
+/** The bonus, resolved in full. `lanterns` start as coins. */
+export function playBonus(rng: Rng, lanterns: readonly FireCell[], startRows: number): FireBonus {
+    let rows = startRows
+    let left = FITH_BONUS_SPINS + Math.max(0, lanterns.length - FITH_LANTERNS) * FITH_LANTERN_SPINS
+    const startSpins = left
+    const coins: FireCoin[] = lanterns.map(({ col, row }) => ({ col, row, value: draw(rng, COIN_VALUES) }))
+    const start = coins.map(c => ({ ...c }))
+    const spins: FireBonusSpin[] = []
+    const worth = () => tidy(coins.reduce((sum, c) => sum + c.value, 0))
+    let vault = 0
 
-type BonusValue = { symbol: Exclude<FireBonusSymbol, 'double'>, multiplier: number }
-
-function parseKey(id: string): FireCell {
-    const [col, row] = id.split(':').map(Number)
-    return { col: col!, row: row! }
-}
-
-function bonusTotal(values: Map<string, BonusValue>): number {
-    let total = 0
-    for (const value of values.values()) if (value.symbol !== 'boost') total += value.multiplier
-    return round6(total)
-}
-
-/** The free spins, resolved in full: what lands each spin and how values move. */
-export function playBonus(rng: Rng, activeLines: number): FireBonusResult {
-    const board = createBonusGrid(activeLines)
-    const values = new Map<string, BonusValue>()
-    const steps: FireBonusStep[] = []
-    const capacity = FITH_COLS * activeLines
-
-    for (let spin = 1; spin <= FITH_FREE_SPINS; spin++) {
-        const emptyCells: FireCell[] = []
+    while (left > 0) {
+        left--
+        const taken = new Set(coins.map(c => c.col * FITH_ROWS + c.row))
+        const drops: FireDrop[] = []
         for (let col = 0; col < FITH_COLS; col++) {
-            for (let row = 0; row < activeLines; row++) if (board[col]![row] === 'empty') emptyCells.push({ col, row })
-        }
-
-        const drops: FireBonusDrop[] = []
-        const valueEvents: FireBonusValueEvent[] = []
-        let appliedAdd = 0
-        let appliedDouble = false
-        let collected = 0
-        let collectorDropped = false
-
-        for (const cell of emptyCells) {
-            const roll = rng.next()
-            const chances = bonusDropChances(values.size, capacity)
-            const coinLimit = chances.coin
-            const boostLimit = coinLimit + (values.size > 0 ? chances.boost : 0)
-            const doubleLimit = boostLimit + (values.size > 0 ? chances.double : 0)
-            // One collector per spin: a second would find every coin already swept.
-            const canCollect = !collectorDropped && [...values.values()].some(value => value.symbol === 'coin')
-            const collectorLimit = doubleLimit + (canCollect ? chances.collector : 0)
-
-            if (roll < coinLimit) {
-                const multiplier = weightedValue(rng, FITH_COIN_VALUES)
-                board[cell.col]![cell.row] = 'coin'
-                values.set(key(cell), { symbol: 'coin', multiplier })
-                drops.push({ ...cell, symbol: 'coin', multiplier })
-            } else if (roll < boostLimit) {
-                const multiplier = weightedValue(rng, FITH_BOOST_VALUES)
-                board[cell.col]![cell.row] = 'boost'
-                values.set(key(cell), { symbol: 'boost', multiplier })
-                drops.push({ ...cell, symbol: 'boost', multiplier })
-            } else if (roll < doubleLimit) {
-                drops.push({ ...cell, symbol: 'double', multiplier: 2 })
-            } else if (roll < collectorLimit) {
-                board[cell.col]![cell.row] = 'collector'
-                values.set(key(cell), { symbol: 'collector', multiplier: 0 })
-                drops.push({ ...cell, symbol: 'collector', multiplier: 0 })
-                collectorDropped = true
+            for (let row = 0; row < rows; row++) {
+                if (taken.has(col * FITH_ROWS + row)) continue
+                let roll = rng.next()
+                for (const kind of ['coin', 'pickaxe', 'double', 'dynamite', 'cart'] as const) {
+                    if (kind === 'dynamite' && rows >= FITH_ROWS) continue
+                    roll -= FIND_CHANCE[kind]
+                    if (roll >= 0) continue
+                    drops.push({ col, row, kind, value: kind === 'coin' ? draw(rng, COIN_VALUES) : kind === 'pickaxe' ? draw(rng, PICKAXE_VALUES) : 0 })
+                    break
+                }
             }
         }
-
-        // Pickaxes (old and new) add their value to every coin and collector.
-        for (const [sourceId, sourceState] of [...values.entries()]) {
-            if (sourceState.symbol !== 'boost') continue
-            const source: FireBonusDrop = { ...parseKey(sourceId), symbol: 'boost', multiplier: sourceState.multiplier }
-            appliedAdd = round6(appliedAdd + sourceState.multiplier)
-            for (const [id, state] of values) {
-                if (state.symbol === 'boost') continue
-                const before = state.multiplier
-                const after = round6(before + sourceState.multiplier)
-                state.multiplier = after
-                valueEvents.push({ type: 'add', source, target: { ...parseKey(id), symbol: state.symbol, multiplier: after }, amount: sourceState.multiplier, before, after })
-            }
-        }
-
-        // x2 doubles every coin and collector, then vanishes.
+        // Always in this order, the best one for the player: coins, digging, adding, doubling, carts.
+        for (const drop of drops) if (drop.kind === 'coin') coins.push({ col: drop.col, row: drop.row, value: drop.value })
+        const opened: FireOpenedRow[] = []
         for (const drop of drops) {
-            if (drop.symbol !== 'double') continue
-            appliedDouble = true
-            for (const [id, state] of values) {
-                if (state.symbol === 'boost') continue
-                const before = state.multiplier
-                const after = round6(before * 2)
-                state.multiplier = after
-                valueEvents.push({ type: 'double', source: drop, target: { ...parseKey(id), symbol: state.symbol, multiplier: after }, amount: round6(after - before), before, after })
-            }
+            if (drop.kind !== 'dynamite' || rows >= FITH_ROWS) continue
+            const row = openBonusRow(rng, rows)
+            opened.push(row)
+            coins.push(...row.coins.map(c => ({ ...c })))
+            rows++
+            left++
         }
-
-        // A collector sweeps every coin into itself; the cells free up.
-        for (const collector of drops.filter(drop => drop.symbol === 'collector')) {
-            const collectorState = values.get(key(collector))
-            if (!collectorState) continue
-            for (const [id, state] of [...values.entries()]) {
-                if (state.symbol !== 'coin') continue
-                const cell = parseKey(id)
-                const before = collectorState.multiplier
-                const amount = state.multiplier
-                const after = round6(before + amount)
-                collectorState.multiplier = after
-                collected = round6(collected + amount)
-                board[cell.col]![cell.row] = 'empty'
-                values.delete(id)
-                valueEvents.push({ type: 'collect', source: { ...collector, multiplier: after }, target: { ...cell, symbol: 'coin', multiplier: amount }, amount, before, after })
-            }
-        }
-
-        const grid = createBonusGrid(activeLines)
-        for (const drop of drops) grid[drop.col]![drop.row] = drop.symbol
-        const coins = [...values.entries()].map(([id, state]): FireBonusDrop => ({ ...parseKey(id), symbol: state.symbol, multiplier: state.multiplier }))
-
-        steps.push({ spin, grid, drops, coins, valueEvents, appliedAdd, appliedDouble, collected, totalMultiplier: bonusTotal(values) })
+        for (const drop of drops) if (drop.kind === 'pickaxe') for (const coin of coins) coin.value = tidy(coin.value + drop.value)
+        for (const drop of drops) if (drop.kind === 'double') for (const coin of coins) coin.value = tidy(coin.value * 2)
+        let carted = 0
+        for (const drop of drops) if (drop.kind === 'cart') carted = tidy(carted + worth())
+        vault = tidy(vault + carted)
+        spins.push({ drops, opened, rows, coins: coins.map(c => ({ ...c })), carted, vault, left })
     }
-
-    return { freeSpins: FITH_FREE_SPINS, activeLines, steps, totalMultiplier: steps.at(-1)?.totalMultiplier ?? 0 }
+    const last = worth()
+    return { startRows, startSpins, start, spins, last, win: tidy(vault + last) }
 }
+
+/** Two coins in rows four and five, and row six is as golden down here as in the shaft. */
+function openBonusRow(rng: Rng, row: number): FireOpenedRow {
+    const values = row === FITH_ROWS - 1 ? GOLD[row]!.value : COIN_VALUES
+    const coins = pickSome(rng, FITH_COLS, [2, 2, 6][row - FITH_START_ROWS]!).sort((a, b) => a - b).map(col => ({ col, row, value: draw(rng, values) }))
+    return { row, symbols: [], coins }
+}
+
+// --- a round -------------------------------------------------------------------------------------------------
 
 /** A round's total win × bet, held to the max win. */
 export function capWin(raw: number): { win: number, capped: boolean } {
     return raw >= FITH_MAX_WIN ? { win: FITH_MAX_WIN, capped: true } : { win: raw, capped: false }
 }
 
-/** One paid round: the cascades, then the bonus if 3+ lanterns rest on the open rows. A buy skips straight to the bonus on 3 rows. */
-export function playFireInTheHole(rng: Rng, opts: { buy?: boolean } = {}): FireInTheHoleOutcome {
-    if (opts.buy) {
-        const activeLines = FITH_STARTING_LINES
-        const grid = buyBonusGrid(rng, activeLines)
-        const bonus = playBonus(rng, activeLines)
-        return {
-            bought: true,
-            ...capWin(bonus.totalMultiplier),
-            feature: true,
-            basePayout: 0,
-            grid,
-            steps: [],
-            restGrid: grid,
-            scatterCells: findScatters(grid, activeLines),
-            activeLines,
-            bonus
+/** Quiet on purpose: what a buy starts from. */
+function quietGrid(rng: Rng): FireGrid {
+    for (;;) {
+        const grid = drawGrid(rng)
+        for (const col of grid) for (let row = 0; row < FITH_START_ROWS; row++) while (col[row] === 'dynamite' || col[row] === 'lantern') col[row] = drawSymbol(rng, 0)
+        if (!findClusters(grid, FITH_START_ROWS).length) return grid
+    }
+}
+
+/** One paid round. `dig` buys a spin with a stick for every closed row thrown in, `bonus` goes straight to the Glitterdeep. */
+export function playFireInTheHole(rng: Rng, opts: { buy?: FireBuy } = {}): FireInTheHoleOutcome {
+    const buy = opts.buy ?? null
+    let rows = FITH_START_ROWS
+    let grid = buy ? quietGrid(rng) : drawGrid(rng)
+    if (buy === 'bonus') for (const i of pickSome(rng, FITH_COLS * rows, FITH_LANTERNS)) grid[Math.floor(i / rows)]![i % rows] = 'lantern'
+    const first = copy(grid)
+    const steps: FireStep[] = []
+    let thrown: FireCell[] | null = null
+    let base = 0
+
+    while (buy !== 'bonus' && steps.length < MAX_STEPS) {
+        const next = step(rng, grid, rows, steps.length + 1)
+        if (next) {
+            steps.push(next)
+            grid = next.grid
+            rows = next.rows
+            base += next.pay
+            continue
         }
+        if (steps.length || thrown || (!buy && rng.next() * THROW_ONE_IN >= 1)) break
+        if (!buy && findLanterns(grid, rows).length >= FITH_LANTERNS) break
+        thrown = buy ? throwDynamite(rng, grid, rows, FITH_ROWS - rows, 0) : throwDynamite(rng, grid, rows, 2, rng.next() < 0.5 ? 1 : 0)
+        grid = copy(grid)
+        for (const cell of thrown) grid[cell.col]![cell.row] = 'dynamite'
     }
 
-    let activeLines = FITH_STARTING_LINES
-    let grid = createGrid(rng, activeLines)
-    const first = grid
-    const steps: FireCascadeStep[] = []
-    let payout = 0
-
-    for (let chain = 0; chain < FITH_MAX_CASCADES; chain++) {
-        const connectionCells = detectConnections(grid, activeLines)
-        if (connectionCells.length === 0) break
-
-        const { winCells, bombCells, lineBombCells } = resolveBombExplosions(grid, connectionCells, activeLines)
-        const stepPay = calculateStepPay(grid, winCells, chain)
-        const activeLinesBefore = activeLines
-        const nextActiveLines = Math.min(FITH_MAX_LINES, activeLines + lineBombCells.length)
-        const nextGrid = collapseGrid(rng, grid, winCells, activeLines)
-        const unlockedRows = applyUnlockedRows(rng, nextGrid, activeLines, nextActiveLines)
-
-        activeLines = nextActiveLines
-        payout = round6(payout + stepPay)
-        steps.push({ grid: cloneGrid(grid), activeLinesBefore, activeLinesAfter: activeLines, winCells, bombCells, unlockedRows, stepPay, totalPay: payout })
-        grid = nextGrid
-    }
-
-    const scatterCells = findScatters(grid, activeLines)
-    const bonus = scatterCells.length >= FITH_SCATTERS_FOR_BONUS ? playBonus(rng, activeLines) : null
+    const lanterns = findLanterns(grid, rows)
+    const bonus = lanterns.length >= FITH_LANTERNS ? playBonus(rng, lanterns, rows) : null
     return {
-        bought: false,
-        ...capWin(round6(payout + (bonus?.totalMultiplier ?? 0))),
+        buy,
+        ...capWin(tidy(base + (bonus?.win ?? 0))),
         feature: bonus !== null,
-        basePayout: Math.min(FITH_MAX_WIN, payout),
-        grid: cloneGrid(first),
+        baseWin: Math.min(FITH_MAX_WIN, tidy(base)),
+        grid: first,
+        thrown,
         steps,
-        restGrid: cloneGrid(grid),
-        scatterCells,
-        activeLines,
+        rows,
+        lanterns,
         bonus
     }
+}
+
+/** The play options as sent: nothing, or `{ buy: 'dig' | 'bonus' }`. */
+export function parseFireInTheHoleOptions(options: Record<string, unknown>): { buy?: FireBuy } {
+    const { buy } = options
+    if (buy === undefined || buy === null) return {}
+    if (buy !== 'dig' && buy !== 'bonus') throw new RangeError('buy must be dig or bonus')
+    return { buy }
 }

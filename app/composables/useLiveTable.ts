@@ -3,7 +3,6 @@ import { findGame } from '#shared/games/registry'
 import { formatCoins, sumCoins } from '#shared/money'
 import { bankroll, isGameUnlocked } from '#shared/tycoon'
 import type { ClientMessage, ServerMessage, TableState } from '#shared/tables/protocol'
-import type { WinShow } from '~/components/game/WinBurst.vue'
 
 export interface TableFeedItem {
     id: number
@@ -75,9 +74,9 @@ const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000]
  * pushes go straight to the session (coins) and the casino (chips): the
  * server only settles once a hand's reveal is over, and every payout is
  * chips. Star changes go to the wallet. `onGameEvent` gets a game's own
- * one-shot events for animation and sound. `stakedOf` reads what a seat had
- * riding on the round, so the player's own win can be put in their face
- * (`win`, for GameWinBurst) when it settles.
+ * one-shot events for animation and sound. `stakedOf` reads what a seat has
+ * riding on the round (`inPlay`). What was won or lost is shown by the scene
+ * once its cards have turned (useTableScene).
  */
 export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?: (payload: unknown) => void, stakedOf?: (seat: TSeat) => number) {
     const session = useCasinoSession()
@@ -114,39 +113,19 @@ export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?
         skew: skew.value
     }))
 
-    /**
-     * The player's own win on the round that just settled, for the win
-     * burst. It clears once the show is over, or when betting opens again.
-     */
-    const win = ref<WinShow | null>(null)
-    let winDelay: ReturnType<typeof setTimeout> | null = null
-    let winTimer: ReturnType<typeof setTimeout> | null = null
-    watch(() => mySeat.value?.roundsPlayed, (played, before) => {
-        const seat = mySeat.value
-        if (!seat || played === undefined || before === undefined || played === before) return
-        const net = seat.lastNet ?? 0
-        const staked = stakedOf?.(seat.game) ?? 0
-        if (net <= 0 || staked <= 0) return
-        const payout = sumCoins([staked, net])
-        const nextWin: WinShow = { id: `${state.value?.roundId ?? 0}-${played}`, payout, multiplier: payout / staked }
-        if (winDelay) clearTimeout(winDelay)
-        if (winTimer) clearTimeout(winTimer)
-        // Brief beat after the dealer reveals/finishes before the win burst pops in your face.
-        winDelay = setTimeout(() => {
-            winDelay = null
-            if (phase.value === 'betting' || !mySeat.value) return
-            win.value = nextWin
-            // The felt is shared: once the show is over it clears, the plate keeps the result.
-            winTimer = setTimeout(() => (win.value = null), 3_600)
-        }, 200)
-    })
-    watch(() => [phase.value, !!mySeat.value] as const, ([current, seated]) => {
-        if (current === 'betting' || !seated) {
-            if (winDelay) clearTimeout(winDelay)
-            winDelay = null
-            win.value = null
-        }
-    })
+    /** Counts the server's refusals: chips placed ahead of its answer go back. */
+    const refused = ref(0)
+    /** What a seated player just said, over their plate for a few seconds. */
+    const bubbles = ref<Record<number, string>>({})
+    const bubbleTimers = new Map<number, ReturnType<typeof setTimeout>>()
+    function bubble(seat: number, text: string) {
+        bubbles.value = { ...bubbles.value, [seat]: text }
+        clearTimeout(bubbleTimers.get(seat))
+        bubbleTimers.set(seat, setTimeout(() => {
+            const { [seat]: _, ...rest } = bubbles.value
+            bubbles.value = rest
+        }, 3_800))
+    }
 
     function pushFeed(item: Omit<TableFeedItem, 'id'>) {
         feed.value = [...feed.value, { ...item, id: ++seq }].slice(-FEED_LIMIT)
@@ -172,6 +151,7 @@ export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?
                 wallet.applyStars(message.stars)
                 return
             case 'error':
+                refused.value++
                 toast.error(message.message, { id: `table-${slug}` })
                 // A refused sit usually means the casino state is stale (not built yet): re-read it.
                 if (!canSit.value || /build/i.test(message.message)) void tycoon.refresh()
@@ -181,7 +161,9 @@ export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?
                     case 'sit': return pushFeed({ kind: 'sit', name: message.name, text: 'sat down', tone: 'neutral' })
                     case 'leave': return pushFeed({ kind: 'leave', name: message.name, text: 'left the table', tone: 'neutral' })
                     case 'watch': return pushFeed({ kind: 'watch', name: message.name, text: message.joined ? 'is watching' : 'stopped watching', tone: 'neutral' })
-                    case 'chat': return pushFeed({ kind: 'chat', name: message.name, text: message.text, tone: 'neutral' })
+                    case 'chat':
+                        if (message.seat >= 0) bubble(message.seat, message.text)
+                        return pushFeed({ kind: 'chat', name: message.name, text: message.text, tone: 'neutral' })
                     case 'settled':
                         if (message.net) {
                             const winAmount = message.payout && message.payout > 0 ? message.payout : message.net
@@ -260,8 +242,7 @@ export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?
     onBeforeUnmount(() => {
         closed = true
         if (retry) clearTimeout(retry)
-        if (winDelay) clearTimeout(winDelay)
-        if (winTimer) clearTimeout(winTimer)
+        for (const timer of bubbleTimers.values()) clearTimeout(timer)
         ws?.close()
         ws = null
     })
@@ -279,7 +260,8 @@ export function useLiveTable<TSeat, TShared, TAction>(slug: string, onGameEvent?
         phase,
         clock,
         canSit,
-        win,
+        refused,
+        bubbles,
         build,
         sit,
         leave: () => send({ t: 'leave' }),

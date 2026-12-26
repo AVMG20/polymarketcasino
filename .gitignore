@@ -23,3 +23,6 @@ logs
 .env.*
 !.env.example
 /data/
+
+# Blender scripts
+__pycache__

@@ -6,6 +6,7 @@ import { amsterdamDay } from '../../shared/economy'
 import { casinoTier, casinoValue, LEADERBOARD_SIZE, type CasinoOwner, type CasinoVisit, type LeaderboardEntry, type LeaderboardResponse, type LikeResponse } from '../../shared/social'
 import { activeCampaign, progressOf, ZONES, type UpgradeId, type ZoneId } from '../../shared/tycoon'
 import { casinoLevel, roomLook } from '../../shared/casino-level'
+import { readLegacy } from '../../shared/legacy'
 import { layoutStateOf } from '../../shared/floor/placement'
 import { floorNow, seatedTotal } from '../../shared/visitors'
 import { casinoView, peekCasino } from './tycoon'
@@ -36,6 +37,7 @@ function rankCasinos(now: number): LeaderboardEntry[] {
         zones: casinoProfiles.zones,
         games: casinoProfiles.games,
         upgrades: casinoProfiles.upgrades,
+        legacy: casinoProfiles.legacy,
         createdAt: casinoProfiles.createdAt,
         avatar: casinoProfiles.avatar,
         name: players.name,
@@ -59,13 +61,17 @@ function rankCasinos(now: number): LeaderboardEntry[] {
             else if (c.kind === 'game') games[c.target] = Math.max(games[c.target] ?? 0, c.level)
             else if (c.kind === 'upgrade') upgrades[c.target] = Math.max(upgrades[c.target] ?? 0, c.level)
         }
-        const view = { zones: zones as ZoneId[], games, upgrades: upgrades as Record<UpgradeId, number> }
+        const legacy = readLegacy(row.legacy)
+        const view = { zones: zones as ZoneId[], games, upgrades: upgrades as Record<UpgradeId, number>, legacy }
         return {
             createdAt: row.createdAt.getTime(),
             entry: {
                 rank: 0,
                 owner: { id: row.id, name: row.name, image: row.image, avatar: normalizeAvatar(row.avatar) },
-                value: casinoValue(view),
+                // Casinos sold on the World Tour keep counting.
+                value: legacy.value + casinoValue(view),
+                city: legacy.city,
+                sold: legacy.sold,
                 tier: casinoTier(zones),
                 zones: ZONES.map(zone => zone.id).filter(id => zones.includes(id)),
                 games: Object.values(games).filter(level => level >= 1).length,
@@ -159,7 +165,9 @@ export function getCasinoVisit(visitorId: string, ownerId: string, now = Date.no
         serverNow: now,
         owner,
         rank: board(now).board.find(entry => entry.owner.id === ownerId)?.rank ?? null,
-        value: casinoValue(casino),
+        value: casino.legacy.value + casinoValue(casino),
+        city: casino.legacy.city,
+        sold: casino.legacy.sold,
         tier: casinoTier(casino.zones),
         zones: ZONES.map(zone => zone.id).filter(id => casino.zones.includes(id)),
         games,

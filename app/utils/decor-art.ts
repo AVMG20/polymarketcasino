@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Armchair, BadgeDollarSign, CarFront, Coins, Diamond, Droplets, Fence, Fish, Flower2, LampFloor, Martini, Music, Piano, PersonStanding, RectangleHorizontal, Snowflake, Sofa, Sprout, Square, TreePalm, Trophy, Waves, Wine, Zap } from 'lucide-vue-next'
+import { Armchair, BadgeDollarSign, CarFront, Coins, Diamond, Disc3, Droplets, Fence, FerrisWheel, Fish, Flame, Flower2, LampFloor, Martini, Music, Piano, PersonStanding, RectangleHorizontal, Snowflake, Sofa, Sprout, Square, Telescope, TreePalm, Trophy, Waves, Wine, Zap } from 'lucide-vue-next'
 import { findDecor, type DecorType } from '#shared/decor'
 
 /** A decoration's picture in the menus until the floor's own art is used: an icon on its colour. */
@@ -27,7 +27,20 @@ export const DECOR_ICONS: Record<DecorType, { icon: Component, color: string }> 
     'showcase-car': { icon: CarFront, color: '#e83a3a' },
     'vip-booth': { icon: Armchair, color: '#8a2a5a' },
     'gold-slot': { icon: Coins, color: '#e8b400' },
-    'ice-sculpture': { icon: Snowflake, color: '#9ad8f0' }
+    'ice-sculpture': { icon: Snowflake, color: '#9ad8f0' },
+    'lounger': { icon: Armchair, color: '#38bdf8' },
+    'firepit': { icon: Flame, color: '#ff7a2e' },
+    'telescope': { icon: Telescope, color: '#6d84d8' },
+    'cocktail-cart': { icon: Martini, color: '#ff5fa2' },
+    'pool': { icon: Waves, color: '#22b8e6' },
+    'dj-booth': { icon: Disc3, color: '#a855f7' },
+    'ferris-wheel': { icon: FerrisWheel, color: '#ff5470' },
+    'trophy-polynux': { icon: Trophy, color: '#a879ff' },
+    'trophy-neon': { icon: Trophy, color: '#22d3ee' },
+    'trophy-dunes': { icon: Trophy, color: '#f59e0b' },
+    'trophy-isla': { icon: Trophy, color: '#10b981' },
+    'trophy-alps': { icon: Trophy, color: '#93c5fd' },
+    'trophy-orbit': { icon: Trophy, color: '#8b5cf6' }
 }
 
 export function decorName(type: DecorType): string {

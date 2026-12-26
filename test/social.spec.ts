@@ -83,7 +83,7 @@ describe('leaderboard', () => {
         expect(top.games).toBe(4)
         expect(top.owner.name).toBe('Test player')
         // No balances on the board.
-        expect(Object.keys(top).sort()).toEqual(['games', 'likes', 'owner', 'progress', 'rank', 'tier', 'value', 'zones'])
+        expect(Object.keys(top).sort()).toEqual(['city', 'games', 'likes', 'owner', 'progress', 'rank', 'sold', 'tier', 'value', 'zones'])
     })
 
     it('lists the top 50 and still gives a player outside it their rank', () => {

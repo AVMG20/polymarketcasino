@@ -3,8 +3,9 @@ import { db, type DbExecutor, type Tx, writeTx } from '../database'
 import { casinoConstructions, casinoDecor, casinoHistory, casinoProfiles, players } from '../database/schema'
 import { casinoLevel } from '../../shared/casino-level'
 import { DECOR_TYPES, findDecor, placedSpecials, specialBonus, type BuyDecorBody, type DecorType, type OwnedDecor, type PlaceBody } from '../../shared/decor'
-import { furnitureGrants, layoutOf, layoutStateOf, placementProblem, type LayoutInput } from '../../shared/floor/placement'
+import { doorwayProblem, findSpot, furnitureGrants, layoutOf, layoutStateOf, placementProblem, type LayoutInput } from '../../shared/floor/placement'
 import { findGame } from '../../shared/games/registry'
+import { ladderStep, perkRank, readLegacy, starterGames, type LegacyState } from '../../shared/legacy'
 import { roundCoins, sumCoins } from '../../shared/money'
 import {
     DOOR_RULES,
@@ -36,7 +37,6 @@ import {
     nextCost,
     progressOf,
     STARTER_CAGE,
-    TYCOON_GAMES,
     UPGRADE_IDS,
     campaignBlocker,
     campaignCost,
@@ -126,6 +126,8 @@ export interface Casino {
     storedGames: string[]
     /** Decorations owned, placed or put away (known types only). */
     decor: CasinoDecor[]
+    /** The World Tour (shared/legacy.ts): read with the row, written only by server/utils/legacy.ts. */
+    legacy: LegacyState
     /** Levels of the removed Decor upgrade still on the row, not refunded yet (kept on save until `refundDecor`). */
     legacyDecor: number
     /** A Decor level was left under construction (refunded by `refundDecor`). */
@@ -150,18 +152,14 @@ export function onFloorChange(listener: (playerId: string) => void): () => void 
     return () => floorListeners.delete(listener)
 }
 
-function floorChanged(playerId: string) {
+export function floorChanged(playerId: string) {
     for (const listener of floorListeners) listener(playerId)
 }
 
 /** History rows older than this are pruned on write. */
 export const HISTORY_KEEP_MS = 4 * 24 * 60 * 60_000
 
-function starterGames(): Record<string, number> {
-    return Object.fromEntries(TYCOON_GAMES.filter(game => game.starter).map(game => [game.slug, 1]))
-}
-
-function upgradeLevels(raw: Record<string, number> = {}): Record<UpgradeId, number> {
+export function upgradeLevels(raw: Record<string, number> = {}): Record<UpgradeId, number> {
     return Object.fromEntries(UPGRADE_IDS.map(id => [id, raw[id] ?? 0])) as Record<UpgradeId, number>
 }
 
@@ -170,7 +168,7 @@ function newProfile(playerId: string, now: number) {
         playerId,
         chips: 0,
         zones: ['backroom'],
-        games: starterGames(),
+        games: Object.fromEntries(starterGames().map(slug => [slug, 1])),
         upgrades: upgradeLevels(),
         golden: [],
         builders: 1,
@@ -238,6 +236,7 @@ function fromRow(row: ProfileRow, constructions: ConstructionRow[], decor: Decor
         legacyDecor: Math.max(0, Math.floor(Number((row.upgrades as Record<string, unknown>).decor) || 0)),
         legacyDecorBuilding: constructions.some(c => c.kind === 'upgrade' && c.target === 'decor'),
         decor: decor.flatMap(d => decorOf(d) ?? []).sort((a, b) => a.id - b.id),
+        legacy: readLegacy(row.legacy),
         seed: luckSeed(row.playerId),
         pending: record ? [] : null
     }
@@ -257,7 +256,7 @@ export function luckSeed(playerId: string): number {
 }
 
 /** What the visitor model reads of a casino (the games and specials standing on the floor). */
-export function casinoView(casino: Pick<Casino, 'zones' | 'games' | 'upgrades' | 'rushUntil' | 'campaigns' | 'rules'> & { decor?: readonly OwnedDecor[], storedGames?: readonly string[] }): FloorView {
+export function casinoView(casino: Pick<Casino, 'zones' | 'games' | 'upgrades' | 'rushUntil' | 'campaigns' | 'rules' | 'legacy'> & { decor?: readonly OwnedDecor[], storedGames?: readonly string[] }): FloorView {
     return {
         zones: casino.zones,
         games: floorGames(casino),
@@ -266,7 +265,8 @@ export function casinoView(casino: Pick<Casino, 'zones' | 'games' | 'upgrades' |
         campaign: null,
         campaigns: casino.campaigns,
         rules: casino.rules,
-        specials: specialBonus(placedSpecials(casino.decor ?? []))
+        specials: specialBonus(placedSpecials(casino.decor ?? [])),
+        legacy: casino.legacy
     }
 }
 
@@ -323,6 +323,36 @@ function grantFurniture(casino: Casino, tx: Tx | null): number {
     return due.length
 }
 
+/**
+ * Move whatever stands in a doorway out of it. Nothing can be put there, but
+ * a new room brings a new door (the Rooftop's, in the Penthouse wall) where a
+ * casino may already have furnished: a game goes to the nearest free spot
+ * (kept where it is when there is none), a decoration into storage. Returns
+ * whether anything moved.
+ */
+function clearDoorways(tx: Tx, casino: Casino, now: number): boolean {
+    const spots = layoutStateOf({ zones: casino.zones, games: casino.games, constructions: casino.constructions.map(row => ({ kind: row.kind, id: row.target })), placements: casino.placements, storedGames: casino.storedGames, decor: casino.decor })
+    const games = Object.entries(spots.games).filter(([slug, at]) => doorwayProblem({ kind: 'game', id: slug }, at))
+    const decor = casino.decor.filter(item => item.x !== null && item.y !== null && doorwayProblem({ kind: 'decor', id: item.id, type: item.type }, { x: item.x, y: item.y }))
+    if (!games.length && !decor.length) return false
+    // A special put away changes the rate: the cage runs up to now first.
+    if (decor.some(item => findDecor(item.type)?.special)) accrueCage(casino, now)
+    for (const item of decor) {
+        tx.update(casinoDecor).set({ x: null, y: null }).where(and(eq(casinoDecor.id, item.id), eq(casinoDecor.playerId, casino.playerId))).run()
+        item.x = null
+        item.y = null
+    }
+    let moved = decor.length > 0
+    for (const [slug, at] of games) {
+        const spot = findSpot(casinoLayout(casino), { kind: 'game', id: slug }, at)
+        if (!spot) continue
+        casino.placements = { ...casino.placements, [slug]: spot }
+        moved = true
+    }
+    saveCasino(tx, casino)
+    return moved
+}
+
 /** A construction of something still in the catalog (the House Cut upgrade left in economy v2). */
 function known(row: Pick<ConstructionRow, 'kind' | 'target'>): boolean {
     if (row.kind === 'zone') return !!findZone(row.target)
@@ -347,7 +377,7 @@ export function accrueCage(casino: Casino, to: number) {
         // Only the hours from `recordFrom` are wanted: before it, just the cage (fast once it is full).
         const until = Math.min(to, casino.recordFrom)
         const head = runFloor(casinoView(casino), casino.seed, casino.cageAt, until, {
-            cage: { stored: casino.cageStored, capacity: cageCapacity(casino.upgrades.cage) },
+            cage: { stored: casino.cageStored, capacity: cageCapacity(casino.upgrades.cage, casino.legacy) },
             stopWhenFull: true
         })
         casino.cageStored = Math.max(casino.cageStored, head.stored)
@@ -355,7 +385,7 @@ export function accrueCage(casino: Casino, to: number) {
         if (!(to > until)) return
     }
     const run = runFloor(casinoView(casino), casino.seed, casino.cageAt, to, {
-        cage: { stored: casino.cageStored, capacity: cageCapacity(casino.upgrades.cage) },
+        cage: { stored: casino.cageStored, capacity: cageCapacity(casino.upgrades.cage, casino.legacy) },
         hours: casino.pending !== null,
         stopWhenFull: casino.pending === null
     })
@@ -525,7 +555,8 @@ export function advanceCasino(tx: Tx, playerId: string, now = Date.now()): Casin
         applyFinished(casino, finished)
         saveCasino(tx, casino)
     }
-    if (grantFurniture(casino, tx) > 0 || finished.length) floorChanged(playerId)
+    const cleared = clearDoorways(tx, casino, now)
+    if (grantFurniture(casino, tx) > 0 || finished.length || cleared) floorChanged(playerId)
     return casino
 }
 
@@ -538,7 +569,7 @@ export function peekCasino(playerId: string, now = Date.now(), ex: DbExecutor = 
     const { row, constructions, decor } = loadRows(ex, playerId)
     const casino = row
         ? fromRow(row, constructions, decor, record)
-        : fromRow({ ...newProfile(playerId, now), rushUntil: null, campaign: null, campaignUntil: null, campaigns: [], avatar: {}, skins: {}, lastSeenAt: null, lastSeen: null, door: 'open', rulesAt: null, placements: {}, createdAt: new Date(now) } as ProfileRow, [], [], record)
+        : fromRow({ ...newProfile(playerId, now), rushUntil: null, campaign: null, campaignUntil: null, campaigns: [], avatar: {}, skins: {}, lastSeenAt: null, lastSeen: null, door: 'open', rulesAt: null, placements: {}, legacy: {}, createdAt: new Date(now) } as ProfileRow, [], [], record)
     if (recordFrom !== undefined) casino.recordFrom = recordFrom
     applyFinished(casino, casino.constructions.filter(c => c.readyAt.getTime() <= now))
     grantFurniture(casino, null)
@@ -580,7 +611,7 @@ export function toState(casino: Casino, now: number, gemsEnabled: boolean, house
         gemBuilder: view.gemBuilder,
         cage: {
             stored: view.cageStored,
-            capacity: cageCapacity(view.upgrades.cage),
+            capacity: cageCapacity(view.upgrades.cage, view.legacy),
             perHour: floor.perHour,
             rakeback: view.pots.rakeback,
             visitors: view.pots.visitors
@@ -595,7 +626,8 @@ export function toState(casino: Casino, now: number, gemsEnabled: boolean, house
         storedGames: [...view.storedGames],
         decor: view.decor.map(item => ({ id: item.id, type: item.type, x: item.x, y: item.y })),
         progress: progressOf(view),
-        gemsEnabled
+        gemsEnabled,
+        legacy: { ...view.legacy, done: [...view.legacy.done], perks: { ...view.legacy.perks } }
     }
 }
 
@@ -707,13 +739,16 @@ export async function startBuild(playerId: string, body: BuildBody, now = Date.n
         if (blocker) throw createError({ statusCode: 400, statusMessage: blocker })
         const cost = nextCost(state, kind, id)
         if (!cost) throw createError({ statusCode: 400, statusMessage: 'Nothing left to build there' })
-        const level = levelOf(state, kind, id) + 1
+        const first = kind === 'game' && levelOf(state, kind, id) === 0
+        // Old Blueprints (a World Tour perk): a new game opens a level up, for the price of the first.
+        const jump = first && perkRank(casino.legacy, 'blueprints') > 0 ? 2 : 1
+        const level = Math.min(ladderStep(id, casino.legacy)?.levels.length ?? jump, levelOf(state, kind, id) + jump)
         const reason = `build:${kind}:${id}`
 
         if (cost.chips > 0) coins.debitChips({ playerId, amount: cost.chips, reason })
         // A new game takes its spot now (home when free, else the nearest free one), so the
         // construction stands where the game will; the blocker above made sure there is one.
-        if (kind === 'game' && level === 1 && !casino.placements[id]) {
+        if (first && !casino.placements[id]) {
             const spot = newGameSpot(state, id)
             if (!spot) throw createError({ statusCode: 400, statusMessage: NO_ROOM_BLOCKER })
             casino.placements = { ...casino.placements, [id]: spot }
@@ -966,6 +1001,7 @@ export async function buyDecor(playerId: string, body: BuyDecorBody, now = Date.
     const at = body.x !== undefined && body.y !== undefined ? { x: body.x, y: body.y } : null
     const { stars } = await coinTransaction((coins) => {
         const casino = advanceCasino(coins.tx, playerId, now)
+        if (def.trophy) throw createError({ statusCode: 403, statusMessage: 'A trophy is earned, not bought' })
         if (casinoLevel(casino).level < def.level) throw createError({ statusCode: 403, statusMessage: `Reach casino level ${def.level}` })
         if (def.special && casino.decor.some(item => item.type === def.type)) throw createError({ statusCode: 409, statusMessage: `You already own the ${def.name}` })
         if (at) {

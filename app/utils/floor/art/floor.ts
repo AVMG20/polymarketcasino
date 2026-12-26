@@ -2,18 +2,16 @@ import type { ZoneId } from '#shared/tycoon'
 import { HH, HW, INK, Painter, artRng, darken, desaturate, faceColors, hashString, lighten, mix, rgba, roundRect } from '../iso'
 import { EMBLEMS, ZONE_RECTS, areaAt, type Rect } from '#shared/floor/layout'
 import type { SkinId } from '#shared/cosmetics'
+import { drawSprite } from './sprites'
 import { PAL, ZONE_STYLE, skinStyle, type Motif, type SkinStyle, type ZoneStyle } from './palette'
 
 /**
- * Floors and walls. Each zone's floor is one texture (re-baked when the zone
- * is bought or decor changes); walls are per-edge segments so they depth-sort
- * with the characters walking past them.
+ * Floors. Each zone's floor is one texture (re-baked when the zone is bought,
+ * decor changes or it wears another skin), painted in the skin's colours.
+ * The walls are in walls.ts.
  */
 
 export const SLAB = 16
-export const WALL_TALL = 82
-export const WALL_LOW = 18
-export const WALL_T = 0.16
 
 export type ZoneLook = 'owned' | 'available' | 'building' | 'locked'
 
@@ -27,78 +25,167 @@ export function rectBounds(rect: Rect, below = SLAB): { minX: number, minY: numb
     }
 }
 
-function slabSides(p: Painter, rect: Rect, owned: boolean) {
+/** The building's foundation where a zone has nothing in front of it: stone courses under a gold lip, with cellar windows. */
+function slabSides(p: Painter, rect: Rect, tint = PAL.slab) {
     const { ctx } = p
-    const left = owned ? PAL.slab : darken(PAL.slab, 0.2)
-    const right = darken(left, 0.3)
-    const side = (a: [number, number], b: [number, number], color: string) => {
-        const [x1, y1] = p.pt(a[0], a[1], 0)
-        const [x2, y2] = p.pt(b[0], b[1], 0)
-        const g = ctx.createLinearGradient(0, Math.min(y1, y2), 0, Math.max(y1, y2) + SLAB)
-        g.addColorStop(0, lighten(color, 0.08))
-        g.addColorStop(1, darken(color, 0.25))
-        ctx.beginPath()
-        ctx.moveTo(x1, y1)
-        ctx.lineTo(x2, y2)
-        ctx.lineTo(x2, y2 + SLAB)
-        ctx.lineTo(x1, y1 + SLAB)
-        ctx.closePath()
+    const side = (axis: 'x' | 'y', i: number, color: string) => {
+        // One tile of wall below the floor, in face px.
+        if (axis === 'y') p.faceY(i, rect.y + rect.h, 0)
+        else p.faceX(rect.x + rect.w, i + 1, 0)
+        const g = ctx.createLinearGradient(0, 0, 0, SLAB)
+        g.addColorStop(0, lighten(color, 0.14))
+        g.addColorStop(1, darken(color, 0.3))
         ctx.fillStyle = g
-        ctx.fill()
-        ctx.strokeStyle = INK
-        ctx.lineWidth = 1.2
-        ctx.stroke()
-        // Gold lip along the edge.
-        ctx.strokeStyle = owned ? rgba(PAL.gold, 0.85) : rgba(PAL.gold, 0.25)
-        ctx.lineWidth = 1.6
+        ctx.fillRect(-0.3, 0, 32.6, SLAB)
+        ctx.strokeStyle = rgba(INK, 0.4)
+        ctx.lineWidth = 0.8
         ctx.beginPath()
-        ctx.moveTo(x1, y1 + 1.2)
-        ctx.lineTo(x2, y2 + 1.2)
+        ctx.moveTo(0, 9.5)
+        ctx.lineTo(32, 9.5)
+        for (const u of [8, 24]) {
+            ctx.moveTo(u, 3)
+            ctx.lineTo(u, 9.5)
+        }
+        for (const u of [0, 16]) {
+            ctx.moveTo(u, 9.5)
+            ctx.lineTo(u, SLAB)
+        }
         ctx.stroke()
+        if (i % 4 === 2) {
+            ctx.fillStyle = INK
+            ctx.fillRect(10.4, 4.2, 11.2, 6.6)
+            ctx.fillStyle = '#ffcf7a'
+            ctx.fillRect(11.4, 5.2, 9.2, 4.6)
+            ctx.fillStyle = INK
+            for (const u of [14, 17.2]) ctx.fillRect(u, 5, 0.8, 5)
+        }
+        ctx.fillStyle = PAL.gold
+        ctx.fillRect(-0.3, 0, 32.6, 2.4)
+        ctx.fillStyle = PAL.goldLight
+        ctx.fillRect(-0.3, 0, 32.6, 0.8)
+        ctx.fillStyle = rgba(INK, 0.55)
+        ctx.fillRect(-0.3, 2.4, 32.6, 0.9)
+        ctx.fillRect(-0.3, SLAB - 1, 32.6, 1)
+        p.reset()
     }
     const x2 = rect.x + rect.w
     const y2 = rect.y + rect.h
-    for (let j = rect.y; j < y2; j++) {
-        if (!areaAt(x2, j)) side([x2, j], [x2, j + 1], right)
-    }
-    for (let i = rect.x; i < x2; i++) {
-        if (!areaAt(i, y2)) side([i, y2], [i + 1, y2], left)
-    }
+    for (let j = rect.y; j < y2; j++) if (!areaAt(x2, j)) side('x', j, darken(tint, 0.24))
+    for (let i = rect.x; i < x2; i++) if (!areaAt(i, y2)) side('y', i, tint)
 }
 
-function woodFloor(ctx: CanvasRenderingContext2D, w: number, h: number, style: ZoneStyle, seed: number) {
-    const rng = artRng(seed)
-    const rows = h * 3
-    const rowH = 32 / 3
-    for (let r = 0; r < rows; r++) {
-        let u = -rng() * 60
-        while (u < w * 32) {
-            const len = 50 + rng() * 60
-            const shade = rng()
-            ctx.fillStyle = mix(style.floor, style.floorAlt, shade)
-            ctx.fillRect(u, r * rowH, len, rowH)
-            // Grain.
-            ctx.strokeStyle = 'rgba(90, 50, 25, 0.12)'
-            ctx.lineWidth = 0.6
-            ctx.beginPath()
-            ctx.moveTo(u + 4, r * rowH + rowH * (0.3 + rng() * 0.4))
-            ctx.lineTo(u + len - 6, r * rowH + rowH * (0.3 + rng() * 0.4))
-            ctx.stroke()
-            ctx.strokeStyle = 'rgba(70, 35, 20, 0.35)'
-            ctx.lineWidth = 0.8
-            ctx.beginPath()
-            ctx.moveTo(u, r * rowH)
-            ctx.lineTo(u, (r + 1) * rowH)
-            ctx.stroke()
-            u += len
+/** Fine grey noise laid over cloth as its pile (built once). */
+let grain: HTMLCanvasElement | null = null
+
+function pile(ctx: CanvasRenderingContext2D, W: number, H: number, alpha: number, scale = 0.5) {
+    if (!grain) {
+        grain = document.createElement('canvas')
+        grain.width = grain.height = 160
+        const g = grain.getContext('2d')!
+        const data = g.createImageData(160, 160)
+        const rng = artRng(77)
+        for (let i = 0; i < data.data.length; i += 4) {
+            const v = 128 + (rng() - 0.5) * 190
+            data.data[i] = data.data[i + 1] = data.data[i + 2] = v
+            data.data[i + 3] = 255
         }
-        ctx.strokeStyle = 'rgba(70, 35, 20, 0.28)'
-        ctx.lineWidth = 0.7
-        ctx.beginPath()
-        ctx.moveTo(0, r * rowH)
-        ctx.lineTo(w * 32, r * rowH)
-        ctx.stroke()
+        g.putImageData(data, 0, 0)
     }
+    const pattern = ctx.createPattern(grain, 'repeat')
+    if (!pattern) return
+    ctx.save()
+    ctx.globalCompositeOperation = 'soft-light'
+    ctx.globalAlpha = alpha
+    ctx.scale(scale, scale)
+    ctx.fillStyle = pattern
+    ctx.fillRect(0, 0, W / scale, H / scale)
+    ctx.restore()
+}
+
+/** Light from the windows on a polished floor: soft streaks running in from the two back walls. */
+function polish(ctx: CanvasRenderingContext2D, w: number, h: number, alpha: number) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'soft-light'
+    const streak = (x: number, y: number, dx: number, dy: number) => {
+        // A streak falls straight down the screen: equal steps along gx and gy.
+        const g = ctx.createLinearGradient(x, y, x + 74, y + 74)
+        g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`)
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)')
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + dx, y + dy)
+        ctx.lineTo(x + dx + 74, y + dy + 74)
+        ctx.lineTo(x + 74, y + 74)
+        ctx.closePath()
+        ctx.fill()
+    }
+    for (let i = 0; i < w; i += 2) streak(i * 32 + 8, 0, 15, 0)
+    for (let j = 1; j < h; j += 2) streak(0, j * 32 + 8, 0, 15)
+    ctx.restore()
+}
+
+/** One plank with its grain, a lit edge and a dark joint. */
+function plank(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, width: number, color: string, rng: () => number, along = true) {
+    ctx.save()
+    ctx.translate(x, y)
+    if (!along) ctx.transform(0, 1, 1, 0, 0, 0)
+    const g = ctx.createLinearGradient(0, 0, 0, width)
+    g.addColorStop(0, lighten(color, 0.09))
+    g.addColorStop(0.3, color)
+    g.addColorStop(1, darken(color, 0.09))
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, len, width)
+    ctx.strokeStyle = rgba(darken(color, 0.5), 0.2)
+    ctx.lineWidth = 0.5
+    ctx.beginPath()
+    for (let k = 0; k < 2; k++) {
+        const v = width * (0.2 + rng() * 0.6)
+        ctx.moveTo(1.5, v)
+        ctx.bezierCurveTo(len * 0.3, v + (rng() - 0.5) * 3, len * 0.6, v + (rng() - 0.5) * 3, len - 1.5, v)
+    }
+    ctx.stroke()
+    ctx.strokeStyle = rgba(darken(color, 0.62), 0.6)
+    ctx.lineWidth = 0.7
+    ctx.strokeRect(0, 0, len, width)
+    ctx.restore()
+}
+
+function woodFloor(ctx: CanvasRenderingContext2D, w: number, h: number, style: ZoneStyle, seed: number, decor: number) {
+    const rng = artRng(seed)
+    const W = w * 32
+    const H = h * 32
+    const shade = () => mix(style.floor, style.floorAlt, rng() * 1.25)
+    if (decor < 3) {
+        const rowH = 32 / 3
+        for (let r = 0; r < h * 3; r++) {
+            let u = -rng() * 60
+            while (u < W) {
+                const len = 50 + rng() * 60
+                plank(ctx, u, r * rowH, len, rowH, shade(), rng)
+                u += len
+            }
+        }
+        polish(ctx, w, h, 0.2)
+        return
+    }
+    // Herringbone parquet inside a dark border: every row steps one plank's width,
+    // three widths long lying, three standing.
+    const k = 32 / 3
+    for (let row = -3; row * k < H; row++) {
+        for (let x = (((row % 6) + 6) % 6) - 6; x * k < W; x += 6) {
+            plank(ctx, x * k, row * k, k * 3, k, shade(), rng)
+            plank(ctx, (x + 5) * k, row * k, k * 3, k, shade(), rng, false)
+        }
+    }
+    const border = darken(style.floorAlt, 0.32)
+    for (const [x, y, bw, bh, along] of [[0, 0, W, 9, true], [0, H - 9, W, 9, true], [0, 0, 9, H, false], [W - 9, 0, 9, H, false]] as const) {
+        for (let u = 0; u < (along ? bw : bh); u += 64) plank(ctx, along ? u : x, along ? y : u, 64, 9, mix(border, darken(border, 0.12), rng()), rng, along)
+    }
+    ctx.strokeStyle = rgba(style.pattern, 0.85)
+    ctx.lineWidth = 1.3
+    ctx.strokeRect(10.4, 10.4, W - 20.8, H - 20.8)
+    polish(ctx, w, h, 0.28)
 }
 
 function carpet(ctx: CanvasRenderingContext2D, w: number, h: number, style: ZoneStyle, decor: number) {
@@ -182,52 +269,220 @@ function carpet(ctx: CanvasRenderingContext2D, w: number, h: number, style: Zone
             }
         }
     }
-    if (decor >= 1) {
-        // A border band inside the walls.
-        const inset = 9
-        ctx.strokeStyle = rgba(darken(style.floor, 0.3), 0.9)
-        ctx.lineWidth = 7
-        ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2)
-        ctx.strokeStyle = rgba(pat, decor >= 3 ? 0.95 : 0.6)
-        ctx.lineWidth = decor >= 3 ? 1.6 : 1
-        ctx.strokeRect(inset - 4.5, inset - 4.5, W - inset * 2 + 9, H - inset * 2 + 9)
-        if (decor >= 3) ctx.strokeRect(inset + 4.5, inset + 4.5, W - inset * 2 - 9, H - inset * 2 - 9)
+    if (decor >= 1) carpetBorder(ctx, W, H, style, decor)
+    pile(ctx, W, H, 0.55)
+}
+
+/** A woven border inside the walls: a dark band between two lines, a running pattern on it and corner fans. */
+function carpetBorder(ctx: CanvasRenderingContext2D, W: number, H: number, style: ZoneStyle, decor: number) {
+    const pat = style.pattern
+    const inset = 11
+    const band = decor >= 3 ? 11 : 7
+    ctx.strokeStyle = rgba(darken(style.floor, 0.34), 0.95)
+    ctx.lineWidth = band
+    ctx.strokeRect(inset, inset, W - inset * 2, H - inset * 2)
+    ctx.strokeStyle = rgba(pat, decor >= 3 ? 0.95 : 0.6)
+    ctx.lineWidth = decor >= 3 ? 1.5 : 1
+    for (const d of [-band / 2, band / 2]) ctx.strokeRect(inset + d, inset + d, W - (inset + d) * 2, H - (inset + d) * 2)
+    if (decor < 3) return
+    // Diamonds and dots along the band.
+    ctx.fillStyle = rgba(pat, 0.9)
+    const stitch = (x: number, y: number, big: boolean) => {
+        ctx.beginPath()
+        if (big) {
+            ctx.moveTo(x, y - 3)
+            ctx.lineTo(x + 3, y)
+            ctx.lineTo(x, y + 3)
+            ctx.lineTo(x - 3, y)
+        } else {
+            ctx.arc(x, y, 1, 0, Math.PI * 2)
+        }
+        ctx.fill()
+    }
+    let k = 0
+    for (let u = inset + 8; u <= W - inset - 8 + 0.01; u += 8, k++) for (const v of [inset, H - inset]) stitch(u, v, k % 2 === 1)
+    k = 0
+    for (let v = inset + 8; v <= H - inset - 8 + 0.01; v += 8, k++) for (const u of [inset, W - inset]) stitch(u, v, k % 2 === 1)
+    // A fan in each corner.
+    const edge = inset + band / 2
+    for (const [cx, cy, a] of [[edge, edge, 0], [W - edge, edge, 90], [W - edge, H - edge, 180], [edge, H - edge, 270]] as const) {
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate((a * Math.PI) / 180)
+        ctx.fillStyle = rgba(darken(style.floor, 0.28), 0.9)
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.arc(0, 0, 21, 0, Math.PI / 2)
+        ctx.fill()
+        ctx.strokeStyle = rgba(pat, 0.9)
+        ctx.lineWidth = 1.3
+        for (const rr of [21, 17.5, 8]) {
+            ctx.beginPath()
+            ctx.arc(0, 0, rr, 0, Math.PI / 2)
+            ctx.stroke()
+        }
+        ctx.lineWidth = 0.9
+        ctx.beginPath()
+        for (let i = 1; i < 6; i++) {
+            const t = (i / 6) * (Math.PI / 2)
+            ctx.moveTo(Math.cos(t) * 8, Math.sin(t) * 8)
+            ctx.lineTo(Math.cos(t) * 17.5, Math.sin(t) * 17.5)
+        }
+        ctx.stroke()
+        ctx.restore()
     }
 }
 
 function marble(ctx: CanvasRenderingContext2D, w: number, h: number, style: ZoneStyle, decor: number, seed: number) {
     const rng = artRng(seed)
+    const W = w * 32
+    const H = h * 32
     for (let i = 0; i < w; i++) {
         for (let j = 0; j < h; j++) {
-            ctx.fillStyle = (i + j) % 2 ? style.floor : style.floorAlt
+            const base = (i + j) % 2 ? style.floor : style.floorAlt
+            const g = ctx.createLinearGradient(i * 32, j * 32, i * 32 + 32, j * 32 + 32)
+            g.addColorStop(0, base)
+            g.addColorStop(1, darken(base, 0.1))
+            ctx.fillStyle = g
             ctx.fillRect(i * 32, j * 32, 32, 32)
-            ctx.strokeStyle = 'rgba(160, 140, 120, 0.25)'
-            ctx.lineWidth = 0.7
+            // Each slab has its own veins and a soft cloud.
+            ctx.save()
             ctx.beginPath()
-            const x = i * 32 + rng() * 32
-            ctx.moveTo(x, j * 32)
-            ctx.bezierCurveTo(x + rng() * 20 - 10, j * 32 + 10, x + rng() * 20 - 10, j * 32 + 22, i * 32 + rng() * 32, j * 32 + 32)
-            ctx.stroke()
+            ctx.rect(i * 32, j * 32, 32, 32)
+            ctx.clip()
+            const cx = i * 32 + rng() * 32
+            const cy = j * 32 + rng() * 32
+            const cloud = ctx.createRadialGradient(cx, cy, 0, cx, cy, 20)
+            cloud.addColorStop(0, rgba(darken(base, 0.4), 0.13))
+            cloud.addColorStop(1, rgba(darken(base, 0.4), 0))
+            ctx.fillStyle = cloud
+            ctx.fillRect(i * 32, j * 32, 32, 32)
+            ctx.lineCap = 'round'
+            for (let k = 0; k < 2; k++) {
+                ctx.strokeStyle = rgba(darken(base, 0.5), k ? 0.14 : 0.26)
+                ctx.lineWidth = k ? 0.6 : 0.9
+                const x = i * 32 + rng() * 32
+                ctx.beginPath()
+                ctx.moveTo(x, j * 32)
+                ctx.bezierCurveTo(x + rng() * 30 - 15, j * 32 + 10, x + rng() * 30 - 15, j * 32 + 22, i * 32 + rng() * 32, j * 32 + 32)
+                ctx.stroke()
+            }
+            ctx.restore()
         }
     }
-    ctx.strokeStyle = decor >= 3 ? rgba(PAL.gold, 0.85) : 'rgba(150, 130, 110, 0.35)'
-    ctx.lineWidth = decor >= 3 ? 1.2 : 0.8
-    for (let i = 0; i <= w; i++) {
+    // Joints: a dark line and a lit edge beside it, gold inlay from decor 3.
+    const gilt = decor >= 3
+    const joints = (color: string, width: number, d: number) => {
+        ctx.strokeStyle = color
+        ctx.lineWidth = width
         ctx.beginPath()
-        ctx.moveTo(i * 32, 0)
-        ctx.lineTo(i * 32, h * 32)
+        for (let i = 0; i <= w; i++) {
+            ctx.moveTo(i * 32 + d, 0)
+            ctx.lineTo(i * 32 + d, H)
+        }
+        for (let j = 0; j <= h; j++) {
+            ctx.moveTo(0, j * 32 + d)
+            ctx.lineTo(W, j * 32 + d)
+        }
         ctx.stroke()
     }
-    for (let j = 0; j <= h; j++) {
-        ctx.beginPath()
-        ctx.moveTo(0, j * 32)
-        ctx.lineTo(w * 32, j * 32)
-        ctx.stroke()
+    joints('rgba(255, 255, 255, 0.55)', 0.9, 1)
+    joints(gilt ? rgba(darken(PAL.gold, 0.12), 0.95) : 'rgba(120, 100, 90, 0.45)', gilt ? 1.3 : 0.8, 0)
+    if (gilt) {
+        // A small dark stone where four slabs meet.
+        for (let i = 1; i < w; i++) {
+            for (let j = 1; j < h; j++) {
+                ctx.fillStyle = PAL.gold
+                diamondPath(ctx, i * 32, j * 32, 5.6)
+                ctx.fill()
+                ctx.fillStyle = darken(style.pattern, 0.55)
+                diamondPath(ctx, i * 32, j * 32, 4)
+                ctx.fill()
+            }
+        }
+    }
+    polish(ctx, w, h, 0.42)
+}
+
+function diamondPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+    ctx.beginPath()
+    ctx.moveTo(x, y - r)
+    ctx.lineTo(x + r, y)
+    ctx.lineTo(x, y + r)
+    ctx.lineTo(x - r, y)
+    ctx.closePath()
+}
+
+/** The Rooftop's own edge round whatever floor it wears: pool-side stone with a gutter, and drain slots. */
+function terraceEdge(ctx: CanvasRenderingContext2D, W: number, H: number, style: SkinStyle, seed: number) {
+    const rng = artRng(seed + 5)
+    const stone = mix(style.finish ? lighten(style.floor, 0.35) : '#efe4d2', style.floor, 0.12)
+    const T = 32
+    const tile = (x: number, y: number) => {
+        const c = mix(stone, darken(stone, 0.16), rng() * 0.7)
+        const g = ctx.createLinearGradient(x, y, x + 16, y + 16)
+        g.addColorStop(0, lighten(c, 0.12))
+        g.addColorStop(1, darken(c, 0.04))
+        ctx.fillStyle = g
+        ctx.fillRect(x, y, 16, 16)
+        ctx.strokeStyle = 'rgba(90, 70, 80, 0.35)'
+        ctx.lineWidth = 0.8
+        ctx.strokeRect(x, y, 16, 16)
+    }
+    for (let x = 0; x < W; x += 16) for (const y of [0, 16]) tile(x, y)
+    for (let y = T; y < H; y += 16) for (const x of [W - 32, W - 16]) tile(x, y)
+    // The gutter along the deck.
+    ctx.strokeStyle = 'rgba(40, 24, 50, 0.75)'
+    ctx.lineWidth = 2.2
+    ctx.beginPath()
+    ctx.moveTo(0, T)
+    ctx.lineTo(W - T, T)
+    ctx.lineTo(W - T, H)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)'
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.moveTo(0, T - 1.6)
+    ctx.lineTo(W - T + 1.6, T - 1.6)
+    ctx.lineTo(W - T + 1.6, H)
+    ctx.stroke()
+}
+
+/** Outdoor decking: narrow grooved boards with a gap and two screws at every joist. */
+function decking(ctx: CanvasRenderingContext2D, w: number, h: number, style: ZoneStyle, seed: number) {
+    const rng = artRng(seed)
+    const W = w * 32
+    const row = 8
+    ctx.fillStyle = darken(style.floorAlt, 0.65)
+    ctx.fillRect(0, 0, W, h * 32)
+    for (let r = 0; r < h * 4; r++) {
+        let u = -rng() * 80
+        while (u < W) {
+            const len = 70 + Math.round(rng() * 3) * 32
+            const c = mix(style.floor, style.floorAlt, rng() * 1.3)
+            const g = ctx.createLinearGradient(0, r * row, 0, (r + 1) * row)
+            g.addColorStop(0, lighten(c, 0.16))
+            g.addColorStop(0.35, c)
+            g.addColorStop(1, darken(c, 0.12))
+            ctx.fillStyle = g
+            ctx.fillRect(u + 0.5, r * row + 0.6, len - 1, row - 1.2)
+            ctx.strokeStyle = rgba(darken(c, 0.5), 0.25)
+            ctx.lineWidth = 0.5
+            ctx.beginPath()
+            for (const v of [2.6, 4.2, 5.8]) {
+                ctx.moveTo(u + 1, r * row + v)
+                ctx.lineTo(u + len - 1, r * row + v)
+            }
+            ctx.stroke()
+            ctx.fillStyle = rgba(darken(c, 0.7), 0.7)
+            for (const x of [u + 2.4, u + len - 2.8]) for (const v of [2.4, 5]) ctx.fillRect(x, r * row + v, 0.9, 0.9)
+            u += len
+        }
     }
 }
 
 /** A tiny six-armed frost crystal, stroked. */
-function crystal(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+export function crystal(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
     ctx.beginPath()
     for (let k = 0; k < 3; k++) {
         const a = (k * Math.PI) / 3 + Math.PI / 6
@@ -238,7 +493,7 @@ function crystal(ctx: CanvasRenderingContext2D, x: number, y: number, s: number)
 }
 
 /** A glint with a soft glow round it (baked; nothing twinkles per frame). */
-function glint(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, alpha: number) {
+export function glint(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, alpha: number) {
     const glow = ctx.createRadialGradient(x, y, 0, x, y, s * 1.6)
     glow.addColorStop(0, rgba(color, alpha * 0.45))
     glow.addColorStop(1, rgba(color, 0))
@@ -864,163 +1119,6 @@ function motifs(ctx: CanvasRenderingContext2D, w: number, h: number, style: Skin
     ctx.stroke()
 }
 
-/** A skin's echo on a tall wall: its motif above the wainscot, plus a pattern of its own. */
-function wallMotif(ctx: CanvasRenderingContext2D, style: SkinStyle, base: string, trim: string, H: number, plain: boolean, seed: number) {
-    const motif = style.motif
-    if (style.finish) {
-        wallFinish(ctx, style, base, trim, H, plain, seed)
-        return
-    }
-    if (motif === 'fan' || motif === 'crown') {
-        // Pinstripes (deco) or damask dots (royal).
-        ctx.fillStyle = rgba(trim, 0.28)
-        if (motif === 'fan') for (let u = 3; u < 32; u += 6) ctx.fillRect(u, 5, 0.9, H - 36)
-        else for (let u = 4; u < 32; u += 8) for (let v = 12; v < H - 34; v += 10) ctx.fillRect(u + ((v / 10) % 2) * 4 - 1, v - 1, 2, 2)
-    } else if (motif === 'horseshoe') {
-        // Planks.
-        ctx.strokeStyle = rgba(darken(base, 0.35), 0.45)
-        ctx.lineWidth = 0.8
-        for (let u = 8; u < 32; u += 8) {
-            ctx.beginPath()
-            ctx.moveTo(u, 3)
-            ctx.lineTo(u, H - 6)
-            ctx.stroke()
-        }
-    } else if (motif === 'moon') {
-        ctx.fillStyle = rgba('#ffffff', 0.5)
-        for (const [u, v] of [[5, 12], [22, 18], [13, 30], [27, 40], [8, 46]] as const) if (v < H - 32) ctx.fillRect(u, v, 1.2, 1.2)
-    } else if (motif === 'palm') {
-        ctx.fillStyle = rgba(lighten(base, 0.3), 0.3)
-        for (let u = 0; u < 32; u += 10) {
-            ctx.beginPath()
-            ctx.ellipse(u + 5, 14, 5, 1.6, -0.5, 0, Math.PI * 2)
-            ctx.ellipse(u + 5, 26, 5, 1.6, 0.5, 0, Math.PI * 2)
-            ctx.fill()
-        }
-    }
-}
-
-/**
- * The premium skins' walls: ice (a frosted glow, crystals and icicles), gold
- * (a harlequin of gold lines under a row of marquee bulbs), jade (gold panels
- * under a fret border) and space (nebula and stars). A plain segment (no
- * picture, window or sconce) also carries the skin's emblem.
- */
-function wallFinish(ctx: CanvasRenderingContext2D, style: SkinStyle, base: string, trim: string, H: number, plain: boolean, seed: number) {
-    const rng = artRng(seed)
-    const top = 5
-    const bottom = H - 34
-    const emblem = (color: string, alpha: number) => {
-        if (!plain) return
-        ctx.fillStyle = rgba(darken(base, 0.5), 0.5)
-        motifPath(ctx, style.motif, 16.6, 29.6, 8)
-        ctx.fill()
-        ctx.fillStyle = rgba(color, alpha)
-        motifPath(ctx, style.motif, 16, 29, 8)
-        ctx.fill()
-    }
-    if (style.finish === 'ice') {
-        const frost = ctx.createLinearGradient(0, 0, 0, H)
-        frost.addColorStop(0, 'rgba(255, 255, 255, 0.4)')
-        frost.addColorStop(0.55, 'rgba(255, 255, 255, 0.05)')
-        frost.addColorStop(1, 'rgba(255, 255, 255, 0)')
-        ctx.fillStyle = frost
-        ctx.fillRect(0, 0, 32, H)
-        ctx.strokeStyle = rgba('#ffffff', 0.55)
-        ctx.lineWidth = 0.7
-        for (let k = 0; k < 4; k++) crystal(ctx, 3 + rng() * 26, top + 10 + rng() * (bottom - top - 10), 1.8 + rng() * 2.2)
-        emblem('#f4fbff', 0.85)
-        // Icicles under the crown.
-        ctx.fillStyle = rgba(trim, 0.92)
-        ctx.beginPath()
-        for (let u = 0; u < 32; u += 4) {
-            const len = 3 + rng() * 7
-            ctx.moveTo(u, 3)
-            ctx.lineTo(u + 4, 3)
-            ctx.lineTo(u + 1.6 + rng() * 0.8, 3 + len)
-            ctx.closePath()
-        }
-        ctx.fill()
-        return
-    }
-    if (style.finish === 'gold') {
-        // Harlequin: gold diagonals with studs where they cross.
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(0, 12, 32, bottom - 12)
-        ctx.clip()
-        ctx.strokeStyle = rgba(trim, 0.32)
-        ctx.lineWidth = 0.8
-        ctx.beginPath()
-        for (let k = -6; k < 6; k++) {
-            ctx.moveTo(k * 16, 12)
-            ctx.lineTo(k * 16 + H, 12 + H * 2)
-            ctx.moveTo(32 - k * 16, 12)
-            ctx.lineTo(32 - k * 16 - H, 12 + H * 2)
-        }
-        ctx.stroke()
-        ctx.fillStyle = rgba(trim, 0.75)
-        for (let v = 12; v < bottom + 16; v += 16) {
-            for (const u of [0, 16, 32]) ctx.fillRect(u - 1, v - 1, 2, 2)
-            for (const u of [8, 24]) ctx.fillRect(u - 1, v + 7, 2, 2)
-        }
-        ctx.restore()
-        emblem(PAL.goldLight, 0.9)
-        // A gold rule and a row of marquee bulbs under the crown.
-        ctx.fillStyle = trim
-        ctx.fillRect(0, 11, 32, 1.2)
-        for (const u of [4, 12, 20, 28]) {
-            const glow = ctx.createRadialGradient(u, 7, 0, u, 7, 4.5)
-            glow.addColorStop(0, 'rgba(255, 236, 160, 0.7)')
-            glow.addColorStop(1, 'rgba(255, 236, 160, 0)')
-            ctx.fillStyle = glow
-            ctx.fillRect(u - 4.5, 2.5, 9, 9)
-            ctx.fillStyle = '#fff3c4'
-            ctx.beginPath()
-            ctx.arc(u, 7, 1.6, 0, Math.PI * 2)
-            ctx.fill()
-        }
-        return
-    }
-    if (style.finish === 'jade') {
-        // Gold-framed panels under a fret border.
-        ctx.strokeStyle = rgba(trim, 0.6)
-        ctx.lineWidth = 1
-        ctx.strokeRect(3.5, 14.5, 25, bottom - 14)
-        ctx.strokeStyle = rgba(trim, 0.25)
-        ctx.strokeRect(6, 17, 20, bottom - 19)
-        ctx.strokeStyle = rgba(trim, 0.85)
-        ctx.lineWidth = 0.9
-        ctx.beginPath()
-        for (let u = 0; u < 32; u += 8) {
-            ctx.moveTo(u, 11)
-            ctx.lineTo(u, 6)
-            ctx.lineTo(u + 6, 6)
-            ctx.lineTo(u + 6, 9)
-            ctx.lineTo(u + 3, 9)
-            ctx.lineTo(u + 3, 11)
-            ctx.lineTo(u + 8, 11)
-        }
-        ctx.stroke()
-        emblem(PAL.gold, 0.85)
-        return
-    }
-    // Space.
-    const cloud = ctx.createRadialGradient(6 + rng() * 20, 16 + rng() * 20, 0, 16, 26, 30)
-    cloud.addColorStop(0, rgba(rng() < 0.5 ? '#b04ad8' : '#3f8fe0', 0.35))
-    cloud.addColorStop(1, 'rgba(0, 0, 0, 0)')
-    ctx.fillStyle = cloud
-    ctx.fillRect(0, 0, 32, bottom)
-    for (let k = 0; k < 16; k++) {
-        ctx.fillStyle = rgba('#ffffff', 0.35 + rng() * 0.6)
-        ctx.beginPath()
-        ctx.arc(rng() * 32, top + rng() * (bottom - top), 0.4 + rng() * 0.7, 0, Math.PI * 2)
-        ctx.fill()
-    }
-    emblem(style.emblem ?? style.pattern, 0.85)
-    for (let k = 0; k < 2; k++) glint(ctx, 3 + rng() * 26, top + 4 + rng() * (bottom - top - 8), 1.8 + rng() * 1.6, '#cfe0ff', 0.9)
-}
-
 /** A zone's floor: pattern by style (its skin) and decor, fogged when not owned. */
 export function drawZoneFloor(p: Painter, zone: ZoneId, look: ZoneLook, decor: number, name: string, skin: SkinId = 'classic') {
     const { ctx } = p
@@ -1030,7 +1128,7 @@ export function drawZoneFloor(p: Painter, zone: ZoneId, look: ZoneLook, decor: n
     const owned = look === 'owned'
     const W = rect.w * 32
     const H = rect.h * 32
-    if (owned) slabSides(p, rect, owned)
+    if (owned) slabSides(p, rect)
     p.top(rect.x, rect.y, 0)
     ctx.save()
     ctx.beginPath()
@@ -1039,20 +1137,17 @@ export function drawZoneFloor(p: Painter, zone: ZoneId, look: ZoneLook, decor: n
     if (owned) {
         if (style.finish) {
             finishFloor(ctx, rect.w, rect.h, style, decor, hashString(zone))
+        } else if (style.kind === 'wood' && zone === 'rooftop') {
+            decking(ctx, rect.w, rect.h, style, hashString(zone))
         } else if (style.kind === 'wood') {
-            woodFloor(ctx, rect.w, rect.h, style, hashString(zone))
-            if (decor >= 2) rug(ctx, 3 * 32 + 4, 1.2 * 32, 2 * 32 - 8, 4.6 * 32, style, decor)
-            if (decor >= 4) {
-                ctx.strokeStyle = rgba(PAL.gold, 0.6)
-                ctx.lineWidth = 1.4
-                ctx.strokeRect(4, 4, W - 8, H - 8)
-            }
+            woodFloor(ctx, rect.w, rect.h, style, hashString(zone), decor)
+            if (decor >= 2 && decor < 5) rug(ctx, 3 * 32 + 4, 1.2 * 32, 2 * 32 - 8, 4.6 * 32, style, decor)
         } else if (style.kind === 'marble') {
             marble(ctx, rect.w, rect.h, style, decor, hashString(zone))
-            if (decor >= 4) rug(ctx, 2 * 32, 2 * 32, 3.4 * 32, 1.6 * 32, style, decor)
         } else {
             carpet(ctx, rect.w, rect.h, style, decor)
         }
+        if (zone === 'rooftop') terraceEdge(ctx, W, H, style, hashString(zone))
         if (style.motif !== 'none') motifs(ctx, rect.w, rect.h, style, style.motif, EMBLEMS[zone])
         // Faint tile grid for click-to-walk.
         ctx.strokeStyle = 'rgba(30, 10, 40, 0.07)'
@@ -1143,70 +1238,26 @@ export function drawZoneFloor(p: Painter, zone: ZoneId, look: ZoneLook, decor: n
         p.reset()
         return
     }
-    // Ambient occlusion along the back edges, where walls stand.
-    const ao = 0.3
-    let g = ctx.createLinearGradient(0, 0, 16, 0)
-    g.addColorStop(0, `rgba(25, 10, 35, ${ao})`)
-    g.addColorStop(1, 'rgba(25, 10, 35, 0)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, 16, H)
-    g = ctx.createLinearGradient(0, 0, 0, 16)
-    g.addColorStop(0, `rgba(25, 10, 35, ${ao})`)
-    g.addColorStop(1, 'rgba(25, 10, 35, 0)')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, W, 16)
+    // The walls' soft shadow on the floor, and a tight dark line where they meet it (a balustrade casts less).
+    for (const [reach, dark] of zone === 'rooftop' ? [[14, 0.22], [5, 0.25]] as const : [[34, 0.34], [9, 0.36]] as const) {
+        for (const along of [true, false]) {
+            const g = along ? ctx.createLinearGradient(0, 0, 0, reach) : ctx.createLinearGradient(0, 0, reach, 0)
+            g.addColorStop(0, `rgba(25, 10, 35, ${dark})`)
+            g.addColorStop(0.4, `rgba(25, 10, 35, ${dark * 0.42})`)
+            g.addColorStop(1, 'rgba(25, 10, 35, 0)')
+            ctx.fillStyle = g
+            ctx.fillRect(0, 0, along ? W : reach, along ? reach : H)
+        }
+    }
     p.reset()
 }
 
-/** The entrance porch: a red carpet with gold edges. */
+/** The entrance porch: a landing level with the floor and two steps down to the street, under a red carpet. */
 export function drawPorch(p: Painter, tiles: { x: number, y: number }[]) {
-    const { ctx } = p
-    const minX = Math.min(...tiles.map(t => t.x))
-    const maxX = Math.max(...tiles.map(t => t.x)) + 1
+    const x = Math.min(...tiles.map(t => t.x))
     const y = tiles[0]!.y
-    const rect = { x: minX, y, w: maxX - minX, h: 1 }
-    // Steps down at the front.
-    for (const [dz, inset] of [[0, 0], [-SLAB / 2, 0.15]] as const) {
-        const [x1, y1] = p.pt(rect.x + inset, y + 1 + inset * 0.6, dz)
-        const [x2, y2] = p.pt(maxX - inset, y + 1 + inset * 0.6, dz)
-        p.reset()
-        ctx.fillStyle = darken(PAL.slab, 0.1)
-        ctx.strokeStyle = INK
-        ctx.lineWidth = 1.2
-        ctx.beginPath()
-        ctx.moveTo(x1, y1)
-        ctx.lineTo(x2, y2)
-        ctx.lineTo(x2, y2 + SLAB / 2)
-        ctx.lineTo(x1, y1 + SLAB / 2)
-        ctx.closePath()
-        ctx.fill()
-        ctx.stroke()
-    }
-    const [rx1, ry1] = p.pt(maxX, y, 0)
-    const [rx2, ry2] = p.pt(maxX, y + 1, 0)
-    ctx.fillStyle = darken(PAL.slab, 0.35)
-    ctx.beginPath()
-    ctx.moveTo(rx1, ry1)
-    ctx.lineTo(rx2, ry2)
-    ctx.lineTo(rx2, ry2 + SLAB)
-    ctx.lineTo(rx1, ry1 + SLAB)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    p.top(rect.x, rect.y, 0)
-    ctx.fillStyle = PAL.slab
-    ctx.fillRect(0, 0, rect.w * 32, 32)
-    ctx.fillStyle = PAL.velvet
-    ctx.fillRect(6, 0, rect.w * 32 - 12, 32)
-    ctx.strokeStyle = PAL.gold
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(8, 0)
-    ctx.lineTo(8, 32)
-    ctx.moveTo(rect.w * 32 - 8, 0)
-    ctx.lineTo(rect.w * 32 - 8, 32)
-    ctx.stroke()
-    p.reset()
+    // The model's street is z = 0, the casino's floor SLAB above it.
+    drawSprite(p, 'rooms/porch', x, y, -SLAB)
 }
 
 /** The soft shadow under every visible zone, on the backdrop. */
@@ -1237,226 +1288,4 @@ export function drawBuildingShadow(p: Painter, rects: Rect[], owned: ReadonlySet
         ctx.fill()
     }
     ctx.restore()
-}
-
-/** The backdrop behind the floor: a warm dusk with soft bokeh lights. */
-export function drawBackdrop(ctx: CanvasRenderingContext2D, size: number) {
-    const g = ctx.createLinearGradient(0, 0, 0, size)
-    g.addColorStop(0, '#4b2f63')
-    g.addColorStop(0.55, '#33224d')
-    g.addColorStop(1, '#1f1633')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, size, size)
-    const glow = ctx.createRadialGradient(size / 2, size * 0.55, 0, size / 2, size * 0.55, size * 0.62)
-    glow.addColorStop(0, 'rgba(255, 166, 92, 0.30)')
-    glow.addColorStop(0.5, 'rgba(240, 110, 120, 0.12)')
-    glow.addColorStop(1, 'rgba(240, 110, 120, 0)')
-    ctx.fillStyle = glow
-    ctx.fillRect(0, 0, size, size)
-    const rng = artRng(7)
-    const colors = ['255, 214, 120', '255, 140, 170', '140, 220, 255', '255, 255, 255']
-    for (let i = 0; i < 46; i++) {
-        const x = rng() * size
-        const y = rng() * size
-        const r = 1.5 + rng() * rng() * 12
-        const c = colors[Math.floor(rng() * colors.length)]!
-        const b = ctx.createRadialGradient(x, y, 0, x, y, r)
-        b.addColorStop(0, `rgba(${c}, ${0.1 + rng() * 0.16})`)
-        b.addColorStop(1, `rgba(${c}, 0)`)
-        ctx.fillStyle = b
-        ctx.beginPath()
-        ctx.arc(x, y, r, 0, Math.PI * 2)
-        ctx.fill()
-    }
-}
-
-// ── walls ──────────────────────────────────────────────────────────────────
-
-export type WallVariant = 'plain' | 'art' | 'window' | 'sconce'
-
-export interface WallLook {
-    zone: ZoneId
-    owned: boolean
-    tall: boolean
-    decor: number
-    variant: WallVariant
-    /** The zone's skin (owned walls only). */
-    skin?: SkinId
-}
-
-export function wallKey(axis: 'x' | 'y', look: WallLook): string {
-    const skin = look.owned && look.skin && look.skin !== 'classic' ? `:${look.skin}` : ''
-    return `wall:${axis}:${look.zone}:${look.owned ? 1 : 0}:${look.tall ? 1 : 0}:${look.owned ? look.decor : 0}:${look.owned ? look.variant : 'plain'}${skin}`
-}
-
-function wallColors(look: WallLook): { base: string, trim: string } {
-    const style = skinStyle(look.zone, look.owned ? look.skin : 'classic')
-    if (!look.owned) return { base: PAL.fogWall, trim: PAL.fogWallDark }
-    // Decor 3 gilds the trim, except on the premium skins (theirs is part of the theme).
-    return { base: style.wall, trim: look.decor >= 3 && !style.finish ? PAL.gold : style.trim }
-}
-
-/** Where a sconce's light sits on a wall segment (local px). */
-export function sconceLight(axis: 'x' | 'y'): { x: number, y: number } {
-    // Middle of the segment's face, about two thirds up the wall.
-    return axis === 'y' ? { x: 16, y: 8 - WALL_TALL + 30 } : { x: -16, y: 8 - WALL_TALL + 30 }
-}
-
-function wallFace(ctx: CanvasRenderingContext2D, look: WallLook, H: number, shade: boolean, seed: number) {
-    const { base, trim } = wallColors(look)
-    if (look.owned && look.tall) {
-        if (look.decor >= 2) {
-            // Wallpaper stripes.
-            for (let u = 0; u < 32; u += 8) {
-                ctx.fillStyle = rgba(lighten(base, 0.2), 0.16)
-                ctx.fillRect(u, 6, 4, H - 12)
-            }
-        }
-        if (look.decor >= 4) {
-            ctx.fillStyle = rgba(trim, 0.35)
-            for (let u = 4; u < 32; u += 8) {
-                for (let v = 14; v < H - 34; v += 12) {
-                    ctx.beginPath()
-                    ctx.arc(u + ((v / 12) % 2) * 4, v, 1.3, 0, Math.PI * 2)
-                    ctx.fill()
-                }
-            }
-        }
-        const style = skinStyle(look.zone, look.skin)
-        if (style.motif !== 'none') wallMotif(ctx, style, base, trim, H, look.variant === 'plain', seed)
-        if (look.decor >= 1) {
-            ctx.fillStyle = rgba(darken(base, 0.25), 0.9)
-            ctx.fillRect(0, H - 30, 32, 24)
-            ctx.strokeStyle = rgba(lighten(base, 0.15), 0.5)
-            ctx.lineWidth = 0.8
-            ctx.strokeRect(4, H - 26, 24, 16)
-            ctx.fillStyle = trim
-            ctx.fillRect(0, H - 31.5, 32, 2.4)
-        }
-        if (look.variant === 'art') {
-            const rng = artRng(seed)
-            ctx.fillStyle = INK
-            roundRect(ctx, 6, 14, 20, 22, 2)
-            ctx.fill()
-            ctx.fillStyle = look.decor >= 3 ? PAL.gold : PAL.woodLight
-            roundRect(ctx, 7, 15, 18, 20, 1.5)
-            ctx.fill()
-            const sky = ctx.createLinearGradient(0, 17, 0, 33)
-            const hues = [['#ffb86b', '#ff6f91'], ['#7dd3fc', '#a78bfa'], ['#fde68a', '#34d399']][Math.floor(rng() * 3)]!
-            sky.addColorStop(0, hues[0]!)
-            sky.addColorStop(1, hues[1]!)
-            ctx.fillStyle = sky
-            ctx.fillRect(9, 17, 14, 16)
-            ctx.fillStyle = rgba(INK, 0.45)
-            ctx.beginPath()
-            ctx.moveTo(9, 33)
-            ctx.lineTo(14, 25)
-            ctx.lineTo(18, 29)
-            ctx.lineTo(23, 22)
-            ctx.lineTo(23, 33)
-            ctx.closePath()
-            ctx.fill()
-            ctx.fillStyle = '#fff6d5'
-            ctx.beginPath()
-            ctx.arc(12, 21, 2, 0, Math.PI * 2)
-            ctx.fill()
-        } else if (look.variant === 'window') {
-            ctx.fillStyle = INK
-            roundRect(ctx, 6.5, 10, 19, 32, 9)
-            ctx.fill()
-            ctx.fillStyle = PAL.cream
-            roundRect(ctx, 7.5, 11, 17, 30, 8)
-            ctx.fill()
-            const night = ctx.createLinearGradient(0, 12, 0, 40)
-            night.addColorStop(0, '#1b2a5e')
-            night.addColorStop(1, '#6b4fa0')
-            ctx.fillStyle = night
-            roundRect(ctx, 9.5, 13, 13, 26, 6.5)
-            ctx.fill()
-            ctx.fillStyle = '#fff6d5'
-            ctx.beginPath()
-            ctx.arc(18, 19, 2.6, 0, Math.PI * 2)
-            ctx.fill()
-            ctx.fillStyle = rgba('#ffffff', 0.8)
-            for (const [sx, sy] of [[12, 17], [14, 27], [20, 31], [11, 34]]) ctx.fillRect(sx!, sy!, 1, 1)
-            ctx.strokeStyle = PAL.cream
-            ctx.lineWidth = 1.2
-            ctx.beginPath()
-            ctx.moveTo(16, 13)
-            ctx.lineTo(16, 39)
-            ctx.moveTo(9.5, 26)
-            ctx.lineTo(22.5, 26)
-            ctx.stroke()
-        } else if (look.variant === 'sconce') {
-            ctx.fillStyle = INK
-            roundRect(ctx, 12.5, 24, 7, 12, 3)
-            ctx.fill()
-            ctx.fillStyle = PAL.gold
-            roundRect(ctx, 13.5, 25, 5, 10, 2.5)
-            ctx.fill()
-            ctx.fillStyle = PAL.cream
-            ctx.fillRect(15, 18, 2, 7)
-            ctx.fillStyle = '#ffd23f'
-            ctx.beginPath()
-            ctx.ellipse(16, 16, 1.8, 3, 0, 0, Math.PI * 2)
-            ctx.fill()
-        }
-        // Skirting board.
-        ctx.fillStyle = darken(base, 0.45)
-        ctx.fillRect(0, H - 6, 32, 6)
-        // Crown.
-        ctx.fillStyle = trim
-        ctx.fillRect(0, 0, 32, 3)
-    } else if (look.tall) {
-        ctx.fillStyle = 'rgba(0,0,0,0.12)'
-        ctx.fillRect(0, H - 6, 32, 6)
-    } else {
-        // Low partition: a panel line.
-        ctx.strokeStyle = rgba(lighten(base, 0.2), 0.5)
-        ctx.lineWidth = 0.8
-        ctx.strokeRect(3, 4, 26, H - 8)
-    }
-    if (shade) {
-        ctx.fillStyle = 'rgba(25, 10, 35, 0.22)'
-        ctx.fillRect(-1, -1, 34, H + 2)
-    }
-}
-
-/**
- * One wall segment. Axis 'y': along gx on the line gy = 0, from gx 0 to 1,
- * thickness behind (gy < 0). Axis 'x': along gy on gx = 0, from gy 0 to 1.
- */
-export function drawWall(p: Painter, axis: 'x' | 'y', look: WallLook, seed: number) {
-    const { ctx } = p
-    const H = look.tall ? WALL_TALL : WALL_LOW
-    const { base, trim } = wallColors(look)
-    const cols = faceColors(base, 0.1)
-    if (axis === 'y') {
-        p.box(0, -WALL_T, 0, 1, WALL_T, H, cols, { shine: false })
-        p.faceY(0, 0, H)
-        wallFace(ctx, look, H, false, seed)
-        p.reset()
-    } else {
-        p.box(-WALL_T, 0, 0, WALL_T, 1, H, cols, { shine: false })
-        p.faceX(0, 1, H)
-        wallFace(ctx, look, H, true, seed)
-        p.reset()
-    }
-    // Cap rail.
-    const capCols = look.owned && !look.tall ? faceColors(look.decor >= 3 ? PAL.gold : PAL.woodLight) : faceColors(trim, 0.12)
-    if (axis === 'y') p.box(0, -WALL_T - 0.03, H, 1, WALL_T + 0.06, look.tall ? 4 : 4, capCols, { lineWidth: 1.2 })
-    else p.box(-WALL_T - 0.03, 0, H, WALL_T + 0.06, 1, 4, capCols, { lineWidth: 1.2 })
-}
-
-/** A pillar where walls meet or end. Centred on the vertex. */
-export function drawPillar(p: Painter, look: WallLook) {
-    const H = (look.tall ? WALL_TALL : WALL_LOW) + 6
-    const { base, trim } = wallColors(look)
-    const s = 0.13
-    p.box(-s, -s, 0, s * 1.4, s * 1.4, H, faceColors(darken(base, 0.12), 0.12))
-    p.box(-s - 0.03, -s - 0.03, H, s * 1.4 + 0.06, s * 1.4 + 0.06, 4, faceColors(look.owned ? trim : PAL.fogWallDark, 0.12), { lineWidth: 1.2 })
-}
-
-export function wallHeight(tall: boolean): number {
-    return tall ? WALL_TALL + 6 : WALL_LOW + 6
 }

@@ -22,7 +22,7 @@ function statusOf(slug: string): Status {
     const running = tycoon.queue.value.find(c => c.kind === 'game' && c.id === slug)
     if (running && level === 0) return { kind: 'building', progress: 1 - running.leftMs / running.total, leftMs: running.leftMs }
     if (level >= 1) return { kind: 'built', level, stored: tycoon.storedGames.value.includes(slug) }
-    const needs = findTycoonGame(slug) ? gameUnlockLevel(slug) : 1
+    const needs = findTycoonGame(slug) ? gameUnlockLevel(slug, tycoon.legacy.value) : 1
     if (needs > tycoon.level.value.level) return { kind: 'locked', level: needs }
     return { kind: 'open' }
 }
@@ -31,7 +31,7 @@ function statusOf(slug: string): Status {
 const groups = computed(() => {
     const games = TYCOON_GAMES.map(g => GAMES.find(game => game.slug === g.slug)).filter(g => !!g)
     const kind = (slug: string) => statusOf(slug).kind
-    const locked = games.filter(g => kind(g.slug) === 'locked').sort((a, b) => gameUnlockLevel(a.slug) - gameUnlockLevel(b.slug))
+    const locked = games.filter(g => kind(g.slug) === 'locked').sort((a, b) => gameUnlockLevel(a.slug, tycoon.legacy.value) - gameUnlockLevel(b.slug, tycoon.legacy.value))
     const list = [
         { id: 'yours', name: 'Your games', icon: Check, color: '#3fd25a', games: games.filter(g => kind(g.slug) === 'built' || kind(g.slug) === 'building') },
         { id: 'open', name: 'Ready to build', icon: HardHat, color: '#ff9f1c', games: games.filter(g => kind(g.slug) === 'open') },

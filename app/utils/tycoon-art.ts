@@ -1,5 +1,5 @@
 import type { Component } from 'vue'
-import { Castle, Cherry, Crown, DoorClosed, Gem, HardHat, LayoutGrid, LockOpen, Megaphone, ScrollText, Spade, Sparkles, Store, Users, Vault, Wine } from 'lucide-vue-next'
+import { Building2, Castle, Cherry, Crown, DoorClosed, Gem, HardHat, LayoutGrid, LockOpen, Megaphone, ScrollText, Spade, Sparkles, Store, Users, Vault, Wine } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
 import { findDecor, placedSpecials, specialBonus, type DecorType } from '#shared/decor'
 import { ZONE_RECTS } from '#shared/floor/layout'
@@ -15,7 +15,7 @@ import CasinoCoinIcon from '~/components/casino/CoinIcon.vue'
 
 /** The hand-drawn pictures of TycoonIllo (zones, upgrades, gem shop items). */
 export type IlloName =
-    | 'backroom' | 'main' | 'pit' | 'lounge' | 'highlimit' | 'penthouse'
+    | 'backroom' | 'main' | 'pit' | 'lounge' | 'highlimit' | 'penthouse' | 'rooftop'
     | 'cage' | 'marketing' | 'hospitality' | 'crew'
     | 'rush' | 'builder' | 'golden' | 'wardrobe'
     | 'dice' | 'cherry' | 'bigwin' | 'cards' | 'coins' | 'visit' | 'chest'
@@ -38,7 +38,8 @@ const ZONE_ART: Record<string, { icon: Component, color: string }> = {
     pit: { icon: Spade, color: '#22c55e' },
     lounge: { icon: Cherry, color: '#ec4899' },
     highlimit: { icon: Crown, color: '#8b5cf6' },
-    penthouse: { icon: Castle, color: '#eab308' }
+    penthouse: { icon: Castle, color: '#eab308' },
+    rooftop: { icon: Building2, color: '#38bdf8' }
 }
 
 const UPGRADE_ART: Record<string, { icon: Component, color: string }> = {
@@ -331,13 +332,13 @@ export function buildEffects(kind: BuildKind, id: string, level: number, state: 
             icon: CasinoCoinIcon,
             text: `${built ? '' : '+'}${formatCoins(earns)}/h`,
             // By its seats: a three-seat machine earns half again what a two-seat one does at the same level.
-            title: `${built ? 'This game adds' : 'Once built, this game adds'} about ${formatCoins(earns)} coins an hour to your cage (${seatsOf(id, at)} seats)`,
+            title: `${built ? 'This game adds' : 'Once built, this game adds'} about ${formatCoins(earns)} coins an hour to your cage (${seatsOf(id, at, state?.legacy)} seats)`,
             color: '#ffc93a'
         }]
     }
     switch (id) {
         case 'cage':
-            return [{ icon: Vault, text: `${formatCoins(cageCapacity(next), true)}`, title: `The cage holds ${formatCoins(cageCapacity(next))} coins (now ${formatCoins(cageCapacity(level))})`, color: '#ffc93a' }]
+            return [{ icon: Vault, text: `${formatCoins(cageCapacity(next, state?.legacy), true)}`, title: `The cage holds ${formatCoins(cageCapacity(next, state?.legacy))} coins (now ${formatCoins(cageCapacity(level, state?.legacy))})`, color: '#ffc93a' }]
         case 'marketing': {
             const unlock = unlockedAt(next)
             return [
@@ -428,7 +429,7 @@ export function buildStats(kind: BuildKind, id: string, level: number, state: St
         const gameNext = Math.max(gameNow, gameIncomePerHour(after, id, next, now))
         return [
             // One income number, the same one the tile's badge shows; the casino total lives in the HUD.
-            { icon: CasinoCoinIcon, label: 'This game earns', now: level > 0 ? `${formatCoins(gameNow)}/h` : null, next: `${formatCoins(gameNext)}/h`, trend: Math.sign(Math.round(gameNext - gameNow)), color: '#ffc93a', title: `Coins an hour this game brings into your cage on average, now and after this step: it earns by its seats (${seatsOf(id, Math.max(1, level))} now)` },
+            { icon: CasinoCoinIcon, label: 'This game earns', now: level > 0 ? `${formatCoins(gameNow)}/h` : null, next: `${formatCoins(gameNext)}/h`, trend: Math.sign(Math.round(gameNext - gameNow)), color: '#ffc93a', title: `Coins an hour this game brings into your cage on average, now and after this step: it earns by its seats (${seatsOf(id, Math.max(1, level), state.legacy)} now)` },
             { icon: Users, label: 'Guests / seats', now: `${visitorCount(before, now)}/${floorSeats(before)}`, next: `${visitorCount(after, now)}/${floorSeats(after)}`, color: '#7dd3fc', title: 'Guests on your floor on average / seats. Every level adds a seat and makes guests there spend more. Marketing and ads bring more guests; Hospitality, specials and wealth ads richer ones.' },
             // The top levels draw richer guests: the whole mix, up and down.
             ...(richerStep(kind, level) ? tierRows(before, after, now) : [])
@@ -436,7 +437,7 @@ export function buildStats(kind: BuildKind, id: string, level: number, state: St
     }
     switch (id as UpgradeId) {
         case 'cage':
-            return [{ icon: Vault, label: 'Cage holds', now: formatCoins(cageCapacity(level)), next: formatCoins(cageCapacity(next)), color: '#ffc93a' }]
+            return [{ icon: Vault, label: 'Cage holds', now: formatCoins(cageCapacity(level, state?.legacy)), next: formatCoins(cageCapacity(next, state?.legacy)), color: '#ffc93a' }]
         case 'marketing': {
             const unlock = unlockedAt(next)
             const after = state ? withUpgrade(state, 'marketing', next) : null

@@ -113,6 +113,7 @@ const scene = computed<FloorScene | null>(() => {
             occupancy: null
         }
     })
+    const look = v.look ?? roomLook(v.level ?? levelForXp(Math.floor(v.value / XP_CHIPS)))
     return {
         zones,
         plots,
@@ -120,7 +121,9 @@ const scene = computed<FloorScene | null>(() => {
         // The cage is the owner's: drawn empty.
         cage: { fill: 0, stored: 0 },
         // Their room look follows their casino level (older payloads: worked out from the casino's value).
-        decor: v.look ?? roomLook(v.level ?? levelForXp(Math.floor(v.value / XP_CHIPS))),
+        decor: look,
+        // Its upgrade level is private: the cashier dresses like the rooms.
+        cageLevel: look,
         guestsPerHour: 0,
         visitors: v.floor?.visitors ?? { ...emptyCounts(), tourist: v.visitors },
         queue: v.floor?.turnedAway ?? v.queue,
@@ -128,7 +131,8 @@ const scene = computed<FloorScene | null>(() => {
         rush: false,
         player: { name: session.player.value?.name ?? 'You', image: session.player.value?.image ?? null, avatar: tycoon.state.value?.cosmetics?.avatar ?? null },
         owner: { name: v.owner.name, image: v.owner.image, avatar: v.owner.avatar ?? null },
-        clockOffset: offset.value
+        clockOffset: offset.value,
+        city: v.city
     }
 })
 
@@ -310,7 +314,7 @@ useHead({ title: () => ownerName.value ? `${ownerName.value}'s casino` : 'Visiti
           <p class="g-title truncate text-xl leading-6">{{ infoGame?.name ?? info.slug }}<template v-if="info.level"> · Lv {{ info.level }}</template></p>
           <p v-if="info.level" class="mt-1 flex items-center gap-2">
             <TycoonPips :level="info.level" :max="MAX_LEVEL" size="md" />
-            <span class="g-num flex items-center gap-1 text-sm text-[#9fd7ff]" title="Seats"><Users class="size-3.5" :stroke-width="3" />{{ seatsOf(info.slug, info.level) }}</span>
+            <span class="g-num flex items-center gap-1 text-sm text-[#9fd7ff]" title="Seats"><Users class="size-3.5" :stroke-width="3" />{{ seatsOf(info.slug, info.level, { city: visit?.city ?? 'polynux', perks: {}, done: [] }) }}</span>
           </p>
           <p v-else class="mt-1 flex items-center gap-1.5 text-sm text-[var(--g-muted)]"><Lock class="size-3.5" :stroke-width="3" />Not built yet</p>
           <p v-if="infoZone" class="mt-0.5 truncate text-xs text-[var(--g-muted)]">{{ infoZone.name }}</p>

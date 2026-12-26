@@ -143,6 +143,7 @@ export interface NotableGuest {
 //   moods averaged out (no luck): prices, rewards and previews read it.
 
 import type { SpecialBonus } from './decor'
+import { modsOf, type LegacyView } from './legacy'
 import { COIN_UNITS, fromUnits } from './money'
 import { activeCampaigns, CAMPAIGNS, campaignBlocker, campaignEffect, campaignOf, campaignsOf, findCampaign, seatsOf, TYCOON_GAMES, ZONES, type CampaignId, type RunningCampaignRef, type UpgradeId, type ZoneId } from './tycoon'
 
@@ -201,8 +202,10 @@ export const VISITOR_MODEL = {
     hospitalityPrestige: 0.03,
     /** The door's limit: Tourists take at most this share of the seats. */
     touristShare: 1 / 3,
-    /** A gem rush multiplies what guests spend. */
-    rush: 2
+    /** A gem rush multiplies what guests spend … */
+    rush: 2,
+    /** … and adds at most this many coins an hour: what its dearest price (RUSH_MAX_GEMS) is worth, so it never beats converting. */
+    rushExtra: 40_000
 }
 
 /** House rules unlock one at a time, each with a zone (in this order). */
@@ -228,6 +231,8 @@ export interface FloorView {
      * drawn with. They bring no extra crowd. Missing = none.
      */
     specials?: SpecialBonus
+    /** The World Tour: the city's house style and the perks. Missing = the home town, no perks. */
+    legacy?: LegacyView | null
 }
 
 export function emptyCounts(): VisitorCounts {
@@ -298,8 +303,9 @@ export function rulesOf(view: Pick<FloorView, 'zones' | 'games' | 'rules'>): Hou
  * Backroom and game level (multiplied, so each step lifts the odds alike), and
  * × an exclusive door's pull when the rules say so.
  */
-export function prestige(view: Pick<FloorView, 'zones' | 'games' | 'upgrades' | 'rules'>): number {
+export function prestige(view: Pick<FloorView, 'zones' | 'games' | 'upgrades' | 'rules' | 'legacy'>): number {
     const m = VISITOR_MODEL
+    const mods = modsOf(view.legacy)
     const zones = zonesOf(view).filter(zone => zoneIndex(zone) > 0).length
     const door = view.rules ? rulesOf(view).door : 'open'
     let machines = 1
@@ -307,24 +313,33 @@ export function prestige(view: Pick<FloorView, 'zones' | 'games' | 'upgrades' | 
         const level = Math.min(5, Math.floor(view.games[game.slug] ?? 0))
         if (level >= 1) machines *= 1 + (m.levelPrestige[level - 1] ?? 0)
     }
-    return (1 + m.hospitalityPrestige) ** Math.max(0, view.upgrades.hospitality ?? 0)
+    return mods.prestige * (1 + m.hospitalityPrestige * mods.hospitality) ** Math.max(0, view.upgrades.hospitality ?? 0)
         * (1 + m.prestigeZone) ** zones * machines
         * (door === 'limit' ? m.doorPrestige.limit : door === 'closed' ? m.doorPrestige.closed : 1)
 }
 
 /** Share of arrivals per tier, 0..1 (locked tiers 0). */
-export function tierOdds(view: Pick<FloorView, 'zones' | 'games' | 'upgrades' | 'campaign' | 'campaigns' | 'rules' | 'specials'>, at?: number): VisitorCounts {
+export function tierOdds(view: Pick<FloorView, 'zones' | 'games' | 'upgrades' | 'campaign' | 'campaigns' | 'rules' | 'specials' | 'legacy'>, at?: number): VisitorCounts {
     const zones = zonesOf(view)
+    const mods = modsOf(view.legacy)
     const wealth = wealthAt(view, at)
     // The specials draw richer guests, not more of them: they lift the tier odds only.
     const p = prestige(view) * wealth.prestige * (1 + Math.max(0, view.specials?.prestige ?? 0))
-    const weights = VISITOR_TIERS.map((tier, k) => (tier.unlockZone === null || zones.includes(tier.unlockZone)
-        ? VISITOR_MODEL.weights[k]! * p ** k * (k === 3 ? wealth.whales : 1)
+    const weights = VISITOR_TIERS.map((tier, k) => (tierOpen(tier, zones, mods.tiersEarly)
+        ? VISITOR_MODEL.weights[k]! * p ** k * (k === 3 ? wealth.whales * mods.whales : k === 0 ? mods.tourists : 1)
         : 0))
     const sum = weights.reduce((a, b) => a + b, 0)
     const odds = emptyCounts()
     VISITOR_TIER_IDS.forEach((id, k) => { odds[id] = weights[k]! / sum })
     return odds
+}
+
+/** Whether a tier visits: its room is open, or the casino is `early` rooms short of it (the perk, or a city where everyone comes). */
+function tierOpen(tier: VisitorTierDef, zones: readonly string[], early: number): boolean {
+    if (tier.unlockZone === null || zones.includes(tier.unlockZone)) return true
+    if (early <= 0) return false
+    const reached = Math.max(0, ...zones.map(zoneIndex))
+    return zoneIndex(tier.unlockZone) - reached <= early
 }
 
 /** The wealth campaigns running at `at`, combined: prestige × and Whale odds × (both 1 without). */
@@ -368,13 +383,14 @@ interface Prepared {
 
 function prepare(view: FloorView, at?: number): Prepared {
     const m = VISITOR_MODEL
+    const mods = modsOf(view.legacy)
     const rules = rulesOf(view)
     const factors: number[] = []
     for (const game of TYCOON_GAMES) {
         const level = Math.min(5, Math.floor(view.games[game.slug] ?? 0))
         if (level < 1) continue
         const factor = m.levelSpend[level - 1] ?? 1
-        for (let i = seatsOf(game.slug, level); i > 0; i--) factors.push(factor)
+        for (let i = seatsOf(game.slug, level, view.legacy); i > 0; i--) factors.push(factor)
     }
     factors.sort((a, b) => b - a)
     const seats = factors.length
@@ -391,14 +407,14 @@ function prepare(view: FloorView, at?: number): Prepared {
     cumulativeOthers[2] = 1
     // A better casino (prestige, wealth ads included) draws more guests; Marketing too.
     const p = prestige(view) * wealthAt(view, at).prestige
-    const idle = seats * m.fill * p ** m.fillPrestige * (1 + m.smallFloor * m.smallSeats / (m.smallSeats + seats))
-        * (1 + m.brand * Math.max(0, view.upgrades.marketing ?? 0)) * (1 + m.hospitalityCrowd * Math.max(0, view.upgrades.hospitality ?? 0))
+    const idle = mods.crowd * seats * m.fill * p ** m.fillPrestige * (1 + m.smallFloor * m.smallSeats / (m.smallSeats + seats))
+        * (1 + m.brand * Math.max(0, view.upgrades.marketing ?? 0)) * (1 + m.hospitalityCrowd * mods.hospitality * Math.max(0, view.upgrades.hospitality ?? 0))
     // Guests ads each bring their own share of the seats, so only all of them together fill the floor.
     const crowd = idle + seats * adsAt(view, at)
     return {
         odds: list,
         cumulative,
-        spends: VISITOR_TIERS.map(tier => tier.spend * (1 + Math.max(0, view.specials?.spend ?? 0))),
+        spends: VISITOR_TIERS.map(tier => tier.spend * mods.spend * (1 + Math.max(0, view.specials?.spend ?? 0))),
         seatFactor: seats > 0 ? factors.reduce((a, b) => a + b, 0) / seats : 1,
         seats,
         crowd,
@@ -479,6 +495,11 @@ function whalesAt(p: Prepared, seed: number, tick: number): Omit<WhaleStay, 'spe
     return here
 }
 
+/** What a rush makes of `gross` coins an hour, as a factor. */
+function rushFactor(p: Prepared, gross: number): number {
+    return p.rush > 1 && gross > 0 ? 1 + Math.min(p.rush - 1, VISITOR_MODEL.rushExtra / gross) : 1
+}
+
 function roll(p: Prepared, seed: number, tick: number): TickRoll {
     const seatedBy = [0, 0, 0, 0]
     const byTier = [0, 0, 0, 0]
@@ -495,7 +516,7 @@ function roll(p: Prepared, seed: number, tick: number): TickRoll {
         seatedBy[3]!++
         byTier[3]! += spend
         gross += spend
-        whaleStays.push({ ...whale, spend: spend * p.rush })
+        whaleStays.push({ ...whale, spend })
     }
     const n = Math.max(0, Math.round(p.crowd * (1 - p.odds[3]!) * moodAt(seed, tick)))
     for (let i = 0; i < n; i++) {
@@ -515,15 +536,17 @@ function roll(p: Prepared, seed: number, tick: number): TickRoll {
         byTier[k]! += p.spends[k]! * p.seatFactor
         gross += p.spends[k]! * p.seatFactor
     }
+    const rush = rushFactor(p, gross)
+    if (rush > 1) for (const whale of whaleStays) whale.spend *= rush
     return {
         visitors: { tourist: seatedBy[0]!, regular: seatedBy[1]!, highroller: seatedBy[2]!, whale: seatedBy[3]! },
         seated,
         turnedAway: away,
         gross,
-        rate: gross * p.rush,
+        rate: gross * rush,
         whales: seatedBy[3]!,
         whaleStays,
-        byTier: byTier.map(v => v * p.rush)
+        byTier: byTier.map(v => v * rush)
     }
 }
 
@@ -556,7 +579,7 @@ function fluid(p: Prepared, n: number): Fluid {
     // Guests spread over the seats.
     let gross = 0
     for (let k = 0; k < 4; k++) gross += p.spends[k]! * (visitors[k]! * p.seatFactor)
-    return { visitors, seated, turnedAway: Math.max(0, n - seated), gross, rate: gross * p.rush }
+    return { visitors, seated, turnedAway: Math.max(0, n - seated), gross, rate: gross * rushFactor(p, gross) }
 }
 
 /** Mood points averaged by the expectation (midpoints of equal slices of each uniform spread). */
@@ -719,7 +742,7 @@ export function tierShift(before: FloorView, after: FloorView, at?: number): Tie
     const open = zonesOf(after)
     const shifts: TierShift[] = []
     for (const tier of VISITOR_TIERS) {
-        if (tier.unlockZone === null || open.includes(tier.unlockZone)) {
+        if (tier.unlockZone === null || tierOpen(tier, open, modsOf(after.legacy).tiersEarly)) {
             shifts.push({ id: tier.id, now: tierOdds(before, at)[tier.id], next: tierOdds(after, at)[tier.id], from: null })
             continue
         }

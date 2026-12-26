@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChartArea, ChartNoAxesColumn, Hammer, LayoutGrid, ListChecks, Megaphone, RotateCcw, ScrollText, Shirt, Sofa, Sparkles, Star, Store, Timer, Trophy, Users, Volume2, VolumeX, Zap } from 'lucide-vue-next'
+import { ChartArea, ChartNoAxesColumn, Globe, Hammer, LayoutGrid, ListChecks, Megaphone, RotateCcw, ScrollText, Shirt, Sofa, Sparkles, Star, Store, Timer, Trophy, Users, Volume2, VolumeX, Zap } from 'lucide-vue-next'
 import { formatCoins, formatCoinsExact } from '#shared/money'
 import { findZone, type ZoneId } from '#shared/tycoon'
 
@@ -7,7 +7,7 @@ import { findZone, type ZoneId } from '#shared/tycoon'
  * Everything laid over the floor: the resource bar and the cage jar up top,
  * the construction rings on the right and the round action buttons below.
  */
-const emit = defineEmits<{ build: [], games: [], cage: [], shop: [], zone: [id: ZoneId], popover: [open: boolean], campaigns: [], missions: [], level: [], decor: [], stars: [] }>()
+const emit = defineEmits<{ build: [], games: [], cage: [], shop: [], zone: [id: ZoneId], popover: [open: boolean], campaigns: [], missions: [], level: [], decor: [], stars: [], tour: [] }>()
 const tycoon = useTycoon()
 const casinoStats = useCasinoStats()
 const { coins } = useCasinoSession()
@@ -198,6 +198,13 @@ function openGames() {
 }
 const buildCount = computed(() => tycoon.startable.value.length)
 
+// The World Tour: from the Penthouse on, or for good once a casino was sold. It calls when the casino is finished.
+const tour = computed(() => {
+    const s = state.value
+    if (!s || !(s.legacy?.sold || s.zones.includes('penthouse'))) return null
+    return { progress: s.progress, ready: s.progress >= 1 && !s.constructions.length }
+})
+
 // Tapping a construction ring opens its skip popover.
 const skipFor = ref<string | null>(null)
 const skipItem = computed(() => tycoon.queue.value.find(c => `${c.kind}:${c.id}` === skipFor.value) ?? null)
@@ -231,12 +238,12 @@ useEventListener('keydown', (event: KeyboardEvent) => {
         <span class="res-pill relative" data-pill="coins" title="Coins: for betting. Your cashier cage fills them">
           <span v-if="coinLand" :key="coinLand" class="coin-land pointer-events-none absolute -inset-[2px] rounded-full" />
           <CasinoCoinIcon :key="coinPop" class="res-icon z-[1]" :class="coinPop ? 'g-pop' : ''" />
-          <TycoonCounter :value="shownCoins" class="g-num text-[15px] sm:text-lg" />
+          <TycoonCounter :value="shownCoins" fit class="g-num text-[15px] sm:text-lg" />
           <span v-for="f in floaters.filter(x => x.currency === 'coins')" :key="f.id" class="floater g-num pointer-events-none absolute top-full left-7 text-base whitespace-nowrap text-[#ffe066] [text-shadow:0_2px_0_rgb(0_0_0/0.55),0_0_10px_rgb(255_196_40/0.8)]">+{{ formatCoins(f.amount) }}</span>
         </span>
         <span class="res-pill relative" data-pill="chips" data-tip="chips" title="Chips: your winnings. Build with them or bet them">
           <CasinoChipIcon :key="chipPop" class="res-icon" :class="chipPop ? 'g-pop' : ''" />
-          <TycoonCounter :value="tycoon.chips.value" class="g-num text-[15px] sm:text-lg" />
+          <TycoonCounter :value="tycoon.chips.value" fit class="g-num text-[15px] sm:text-lg" />
           <span v-for="f in floaters.filter(x => x.currency === 'chips')" :key="f.id" class="floater g-num pointer-events-none absolute top-full left-7 text-base whitespace-nowrap text-white [text-shadow:0_2px_0_rgb(0_0_0/0.55),0_0_10px_rgb(255_196_40/0.8)]">+{{ formatCoins(f.amount) }}</span>
         </span>
 
@@ -502,6 +509,21 @@ useEventListener('keydown', (event: KeyboardEvent) => {
       </TycoonRing>
       <span v-if="tycoon.claimable.value" class="dot g-num grid min-w-6 place-items-center px-1 text-xs leading-none" :class="reducedMotion ? '' : 'g-bounce'">{{ tycoon.claimable.value }}</span>
     </button>
+    <!-- The World Tour: how far this casino is from sold. -->
+    <button
+      v-if="tour"
+      type="button"
+      class="missions pointer-events-auto relative ml-2 grid size-[60px] shrink-0 place-items-center rounded-[22px] transition-transform active:scale-95"
+      :class="tour.ready ? 'missions-ready' : ''"
+      :title="tour.ready ? 'World Tour: your casino is finished. Sell it and open one in another city' : `World Tour: finish your casino to sell it (${Math.floor(tour.progress * 100)}% built)`"
+      aria-label="World Tour"
+      @click="emit('tour')"
+    >
+      <TycoonRing :progress="tour.progress" :size="50" :stroke="4.5" color="#7dd3fc">
+        <span class="grid size-9 place-items-center rounded-full bg-[#4aa6ff] shadow-[inset_0_2px_0_rgb(255_255_255/0.35)]"><Globe class="size-5 text-white drop-shadow-[0_1.5px_0_rgb(0_0_0/0.35)]" :stroke-width="2.75" /></span>
+      </TycoonRing>
+      <span v-if="tour.ready" class="dot" :class="reducedMotion ? '' : 'g-bounce'">!</span>
+    </button>
 
 
     </div>
@@ -552,7 +574,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
       <button type="button" data-tip="games" class="action" aria-label="Games" @click="openGames">
         <span class="g-btn g-blue size-14 rounded-full"><LayoutGrid class="size-6" :stroke-width="2.75" /></span>
         <span class="action-label">Games</span>
-        <span v-if="gamesDot" class="dot" />
+        <span v-if="gamesDot" class="dot">!</span>
       </button>
       <button type="button" data-tip="build" class="action" aria-label="Build" @click="emit('build')">
         <span class="g-btn g-green size-[72px] rounded-full"><Hammer class="size-8" :stroke-width="2.75" /></span>

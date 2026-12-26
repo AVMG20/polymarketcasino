@@ -1,106 +1,101 @@
 <script setup lang="ts">
 import '~/assets/css/live-table.css'
-import { ChevronDown, DoorOpen, Eye, Hammer, Loader2, MessageCircle, Trophy, Volume2, VolumeX } from 'lucide-vue-next'
-import { Button } from '@/components/ui/button'
+import { ChevronRight, DoorOpen, Eye, Hammer, Loader2, MessageCircle, Trophy, Volume2, VolumeX } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
 import { formatCoins } from '#shared/money'
 import type { ScoreEntry } from '#shared/tables/protocol'
-import type { WinShow } from '~/components/game/WinBurst.vue'
 import type { TableClock, TableFeedItem } from '~/composables/useLiveTable'
+import type { TableSlug, ViewName } from '~/utils/live-table/camera'
+import type { TableStage } from '~/utils/live-table/stage'
+import { GAME_EMBED } from '~/utils/game-embed'
 
 /**
- * The page around a live table: the felt (the game's own stage or canvas)
- * with the control band under it on the same wooden rail, and a column with
- * the table chat and the session scoreboard beside it on a wide screen,
- * folded up under it on a phone. The player's own win bursts over the felt.
+ * A live table: the scene across the whole screen under the game bar, the dealer's line by their head, the controls
+ * in a dock at your side of the table, and the chat with the session's score in a drawer that stays shut until you
+ * want it. The dock keeps the tallest height it has had, so the table never jumps between betting and playing.
  */
-const props = defineProps<{
-    slug: string
+const props = withDefaults(defineProps<{
+    slug: TableSlug
     connected: boolean
-    message: string
     clock: TableClock
-    /** Sends a chat line; returns whether it went out. */
-    sendChat: (text: string) => boolean
+    /** What the dealer says. */
+    say: string
+    /** What to do now, in the dock. */
+    prompt: string
+    /** The prompt is good or bad news. */
+    tone?: '' | 'win' | 'lose' | 'turn'
+    /** Your decision is on the clock: the last seconds get loud. */
+    hurry?: boolean
+    focus?: 'table' | 'hero' | 'dealer'
+    /** A thud through the table (a bust): bump it to feel it. */
+    thud?: number
     watching: number
     seated: boolean
     leaving: boolean
-    /** First open seat, for the band's sit button; null when the table is full. */
+    /** First open seat, for the dock's sit button; null when the table is full. */
     openSeat: number | null
-    feed: TableFeedItem[]
-    scoreboard: ScoreEntry[]
-    /** The felt's colour, for the band's touch spots. */
-    tone?: 'green' | 'red' | 'blue' | 'teal'
     /** Taking a seat needs the game built; anyone can watch. */
     canSit?: boolean
     /** Seats taken, for the watching panel. */
     players?: number
-    /** The player's own win, for the burst over the felt. */
-    win?: WinShow | null
-    /** Hides the chat and session column (a single-player table). */
-    solo?: boolean
-    /** The felt's width over its height, to size the table to the screen. */
-    aspect?: number
-}>()
-defineEmits<{ leave: [], sit: [seat: number], build: [] }>()
+    feed: TableFeedItem[]
+    scoreboard: ScoreEntry[]
+    /** Sends a chat line; returns whether it went out. */
+    sendChat: (text: string) => boolean
+}>(), { tone: '', focus: 'table', thud: 0, players: 0 })
+const emit = defineEmits<{ leave: [], sit: [seat: number], build: [], stage: [stage: TableStage | null], change: [], view: [view: ViewName] }>()
+
 const sound = useTableSound()
+sound.ambience()
+const embed = inject(GAME_EMBED, null)
+const session = useCasinoSession()
+const tycoon = useTycoon()
 const name = computed(() => findGame(props.slug)?.name ?? 'this table')
 
-// The felt and the whole control band fit the height of the screen (the
-// overlay or the page): the felt's width follows the room left above the band,
-// measured, since the band grows with the controls (seated, side bets).
-// Whatever room is left beside it goes to the chat column.
-const tableEl = ref<HTMLElement | null>(null)
-const bandEl = ref<HTMLElement | null>(null)
-/** Height (px) the felt may take; null until measured. */
-const feltRoom = ref<number | null>(null)
-/**
- * The tallest the band has been in this layout (seated or not, this width).
- * The band holds that height, so the felt keeps its size from betting to
- * playing instead of jumping with every change of controls.
- */
-const bandHold = ref(0)
-const holding = ref(false)
+// ─── the room fills what the page's bars leave ────────────────────────────────
+const anchor = ref<HTMLElement | null>(null)
+const dockEl = ref<HTMLElement | null>(null)
+const top = ref(56)
+/** Height the dock takes off the scene, and the height it holds. */
+const covered = ref(150)
+const held = ref(0)
+/** A phone on its side: the dock stands beside the table instead of under it. */
+const beside = ref(false)
 let heldFor = ''
 let observer: ResizeObserver | null = null
 
-function scrollerOf(el: HTMLElement): HTMLElement | null {
-    for (let node = el.parentElement; node; node = node.parentElement) {
-        if (/(auto|scroll)/.test(getComputedStyle(node).overflowY)) return node
-    }
-    return null
-}
-
 function measure() {
-    const table = tableEl.value
-    const band = bandEl.value
-    if (!table || !band) return
-    const scroller = scrollerOf(table)
-    const rect = table.getBoundingClientRect()
-    // The table's top within the scrolled content, and the height of the window onto it.
-    const top = scroller ? rect.top - scroller.getBoundingClientRect().top + scroller.scrollTop : rect.top + window.scrollY
-    const viewH = scroller ? scroller.clientHeight : window.innerHeight
-    const layout = `${props.seated}|${props.connected}|${window.innerWidth}|${viewH}`
+    let y = 0
+    // Offsets, not rects: the overlay may still be zooming in.
+    for (let el = anchor.value; el; el = el.offsetParent as HTMLElement | null) {
+        if (getComputedStyle(el).position === 'fixed') break
+        y += el.offsetTop
+    }
+    top.value = Math.max(0, y)
+    beside.value = window.innerHeight < 520 && window.innerWidth > window.innerHeight * 1.2
+    const dock = dockEl.value
+    if (!dock) return
+    if (beside.value) {
+        covered.value = 0
+        held.value = 0
+        heldFor = ''
+        return
+    }
+    const layout = `${props.seated}|${props.connected}|${window.innerWidth}`
     if (layout !== heldFor) {
         heldFor = layout
-        bandHold.value = 0
+        held.value = 0
     }
-    // Measured without the hold, so a band that grew is seen at its new height.
-    const natural = band.scrollHeight
-    if (natural > bandHold.value) bandHold.value = natural
-    const room = Math.floor(viewH - top - bandHold.value - 16)
-    // Only a felt sized by the height needs the hold: one that already spans the
-    // width (a phone) keeps its size whatever the band does.
-    const across = table.parentElement?.clientWidth ?? 0
-    holding.value = room * (props.aspect ?? 1720 / 980) < across
-    if (room !== feltRoom.value) feltRoom.value = room
+    const inner = dock.firstElementChild as HTMLElement | null
+    if (inner && inner.scrollHeight > held.value) held.value = inner.scrollHeight
+    const foot = Number.parseFloat(getComputedStyle(dock).paddingBottom) || 0
+    covered.value = held.value + foot
 }
-
 watch(() => [props.seated, props.connected], () => nextTick(measure))
-
 onMounted(() => {
     measure()
     observer = new ResizeObserver(() => measure())
-    if (bandEl.value) observer.observe(bandEl.value)
+    if (dockEl.value?.firstElementChild) observer.observe(dockEl.value.firstElementChild)
     window.addEventListener('resize', measure)
 })
 onBeforeUnmount(() => {
@@ -108,131 +103,129 @@ onBeforeUnmount(() => {
     window.removeEventListener('resize', measure)
 })
 
-const tableStyle = computed(() => {
-    const aspect = props.aspect ?? 1720 / 980
-    const room = feltRoom.value
-    return {
-        flex: '100 1 640px',
-        maxWidth: room === null ? `max(20rem, calc((100dvh - 250px) * ${aspect}))` : `max(20rem, ${Math.max(0, room) * aspect}px)`
-    }
+// ─── the drawer ───────────────────────────────────────────────────────────────
+const drawer = ref(false)
+const read = ref(0)
+const lastChatId = computed(() => [...props.feed].reverse().find(item => item.kind === 'chat')?.id ?? 0)
+const unread = computed(() => !drawer.value && lastChatId.value > read.value)
+watch([drawer, lastChatId], ([open]) => {
+    if (open) read.value = lastChatId.value
+})
+const REACTIONS = ['👏', '😂', '😮', '🍀', '💸'] as const
+function react(text: string) {
+    if (props.sendChat(text)) sound.play('press')
+}
+
+const lens = ref<HTMLElement | null>(null)
+watch(() => props.thud, () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    lens.value?.animate([
+        { transform: 'translate(0, 0)' }, { transform: 'translate(-3px, 7px)' }, { transform: 'translate(3px, -4px)' }, { transform: 'translate(-1px, 2px)' }, { transform: 'none' }
+    ], { duration: 320, easing: 'ease-out' })
 })
 
-// On a phone the chat folds to one line (the latest message) until opened.
-const chatOpen = ref(false)
-const lastChat = computed(() => [...props.feed].reverse().find(item => item.kind === 'chat' || item.kind === 'settled') ?? null)
+function sit(seat: number) {
+    sound.play('press')
+    emit('sit', seat)
+}
 </script>
 
 <template>
   <GameFrame :slug="slug" wide>
     <template #actions>
-      <TableBankroll class="mr-1" />
-      <span v-if="!solo" class="mr-1 hidden items-center gap-1 rounded-full bg-black/25 sm:flex px-2 py-1 text-xs font-semibold text-muted-foreground" :title="`${watching} at the table`"><Eye class="size-3.5" />{{ watching }}</span>
-      <Button v-if="seated" size="sm" variant="ghost" class="h-11 text-muted-foreground" :disabled="leaving" :title="leaving ? 'Standing up after this hand' : 'Leave seat'" @click="$emit('leave')">
-        <DoorOpen class="size-4" /><span class="hidden sm:inline">{{ leaving ? 'Leaving' : 'Leave' }}</span>
-      </Button>
-      <Button size="icon" variant="ghost" class="size-11" :title="sound.muted.value ? 'Sound on' : 'Mute'" @click="sound.toggle()">
-        <VolumeX v-if="sound.muted.value" class="size-5" />
-        <Volume2 v-else class="size-5" />
-      </Button>
+      <TableBankroll v-if="embed" class="mr-1 max-sm:hidden" />
+      <button v-if="seated" type="button" class="lt-bar-btn" :disabled="leaving" :title="leaving ? 'Standing up after this hand' : 'Leave your seat'" @click="$emit('leave')">
+        <DoorOpen class="size-5" :stroke-width="2.5" /><span class="hidden md:inline">{{ leaving ? 'Leaving' : 'Leave' }}</span>
+      </button>
+      <button type="button" class="lt-bar-btn icon" :title="sound.muted.value ? 'Sound on' : 'Mute'" :aria-label="sound.muted.value ? 'Sound on' : 'Mute'" @click="sound.toggle()">
+        <VolumeX v-if="sound.muted.value" class="size-5" :stroke-width="2.5" />
+        <Volume2 v-else class="size-5" :stroke-width="2.5" />
+      </button>
     </template>
 
-    <div class="flex flex-wrap items-start justify-center gap-3">
-      <div ref="tableEl" class="lt-table min-w-0 rounded-[26px] bg-[#110e1d] shadow-[0_7px_0_#0a0712,0_24px_44px_-16px_rgba(0,0,0,.8)] ring-2 ring-[#261d3a] [overflow:clip]" :class="`felt-${tone ?? 'green'}`" :style="tableStyle">
-        <GameWinBurst :show="win ?? null">
-          <slot name="felt" />
-        </GameWinBurst>
+    <div ref="anchor" class="-mt-3 h-0" />
+    <div class="lt-table lt-room" :class="[`lt-${slug}`, { beside }]" :style="{ top: `${top}px` }">
+      <div ref="lens" class="lt-view">
+        <LiveTableScene v-slot="scene" :slug="slug" :covered="covered" :focus="focus" @stage="s => $emit('stage', s)" @change="$emit('change')" @view="v => $emit('view', v)">
+          <Transition name="lt-say" mode="out-in">
+            <p v-if="say" :key="say" class="lt-say" :style="scene.at(scene.view === 'wide' ? 1.15 : -0.72, 5.3, 1.35)">{{ say }}</p>
+          </Transition>
+          <slot name="felt" v-bind="scene" />
+        </LiveTableScene>
+      </div>
+      <LiveTableHurry :clock="clock" :active="!!hurry" />
 
-        <div ref="bandEl" class="lt-band" :style="holding && bandHold ? { minHeight: `${bandHold}px` } : undefined">
-          <div class="lt-band-status">
-            <p class="msg">
-              <template v-if="!connected"><Loader2 class="mr-1 inline size-4 animate-spin" />Connecting</template>
-              <template v-else-if="clock.nextAt !== null">{{ message }} · next <LiveTableCount :clock="clock" /></template>
-              <template v-else>{{ message }}</template>
-            </p>
-            <LiveTableRing v-if="clock.nextAt === null" :clock="clock" />
-          </div>
+      <div class="lt-corner left"><slot name="corner" /></div>
+      <div class="lt-corner right">
+        <button type="button" class="lt-round" :class="{ on: drawer }" :title="`${watching} at the table`" aria-label="Table chat and score" :aria-expanded="drawer" @click="drawer = !drawer">
+          <MessageCircle class="size-5" :stroke-width="2.5" />
+          <span v-if="unread" class="dot" />
+        </button>
+        <span class="lt-watchers"><Eye class="size-3.5" :stroke-width="2.75" />{{ watching }}</span>
+      </div>
 
-          <!-- Watching: anyone can, sitting needs the game built. -->
-          <div v-if="connected && !seated" class="lt-watch">
-            <Eye class="eye size-7" :stroke-width="2.5" />
-            <div class="min-w-0 flex-1">
-              <p class="t">Watching</p>
-              <p class="s">
-                <template v-if="!canSit">Build {{ name }} to take a seat.</template>
-                <template v-else-if="openSeat === null">The table is full. A seat opens when someone leaves.</template>
-                <template v-else>{{ players ? `${players} playing.` : 'The table is open.' }} Pick a seat and join in.</template>
-              </p>
+      <!-- Your side of the table. -->
+      <div ref="dockEl" class="lt-dock">
+        <div class="lt-dock-in" :style="{ minHeight: held ? `${held}px` : undefined }">
+          <div v-if="!connected" class="lt-prompt"><Loader2 class="size-5 animate-spin" /><p class="txt">{{ seated ? 'Back in a moment' : 'Finding the table' }}</p></div>
+          <template v-else-if="!seated">
+            <div class="lt-watch">
+              <div class="min-w-0 flex-1">
+                <p class="t">{{ canSit && openSeat !== null ? 'Pull up a chair' : 'You are watching' }}</p>
+                <p class="s">
+                  <template v-if="!canSit">Build {{ name }} to take a seat.</template>
+                  <template v-else-if="openSeat === null">Every seat is taken. One opens when someone leaves.</template>
+                  <template v-else>{{ players ? `${players} playing.` : 'The table is all yours.' }} Tap a seat, or take the first free one.</template>
+                </p>
+              </div>
+              <button v-if="!canSit" type="button" class="lb-tile lb-tile-green shrink-0" @click="$emit('build')"><Hammer class="size-5" :stroke-width="2.75" /> BUILD</button>
+              <button v-else-if="openSeat !== null" type="button" class="lb-tile lb-tile-green shrink-0" @click="sit(openSeat)">SIT DOWN</button>
             </div>
-            <button v-if="!canSit" type="button" class="lb-tile lb-tile-green shrink-0" @click="$emit('build')">
-              <Hammer class="size-5" :stroke-width="2.75" /> BUILD
-            </button>
-            <button v-else-if="openSeat !== null" type="button" class="lb-tile lb-tile-green shrink-0" @click="$emit('sit', openSeat)">SIT DOWN</button>
-          </div>
-
-          <div class="lt-controls">
-            <slot name="controls" />
-          </div>
-
-          <div v-if="$slots.footer" class="lt-band-foot flex flex-wrap items-center gap-2 text-[11px]">
-            <slot name="footer" />
-          </div>
+          </template>
+          <template v-else>
+            <div class="lt-prompt" :class="tone" aria-live="polite">
+              <LiveTableRing :clock="clock" />
+              <p class="txt">{{ prompt }}</p>
+              <!-- The game bar has no room for it on a phone. -->
+              <span v-if="embed && tone !== 'turn'" class="lt-purse" title="Your coins and chips"><CasinoCoinIcon class="size-4" />{{ formatCoins(session.coins.value, session.coins.value >= 100_000) }}<CasinoChipIcon class="ml-1 size-4" />{{ formatCoins(tycoon.chips.value, tycoon.chips.value >= 100_000) }}</span>
+              <slot name="tools" />
+            </div>
+            <div class="lt-controls"><slot name="controls" /></div>
+          </template>
         </div>
       </div>
 
-      <aside v-if="!solo" class="g-ui @container w-full min-w-0 lg:w-auto lg:max-w-[24rem]" style="flex: 1 1 22rem">
-        <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-          <section class="g-panel rounded-[22px]">
-            <button type="button" class="flex min-h-12 w-full items-center gap-2.5 px-3 text-left lg:pointer-events-none" :aria-expanded="chatOpen" @click="chatOpen = !chatOpen">
-              <span class="side-icon bg-[#4aa6ff]"><MessageCircle class="size-4" :stroke-width="2.75" /></span>
-              <span class="g-title text-lg uppercase">Table</span>
-              <span v-if="!chatOpen && lastChat" class="min-w-0 flex-1 truncate text-xs text-[var(--g-muted)] lg:hidden">
-                <b class="text-[var(--g-ink)]">{{ lastChat.name }}</b> {{ lastChat.text }}
-              </span>
-              <span v-else class="flex-1" />
-              <ChevronDown class="size-5 shrink-0 text-[var(--g-muted)] transition-transform lg:hidden" :stroke-width="3" :class="chatOpen ? 'rotate-180' : ''" />
-            </button>
-            <div class="px-3 pb-3 lg:block" :class="chatOpen ? 'block' : 'hidden'">
-              <TableFeed :items="feed" :can-chat="connected" :send="sendChat" />
-            </div>
-          </section>
-          <section v-if="scoreboard.length" class="g-panel rounded-[22px] p-3">
-            <h2 class="mb-2 flex items-center gap-2.5"><span class="side-icon bg-[#ffc93a]"><Trophy class="size-4" :stroke-width="2.75" /></span><span class="g-title text-lg uppercase">This session</span></h2>
-            <ol class="g-well space-y-1 rounded-2xl p-1.5">
-              <li v-for="(row, i) in scoreboard.slice(0, 8)" :key="row.playerId" class="flex min-h-9 items-center gap-2 rounded-xl px-1.5 text-[13px] font-semibold" :class="[row.seated ? '' : 'opacity-60', i === 0 && row.net > 0 ? 'bg-[#ffc93a]/10' : '']">
-                <span class="g-num w-5 text-center text-sm" :class="i === 0 ? 'text-[#ffc93a]' : 'text-[var(--g-muted)]'">{{ i + 1 }}</span>
-                <TableAvatar :name="row.name" :image="row.image" :size="24" />
-                <span class="min-w-0 flex-1 truncate">{{ row.name }}</span>
-                <LiveTableStreakMedal v-if="row.winStreak >= 2" :streak="row.winStreak" :size="24" />
-                <span class="g-num inline-flex items-center gap-1 text-sm" :class="row.net > 0 ? 'text-[#7ee08f]' : 'text-[var(--g-muted)]'">
-                  <CasinoChipIcon v-if="row.net > 0" class="size-4" />{{ row.net > 0 ? '+' : row.net < 0 ? '−' : '' }}{{ formatCoins(Math.abs(row.net)) }}
-                </span>
-              </li>
-            </ol>
-          </section>
-        </div>
-      </aside>
+      <!-- The table's chatter and the session's score. -->
+      <Transition name="lt-drawer">
+        <aside v-if="drawer" class="lt-drawer g-ui">
+          <header class="flex items-center gap-2">
+            <h2 class="g-title flex-1 text-xl uppercase">At the table</h2>
+            <button type="button" class="g-btn g-dark size-11 rounded-full" aria-label="Close" @click="drawer = false"><ChevronRight class="size-5" :stroke-width="3" /></button>
+          </header>
+          <ol v-if="scoreboard.length" class="g-well shrink-0 space-y-1 rounded-2xl p-1.5">
+            <li v-for="(row, i) in scoreboard.slice(0, 6)" :key="row.playerId" class="flex min-h-9 items-center gap-2 rounded-xl px-1.5 text-[13px] font-semibold" :class="[row.seated ? '' : 'opacity-60', i === 0 && row.net > 0 ? 'bg-[#ffc93a]/10' : '']">
+              <Trophy v-if="i === 0 && row.net > 0" class="size-4 text-[#ffc93a]" :stroke-width="2.75" />
+              <span v-else class="g-num w-4 text-center text-sm text-[var(--g-muted)]">{{ i + 1 }}</span>
+              <TableAvatar :name="row.name" :image="row.image" :size="24" />
+              <span class="min-w-0 flex-1 truncate">{{ row.name }}</span>
+              <LiveTableStreakMedal v-if="row.winStreak >= 2" :streak="row.winStreak" :size="24" />
+              <span class="g-num inline-flex items-center gap-1 text-sm" :class="row.net > 0 ? 'text-[#7ee08f]' : 'text-[var(--g-muted)]'">{{ row.net > 0 ? '+' : row.net < 0 ? '−' : '' }}{{ formatCoins(Math.abs(row.net)) }}</span>
+            </li>
+          </ol>
+          <TableFeed class="min-h-0 flex-1" :items="feed" :can-chat="connected" :send="sendChat" />
+          <div class="flex gap-1.5">
+            <button v-for="r in REACTIONS" :key="r" type="button" class="g-well h-11 flex-1 rounded-xl text-xl" :disabled="!connected" :aria-label="`Send ${r}`" @click="react(r)">{{ r }}</button>
+          </div>
+        </aside>
+      </Transition>
     </div>
 
     <template #rules>
       <slot name="rules" />
-      <p v-if="!solo" class="text-muted-foreground">
+      <p class="text-muted-foreground">
         A live table: up to five players share each round. Bets on the layout are taken when betting closes (from your coins first, then your chips) and held until the hand settles; every win pays chips.
         If you drop out mid-hand, the clock plays for you (stand or fold) and the hand still settles; if the casino restarts mid-hand, every bet comes back.
       </p>
     </template>
   </GameFrame>
 </template>
-
-<style scoped>
-.side-icon {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 0.75rem;
-  border: 2px solid rgb(0 0 0 / 0.4);
-  color: #fff;
-  box-shadow: 0 3px 0 rgb(0 0 0 / 0.4), inset 0 2px 0 rgb(255 255 255 / 0.35);
-}
-</style>

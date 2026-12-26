@@ -1,357 +1,280 @@
 <script setup lang="ts">
-import { formatCoins } from '#shared/money'
-import type { Card } from '#shared/tables/cards'
-import { CH_AA_TABLE, CH_ANTE_TABLE, CH_CALL_MULTIPLIER, type ChAction, type ChSeat, type ChShared, type ChSpot } from '#shared/tables/casino-holdem'
-import { cardBack, cardFace } from '~/utils/live-table/art'
+import { formatCoins, payFor, sumCoins } from '#shared/money'
+import { faceOf } from '#shared/tables/cards'
+import { bestHand, CH_AA_TABLE, CH_ANTE_TABLE, CH_CALL_MULTIPLIER, type ChAction, type ChSeat, type ChShared, type ChSpot } from '#shared/tables/casino-holdem'
+import type { TableResult } from '~/composables/useTableScene'
+import { LAYOUT, spotOn, type ViewName } from '~/utils/live-table/camera'
+import { fanHand } from '~/utils/live-table/hands'
+import type { CardSpec, PileSpec } from '~/utils/live-table/stage'
+
+const GAME = LAYOUT.games['casino-holdem']
+const BETS: readonly ChSpot[] = ['ante', 'aa']
+const LEGS = ['aa', 'ante', 'call'] as const
+type Leg = typeof LEGS[number]
 
 const sound = useTableSound()
-const table = useLiveTable<ChSeat, ChShared, ChAction>('casino-holdem', undefined, seat => seat.ante + seat.aa + seat.call)
-const { state, mySeat, phase, connected } = table
-/** What the player can stake: coins first, then chips (the name stays for the checks below). */
-const coins = useBankroll().total
+const table = useLiveTable<ChSeat, ChShared, ChAction>('casino-holdem', undefined, seat => sumCoins([seat.ante, seat.aa, seat.call]))
+const { state, mySeat, phase } = table
+const scene = useTableScene('casino-holdem', table)
+const { stage, view, seats, mine } = scene
+/** What the player can stake: coins first, then chips. */
+const purse = useBankroll().total
 const chip = ref(100)
 
-// ─── felt geometry, the shared 1720-wide stage ──────────────────────────────
-const SEAT_POS = [
-    { x: 222, y: 546 },
-    { x: 541, y: 604 },
-    { x: 860, y: 630 },
-    { x: 1179, y: 604 },
-    { x: 1498, y: 546 }
-]
-/** Where a seat's hand sits above its betting spots. */
-const HAND_DY = -55
-const SPOT_DY = 112
-const SPOT_DX = 98
-const DEALER_POS = { x: 860, y: 150 }
-const BOARD_POS = { x: 860, y: 326 }
-const SHOE_POS = { x: 1431, y: 170 }
-const DISCARD_POS = { x: 289, y: 170 }
-const HOUSE_POS = { x: 470, y: 352 }
-/** One board slot: a card and its gap, at the board's 0.86 scale. */
-const BOARD_STEP = (112 + 10) * 0.86
-const DEAL_STAGGER_MS = 140
-/** The three spots under every seat, left to right. */
-const SPOTS = ['aa', 'ante', 'call'] as const
-type Leg = typeof SPOTS[number]
-const SPOT_LABEL: Record<Leg, string> = { aa: 'AA Bonus', ante: 'Ante', call: 'Call' }
-
-const seats = computed(() => state.value?.seats ?? [])
 const me = computed(() => mySeat.value?.game ?? null)
 const shared = computed(() => state.value?.game ?? null)
 const betting = computed(() => phase.value === 'betting' && !!me.value)
-const available = computed(() => Math.max(0, coins.value - (me.value ? me.value.pendingAnte + me.value.pendingAa : 0)))
 const deciding = computed(() => phase.value === 'decision' && !!me.value?.cards.length && !me.value.decision)
 const showdown = computed(() => phase.value === 'reveal' || phase.value === 'payout')
-const openSeat = computed(() => {
-    const index = seats.value.findIndex(s => !s)
-    return mySeat.value || index === -1 ? null : index
-})
 
-const pos = (x: number, y: number) => ({ left: `${x}px`, top: `${y}px` })
-
-/** Cards fly in from the shoe and out to the discard tray along one vector per hand. */
-function handStyle(x: number, y: number) {
-    return {
-        'left': `${x}px`,
-        'top': `${y}px`,
-        '--deal-from': `translate(${SHOE_POS.x - x}px, ${SHOE_POS.y - y}px)`,
-        '--deal-mid': `translate(${Math.round((SHOE_POS.x - x) * 0.4)}px, ${Math.round((SHOE_POS.y - y) * 0.4 - 70)}px)`,
-        '--discard-to': `translate(${DISCARD_POS.x - x}px, ${DISCARD_POS.y - y}px)`
-    }
-}
-
-/** The opening deal goes round the table a card at a time, the dealer last, then the flop. */
-const dealOrder = computed(() => seats.value.filter(s => s?.game.cards.length).map(s => s!.index))
-function dealDelay(seatIndex: number, cardIndex: number) {
-    if (phase.value !== 'deal') return '0ms'
-    const order = dealOrder.value
-    const position = seatIndex < 0 ? order.length : Math.max(0, order.indexOf(seatIndex))
-    return `${(cardIndex * (order.length + 1) + position) * DEAL_STAGGER_MS}ms`
-}
-function boardDelay(i: number) {
-    if (phase.value === 'deal') return `${(2 * (dealOrder.value.length + 1) + i) * DEAL_STAGGER_MS}ms`
-    if (phase.value === 'board') return `${Math.max(0, i - 3) * 450}ms`
-    return '0ms'
-}
-
-const CARD_BACK = cardBack()
-const face = (card: Card) => (card.rank && card.suit ? cardFace(card.rank, card.suit) : '')
-
-/** What a seat has on a spot: the pending bet while betting, the stake after. */
-function staked(seat: ChSeat, spot: Leg): number {
-    if (spot === 'aa') return seat.aa || seat.pendingAa
-    if (spot === 'ante') return seat.ante || seat.pendingAnte
-    return seat.call
-}
-/** The chips standing on a spot: a lost leg's are gone once the house has swept them. */
-function onSpot(seat: ChSeat, spot: Leg): number {
-    return phase.value === 'payout' && legState(seat, spot) === 'lost' ? 0 : staked(seat, spot)
-}
-
-/** How a leg did at the showdown. A dealer who doesn't qualify pushes the call. */
-function legState(seat: ChSeat, spot: Leg): 'won' | 'lost' | null {
-    if (!showdown.value || !seat.outcome || !staked(seat, spot)) return null
-    if (spot === 'aa') return seat.aaMultiplier ? 'won' : 'lost'
-    if (seat.outcome === 'folded' || seat.outcome === 'lose') return 'lost'
-    if (seat.outcome === 'push') return null
-    if (spot === 'call' && shared.value?.dealer.qualified === false) return null
-    return 'won'
-}
-
-function badgeFor(seat: ChSeat): { text: string, tone: string } | null {
-    if (showdown.value && seat.outcome && seat.net !== null) {
-        if (seat.outcome === 'folded') return { text: seat.net > 0 ? `FOLD +${formatCoins(seat.net)}` : 'FOLD', tone: 'lose' }
-        if (seat.net === 0) return { text: 'PUSH', tone: 'push' }
-        return { text: `${seat.net > 0 ? 'WIN' : 'LOSE'} ${seat.net > 0 ? '+' : '−'}${formatCoins(Math.abs(seat.net))}`, tone: seat.net > 0 ? 'win' : 'lose' }
-    }
-    if (seat.decision === 'call') return { text: 'CALL', tone: 'gold' }
-    if (seat.decision === 'fold') return { text: 'FOLD', tone: 'lose' }
-    return null
-}
+const bets = useQuickBets<ChSpot>(BETS, () => (me.value && phase.value === 'betting' ? { ante: me.value.pendingAnte, aa: me.value.pendingAa } : null), table.refused)
+const lastTotal = computed(() => (me.value ? sumCoins([me.value.lastAnte, me.value.lastAa]) : 0))
+/** The call costs twice the ante, so the layout keeps room for it. */
+const available = computed(() => Math.max(0, purse.value - bets.total.value - bets.amounts.value.ante * CH_CALL_MULTIPLIER))
 
 function place(spot: ChSpot) {
     if (!betting.value) return
-    if (spot === 'aa' && !me.value!.pendingAnte) return
-    table.act({ t: 'bet', spot, amount: chip.value })
-    sound.play('chip')
+    if (spot === 'aa' && bets.amounts.value.aa + chip.value > bets.amounts.value.ante) return void sound.play('refuse')
+    if (table.act({ t: 'bet', spot, amount: chip.value })) bets.add(spot, chip.value)
+}
+function tidy(action: ChAction) {
+    sound.play('press')
+    table.act(action)
 }
 
 // One decision per snapshot: a double tap would be refused by the server.
-const lock = useActionLock(() => `${phase.value}|${JSON.stringify(me.value)}`)
+const lock = useActionLock(() => `${phase.value}|${JSON.stringify(me.value)}|${table.refused.value}`)
+const callCost = computed(() => (me.value ? me.value.ante * CH_CALL_MULTIPLIER : 0))
 function decide(call: boolean) {
-    if (!lock.run(() => table.act({ t: 'decide', call }))) return
-    if (call) sound.play('chip')
+    if (lock.run(() => table.act({ t: 'decide', call }))) sound.play('press')
 }
 
-const votes = computed(() => {
-    const seated = seats.value.filter(s => s && !s.leaving)
-    return seated.length > 1 ? ` ${seated.filter(s => s!.votedStart).length}/${seated.length}` : ''
-})
+// ─── the table: what lies where ──────────────────────────────────────────────
+const dealerAt = computed(() => spotOn(view.value, GAME.dealer as unknown as Record<ViewName, number[]>))
+const boardAt = computed(() => spotOn(view.value, GAME.board as unknown as Record<ViewName, number[]>))
+/** The river waits face down until it is peeled. */
+const riverUp = ref(true)
 
-const phaseLabel = computed(() => {
-    if (showdown.value) return 'SHOWDOWN'
-    return ({ betting: 'PLACE YOUR BETS', deal: 'DEALING', decision: 'CALL OR FOLD', board: 'TURN AND RIVER' } as Record<string, string>)[phase.value] ?? (state.value?.message ?? 'Waiting').toUpperCase()
-})
-const myTone = computed(() => {
-    const net = me.value?.net
-    if (!showdown.value || !net) return ''
-    return net > 0 ? 'win' : 'lose'
-})
-
-// ─── chips crossing the felt at the showdown ──────────────────────────────────
-const flights = ref<{ fly: (from: { x: number, y: number }, to: { x: number, y: number }, amount: number, options?: { delay?: number, size?: number }) => void } | null>(null)
-let settledRound = -1
-watch(() => [phase.value, state.value?.roundId] as const, ([now, roundId]) => {
-    if (now !== 'reveal' || roundId === undefined || roundId === settledRound) return
-    settledRound = roundId
+const cards = computed<CardSpec[]>(() => {
+    const out: CardSpec[] = []
+    if (!shared.value) return out
+    const dealt = seats.value.filter(seat => seat?.game.cards.length)
     seats.value.forEach((seat, index) => {
-        const g = seat?.game
-        if (!g?.outcome || g.net === null) return
-        const { x, y } = SEAT_POS[index]!
-        const at = (spot: Leg) => ({ x: x + (SPOTS.indexOf(spot) - 1) * SPOT_DX, y: y + SPOT_DY })
-        // Lost legs go to the house; whatever the house pays on top lands on the ante.
-        let lost = 0
-        for (const spot of SPOTS) {
-            if (legState(g, spot) !== 'lost') continue
-            lost += staked(g, spot)
-            flights.value?.fly(at(spot), HOUSE_POS, staked(g, spot), { size: 48, delay: 700 })
-        }
-        const paid = g.net + lost
-        if (paid > 0) flights.value?.fly(HOUSE_POS, at(g.aaMultiplier && g.outcome !== 'win' ? 'aa' : 'ante'), paid, { size: 48, delay: 1_200 })
+        if (!seat) return
+        const g = seat.game
+        const lost = scene.outcomeShown.value && (g.outcome === 'lose' || g.outcome === 'folded')
+        out.push(...fanHand(g.cards, scene.place(index, 0, 0), i => i * 20 + dealt.indexOf(seat), { step: scene.isHero(index) ? 0.78 : 0.5, dim: g.decision === 'fold' || lost, lift: index === mine.value && deciding.value ? 0.12 : 0 }))
     })
+    out.push(...fanHand(shared.value.dealer.cards, dealerAt.value, i => i * 20 + 19, { step: 1.08, room: 3 }))
+    out.push(...fanHand(shared.value.board, { ...boardAt.value, x: boardAt.value.x - (5 - shared.value.board.length) * 0.55 * boardAt.value.s }, i => 100 + i, { step: 1.1, room: 7 })
+        .map((spec, i) => ({ ...spec, hold: i === 4 && !riverUp.value })))
+    return out
 })
 
-watch(phase, (now) => {
-    if (now === 'deal' || now === 'board') sound.play('card')
-    if (now === 'reveal') sound.play('flip')
-    if (now === 'decision' && me.value?.cards.length) sound.play('turn')
-})
-watch(() => mySeat.value?.roundsPlayed, (played, before) => {
-    if (!played || played === before) return
-    const net = mySeat.value?.lastNet ?? 0
-    if (net) sound.play(net > 0 ? 'win' : 'lose')
+/** What a seat has on a leg: the chips it is placing, then its stake. */
+function staked(seat: ChSeat, leg: Leg, own: boolean): number {
+    if (leg === 'call') return seat.call
+    const now = phase.value === 'betting'
+    if (own && now) return bets.amounts.value[leg]
+    return leg === 'aa' ? (now ? seat.pendingAa : seat.aa) : (now ? seat.pendingAnte : seat.ante)
+}
+const piles = computed<Record<string, PileSpec>>(() => {
+    const out: Record<string, PileSpec> = {}
+    seats.value.forEach((seat, index) => {
+        if (!seat) return
+        for (const leg of LEGS) {
+            const at = scene.place(index, GAME.spots[leg].x, GAME.spots[leg].y)
+            out[`${seat.playerId}:${leg}`] = { x: at.x, y: at.y, s: at.s * 0.92, amount: staked(seat.game, leg, index === mine.value), from: scene.owner(index) }
+        }
+    })
+    return out
 })
 
-const anteRows = CH_ANTE_TABLE.map(row => ({ label: row.label, pays: `${row.pays}:1` }))
-const aaRows = CH_AA_TABLE.map(row => ({ label: row.label, pays: `${row.pays}:1` }))
-const outcomeLabel = { win: 'You beat the dealer', lose: 'Dealer wins', push: 'Hand pushes', folded: 'Folded' }
+watch([stage, cards, piles, () => state.value?.roundId], ([to, dealt, laid, round], [, , , before]) => {
+    if (!to) return
+    if (round !== before) to.release()
+    to.syncCards(dealt, phase.value === 'deal' ? Math.min(0.26, 1.75 / Math.max(1, dealt.length)) : phase.value === 'board' ? 0.85 : 0.2)
+    to.syncPiles(laid)
+}, { immediate: true, flush: 'post' })
+
+watch(phase, async (now, before) => {
+    if (now !== 'board') {
+        riverUp.value = true
+        return
+    }
+    if (before !== 'decision') return
+    riverUp.value = false
+    await nextTick()
+    const river = shared.value?.board[4]
+    await stage.value?.settled()
+    if (river && phase.value === 'board') stage.value?.squeeze(river.id, 0.95)
+    riverUp.value = true
+}, { flush: 'sync' })
+
+watch([stage, view, () => table.clock.value, deciding, betting, mine], () => {
+    const to = stage.value
+    if (!to) return
+    const call = GAME.spots.call
+    const ante = GAME.spots.ante
+    to.setSpots(deciding.value ? [{ x: call.x, y: call.y, r: 0.56, color: 0xffe28a }] : [])
+    to.setCountdown(deciding.value ? scene.clockAt(call, 0.58) : betting.value ? scene.clockAt(ante, 0.58) : null)
+}, { immediate: true, flush: 'post' })
+
+// ─── the showdown ────────────────────────────────────────────────────────────
+/** What each leg brings back, stake included. The ante takes whatever the other two don't explain. */
+function returns(g: ChSeat): Record<Leg, number> {
+    const total = sumCoins([g.net ?? 0, g.ante, g.aa, g.call])
+    const aa = g.aaMultiplier ? payFor(g.aa, 1 + g.aaMultiplier) : 0
+    const call = g.outcome === 'win' ? (shared.value?.dealer.qualified ? g.call * 2 : g.call) : g.outcome === 'push' ? g.call : 0
+    return { aa, call, ante: Math.max(0, sumCoins([total, -aa, -call])) }
+}
+const result = ref<TableResult | null>(null)
+scene.onOutcome(() => showdown.value && !!shared.value?.dealer.label, () => {
+    const to = stage.value!
+    seats.value.forEach((seat, index) => {
+        if (!seat?.game.outcome) return
+        const back = returns(seat.game)
+        LEGS.forEach((leg, i) => to.settlePile(`${seat.playerId}:${leg}`, back[leg], scene.owner(index), 0.15 + index * 0.07 + i * 0.1))
+    })
+    const g = me.value
+    if (!g?.outcome || g.net === null) return
+    const bet = table.inPlay.value
+    const payout = sumCoins([g.net, bet])
+    const kind = resultKind(payout, g.net, bet)
+    const title = g.outcome === 'folded' ? (g.net > 0 ? 'Bonus pays' : 'Folded') : g.net > 0 ? (shared.value!.dealer.qualified ? 'You win' : 'Dealer is out') : g.net === 0 ? 'Push' : 'Dealer wins'
+    result.value = { id: `${state.value!.roundId}`, title, kind, payout, net: g.net }
+    if (g.net > 0) {
+        sound.play(kind === 'win' ? 'win' : 'bigwin')
+        to.celebrate({ x: 0, y: 0 }, kind === 'huge' ? 'huge' : kind === 'big' ? 'big' : 'win')
+        if (kind === 'win') to.dealer.feel('happy', 2)
+        else to.dealer.cheer()
+    } else {
+        sound.play(g.net === 0 ? 'push' : 'lose')
+    }
+})
+watch(phase, now => !['reveal', 'payout'].includes(now) && (result.value = null))
+watch(deciding, now => now && sound.play('turn'))
+watch(phase, (now, before) => {
+    if (now === 'betting' && before && me.value) sound.play('open')
+    if (now === 'deal') sound.play('close')
+})
+
+// ─── what to read ────────────────────────────────────────────────────────────
+const dealerSeen = computed(() => !!shared.value?.dealer.label && scene.allUp(shared.value.dealer.cards))
+/** Your hand as far as the board shows it: the best of your two cards with the flop, then with all five. */
+const myHand = computed(() => {
+    const own = me.value?.cards.filter(scene.up) ?? []
+    const board = shared.value?.board.filter(scene.up) ?? []
+    if (own.length < 2 || board.length < 3) return null
+    return bestHand([...own, ...(board.length === 5 ? board : board.slice(0, 3))].map(faceOf)).label
+})
+interface HandName { key: number, x: number, y: number, text: string, tone: string, hero: boolean, beside: boolean }
+const names = computed<HandName[]>(() => seats.value.flatMap((seat, index) => {
+    const g = seat?.game
+    if (!g?.cards.length) return []
+    const hero = scene.isHero(index)
+    // Beside your cards; over their foot on a phone, where there is no room beside them.
+    const beside = hero && view.value === 'wide'
+    const at = scene.place(index, 0, 0)
+    const shown = scene.outcomeShown.value && !!g.outcome
+    const tone = shown ? (g.outcome === 'win' ? 'win' : g.outcome === 'push' ? 'push' : 'dim') : g.decision === 'fold' ? 'dim' : hero && deciding.value ? 'live' : ''
+    const text = g.decision === 'fold' && !shown ? 'Folded' : hero && myHand.value && index === mine.value ? myHand.value : shown && g.handLabel && scene.allUp(g.cards) ? g.handLabel : g.decision === 'call' ? 'Called' : ''
+    return text ? [{ key: index, x: beside ? at.x - 1.0 : at.x, y: at.y + (hero ? (beside ? 0.1 : -0.5) : 0.98) * at.s, text, tone, hero, beside }] : []
+}))
+
+const first = (name = '') => name.split(' ')[0]
+const say = computed(() => {
+    if (!state.value) return ''
+    if (scene.outcomeShown.value && showdown.value) return shared.value?.dealer.qualified ? `${shared.value.dealer.label}.` : 'I don\'t qualify. Antes are paid.'
+    switch (phase.value) {
+        case 'idle': return 'Take a seat!'
+        case 'betting': return bets.amounts.value.ante ? `Good luck, ${first(mySeat.value?.name)}!` : 'Antes, please!'
+        case 'deal': return 'Two each, and a flop.'
+        case 'decision': return deciding.value ? 'Call or fold?' : 'Waiting for the table.'
+        case 'board': return 'Turn… and river.'
+        case 'reveal': return 'Let\'s see.'
+        default: return ''
+    }
+})
+const prompt = computed(() => {
+    if (result.value) return result.value.net > 0 ? `Paid out ${formatCoins(result.value.payout)}` : result.value.net < 0 ? 'On to the next' : 'Your bets come back'
+    if (phase.value === 'betting') return bets.amounts.value.ante ? (mySeat.value?.votedStart ? 'Waiting for the others' : 'Ready to deal?') : 'Tap ANTE to bet'
+    if (phase.value === 'deal') return 'Cards are coming'
+    if (deciding.value) return myHand.value ? `You have ${handInWords(myHand.value)}` : 'Call or fold?'
+    if (!me.value?.cards.length) return 'In from the next hand'
+    if (phase.value === 'decision') return me.value.decision === 'call' ? 'You called' : 'You folded'
+    return phase.value === 'board' ? 'Two more cards' : 'Showdown'
+})
+const tone = computed(() => (result.value ? (result.value.net > 0 ? 'win' : result.value.net < 0 ? 'lose' : '') : deciding.value ? 'turn' : ''))
+
+const LABELS: Record<Leg, string> = { aa: 'the AA bonus', ante: 'the ante', call: 'the call' }
+const mySpots = computed(() => LEGS.map((leg) => {
+    const { x, y, r } = GAME.spots[leg]
+    const amount = me.value && !scene.outcomeShown.value ? staked(me.value, leg, true) : 0
+    return {
+        key: leg, x, y, w: r * 2, h: r * 2, label: LABELS[leg], amount,
+        open: betting.value && leg !== 'call' && (leg === 'ante' || bets.amounts.value.ante > 0),
+        call: leg === 'ante' && betting.value && !bets.total.value,
+        odds: leg === 'call' ? undefined : `to ${leg === 'aa' ? CH_AA_TABLE[0].pays : CH_ANTE_TABLE[0].pays}:1`
+    }
+}))
+const paytables = {
+    aa: { title: 'AA bonus', note: 'Your two cards and the flop: a pair of aces or better, even if you fold', rows: CH_AA_TABLE.map(row => ({ label: row.label, pays: `${row.pays}:1` })) },
+    ante: { title: 'Ante', note: 'Pays by your hand when you win. The call pays 1:1', rows: CH_ANTE_TABLE.map(row => ({ label: row.label, pays: `${row.pays}:1` })) }
+}
+const info = ref<ChSpot | null>(null)
 </script>
 
 <template>
   <LiveTableShell
-    slug="casino-holdem"
-    :connected="connected"
-    :message="state?.message ?? 'Connecting'"
-    :clock="table.clock.value"
-    :watching="state?.watching ?? 0"
-    :seated="!!mySeat"
-    :leaving="!!mySeat?.leaving"
-    :open-seat="openSeat"
-    :feed="table.feed.value"
-    :scoreboard="state?.scoreboard ?? []"
-    tone="blue"
-    :can-sit="table.canSit.value"
-    :players="seats.filter(Boolean).length"
-    :win="table.win.value"
-    :send-chat="table.chat"
-    @leave="table.leave"
-    @sit="table.sit"
-    @build="table.build"
+    v-bind="scene.shell.value"
+    :say="say"
+    :prompt="prompt"
+    :tone="tone"
+    :hurry="deciding || (betting && !bets.total.value)"
+    :focus="deciding ? 'hero' : phase === 'reveal' ? 'dealer' : 'table'"
+    v-on="scene.shellOn"
   >
-    <template #felt>
-      <LiveTableStage tone="blue" :focus="mySeat ? SEAT_POS[mySeat.index]!.x : null">
-        <LiveTableCorner title="Paytables">
-          <div class="ch-paytable-title">Ante</div>
-          <LiveTablePaytable :rows="anteRows" :head="['Hand', 'Pays']" />
-          <div class="ch-paytable-title mt-3 border-t border-[rgba(217,177,103,0.25)] pt-3">AA bonus</div>
-          <LiveTablePaytable :rows="aaRows" :head="['Hand', 'Pays']" />
-        </LiveTableCorner>
+    <template #felt="{ at, span }">
+      <LiveTableSeats
+        :scene="scene" :at="at" :seats="seats" :sit-y="GAME.spots.ante.y" :bubbles="table.bubbles.value" :connected="table.connected.value"
+        :betting="phase === 'betting'" :quiet="!!result" :net="seat => seat.game.net"
+        :stake="seat => seat.game.ante ? sumCoins([seat.game.ante, seat.game.aa, seat.game.call]) : seat.game.pendingAnte"
+        :turn="seat => phase === 'decision' && !!seat.game.cards.length && !seat.game.decision"
+      />
+      <template v-if="mySeat">
+        <LiveTableSpots :spots="mySpots" :at="at" :span="span" :tags="betting" @place="leg => leg !== 'call' && place(leg)" @info="leg => (info = leg === 'call' || info === leg ? null : leg)" />
+        <LiveTableNote v-if="info" class="lt-note" :style="at(0, 1.0)" v-bind="paytables[info]" @close="info = null" />
+      </template>
 
-        <div class="lt-tray" :style="pos(DISCARD_POS.x, DISCARD_POS.y)">
-          <span v-if="state?.roundId && state.roundId > 1" style="left: 12px; top: 10px" v-html="CARD_BACK" />
-        </div>
-        <div class="lt-tray-label" :style="pos(DISCARD_POS.x, DISCARD_POS.y + 98)">Discard</div>
-        <div class="lt-tray" :style="pos(SHOE_POS.x, SHOE_POS.y)">
-          <span style="left: 16px; top: 14px" v-html="CARD_BACK" />
-          <span style="left: 12px; top: 10px" v-html="CARD_BACK" />
-        </div>
-        <div class="lt-tray-label" :style="pos(SHOE_POS.x, SHOE_POS.y + 98)">Shoe</div>
-
-        <!-- The house's chips: winners are paid from here, losers swept back. -->
-        <div class="lt-house-well" :style="{ ...pos(HOUSE_POS.x, HOUSE_POS.y + 6), width: '150px' }" />
-        <div class="lt-house" :style="pos(HOUSE_POS.x, HOUSE_POS.y + 10)">
-          <LiveTableChipPile :column="[1_000, 6]" :size="38" />
-          <LiveTableChipPile :column="[25_000, 9]" :size="38" />
-          <LiveTableChipPile :column="[5_000, 7]" :size="38" />
-        </div>
-
-        <!-- The dealer's two cards: face down until the showdown. -->
-        <TransitionGroup name="lt-deal" tag="div" class="lt-hand ch-hand ch-small" :style="handStyle(DEALER_POS.x, DEALER_POS.y)">
-          <span v-for="(card, i) in shared?.dealer.cards ?? []" :key="card.id" class="block" :style="{ '--deal-delay': dealDelay(-1, i) }">
-            <span class="lt-flip" :class="{ down: !card.rank }" :style="{ '--flip-delay': `${240 + i * 180}ms` }">
-              <span class="lt-flip-face" v-html="face(card)" />
-              <span class="lt-flip-face lt-flip-back" v-html="CARD_BACK" />
-            </span>
-          </span>
-        </TransitionGroup>
-        <div v-if="shared?.dealer.label" class="ch-strength" :class="myTone" :style="pos(DEALER_POS.x, 236)">
-          {{ shared.dealer.label }}<span v-if="shared.dealer.qualified === false" class="ch-nq"> · does not qualify</span>
-        </div>
-
-        <!-- The board: the flop with the hole cards, the turn and river after the call. -->
-        <div class="ch-board" :style="pos(BOARD_POS.x, BOARD_POS.y)">
-          <span v-for="n in 5" :key="n" class="ch-slot" />
-        </div>
-        <TransitionGroup name="lt-deal" tag="div" class="lt-hand ch-board-cards ch-small" :style="handStyle(BOARD_POS.x - (5 - (shared?.board.length ?? 0)) * BOARD_STEP / 2, BOARD_POS.y)">
-          <span v-for="(card, i) in shared?.board ?? []" :key="card.id" class="block" :style="{ '--deal-delay': boardDelay(i) }">
-            <span class="lt-flip" :class="{ down: !card.rank }">
-              <span class="lt-flip-face" v-html="face(card)" />
-              <span class="lt-flip-face lt-flip-back" v-html="CARD_BACK" />
-            </span>
-          </span>
-        </TransitionGroup>
-
-        <div class="lt-rules" style="top: 412px">DEALER QUALIFIES WITH A PAIR OF FOURS OR BETTER</div>
-        <LiveTablePhase
-          :label="phaseLabel"
-          :tone="myTone"
-          :top="436"
-          :clock="table.clock.value"
-          :timed="phase !== 'deal'"
-        />
-
-        <template v-for="(p, i) in SEAT_POS" :key="i">
-          <LiveTableSit v-if="!seats[i]" :x="p.x" :y="p.y + SPOT_DY" :mode="!!mySeat || !connected ? 'taken' : table.canSit.value ? 'open' : 'locked'" @sit="table.canSit.value ? table.sit(i) : table.build()" />
-          <template v-else>
-            <TransitionGroup name="lt-deal" tag="div" class="lt-hand ch-hand" :class="{ dim: seats[i]!.game.decision === 'fold' }" :style="handStyle(p.x, p.y + HAND_DY)">
-              <span v-for="(card, c) in seats[i]!.game.cards" :key="card.id" class="block" :style="{ '--deal-delay': dealDelay(i, c) }">
-                <span class="lt-flip" :class="{ down: !card.rank }">
-                  <span class="lt-flip-face" v-html="face(card)" />
-                  <span class="lt-flip-face lt-flip-back" v-html="CARD_BACK" />
-                </span>
-              </span>
-            </TransitionGroup>
-            <div v-if="seats[i]!.game.handLabel && (showdown || seats[i]!.playerId === table.me.value)" class="ch-strength" :style="pos(p.x, p.y + 28)">{{ seats[i]!.game.handLabel }}</div>
-            <div v-if="badgeFor(seats[i]!.game)" class="lt-badge pop inline-flex items-center gap-1.5" :class="badgeFor(seats[i]!.game)!.tone" :style="pos(p.x, p.y - 150)">
-              {{ badgeFor(seats[i]!.game)!.text }}<CasinoChipIcon v-if="badgeFor(seats[i]!.game)!.tone === 'win'" class="size-6" />
-            </div>
-
-            <div v-for="(spot, s) in SPOTS" :key="`${spot}-cap`" class="lt-cap" :style="pos(p.x + (s - 1) * SPOT_DX, p.y + SPOT_DY - 56)">{{ SPOT_LABEL[spot] }}</div>
-            <div
-              v-for="(spot, s) in SPOTS"
-              :key="spot"
-              class="lt-spot ch-spot"
-              :class="[legState(seats[i]!.game, spot) ?? '', { clickable: spot !== 'call' && seats[i]!.playerId === table.me.value && betting, pulse: spot === 'call' && phase === 'decision' && !!seats[i]!.game.cards.length && !seats[i]!.game.decision }]"
-              :style="pos(p.x + (s - 1) * SPOT_DX, p.y + SPOT_DY)"
-              @click="spot !== 'call' && seats[i]!.playerId === table.me.value && place(spot)"
-            >
-              <LiveTableChipPile class="lt-spot-chips" :amount="onSpot(seats[i]!.game, spot)" :size="60" :max="4" />
-            </div>
-            <div v-for="(spot, s) in SPOTS" v-show="onSpot(seats[i]!.game, spot) > 0" :key="`${spot}-amt`" class="lt-amt" :style="pos(p.x + (s - 1) * SPOT_DX, p.y + SPOT_DY + 58)">
-              {{ formatCoins(onSpot(seats[i]!.game, spot)) }}
-            </div>
-            <LiveTablePlate :seat="seats[i]!" :x="p.x" :y="p.y + 230" :mine="seats[i]!.playerId === table.me.value" :turn="phase === 'decision' && !!seats[i]!.game.cards.length && !seats[i]!.game.decision" :ready="phase === 'betting' && seats[i]!.votedStart" />
-          </template>
-        </template>
-
-        <LiveTableChipFlights ref="flights" />
-      </LiveTableStage>
+      <span v-if="dealerSeen" class="lt-total name right" :class="scene.outcomeShown.value && shared?.dealer.qualified === false ? 'dim' : ''" :style="at(dealerAt.x + 1.15 * dealerAt.s, dealerAt.y - 0.3)">{{ shared!.dealer.label }}<template v-if="shared!.dealer.qualified === false"> · out</template></span>
+      <span v-for="name in names" :key="name.key" class="lt-total name" :class="[name.tone, { 'hero': name.hero, 'side': name.beside, 'lt-quiet': result && !name.hero }]" :style="at(name.x, name.y)"><b :key="name.text">{{ name.text }}</b></span>
+      <LiveTableResult v-if="result" :key="result.id" :result="result" :class="{ backed: view === 'wide' }" :style="at(0, view === 'wide' ? -1.2 : 1.08)" />
     </template>
 
     <template #controls>
-      <template v-if="!connected || !mySeat" />
-      <template v-else-if="betting">
-        <div class="lt-touch-spots grid-cols-2">
-          <button type="button" class="lt-touch-spot" :disabled="!me!.pendingAnte" @click="place('aa')">AA Bonus<small>up to {{ CH_AA_TABLE[0]!.pays }}:1</small><span v-if="me!.pendingAa" class="amt">{{ formatCoins(me!.pendingAa) }}</span></button>
-          <button type="button" class="lt-touch-spot !border-[#ffd36b]" @click="place('ante')">Ante<small>by paytable</small><span v-if="me!.pendingAnte" class="amt">{{ formatCoins(me!.pendingAnte) }}</span></button>
-        </div>
-        <div class="flex items-stretch gap-2">
-          <div class="lt-panel shrink-0">
-            <span class="lt-panel-label">Ante</span>
-            <span class="lt-panel-value">{{ formatCoins(me!.pendingAnte) }}</span>
-            <span v-if="me!.pendingAa" class="text-[10px] text-white/55">+{{ formatCoins(me!.pendingAa) }} AA</span>
-          </div>
-          <LiveTableRack v-model="chip" :available="available" class="min-w-0 flex-1" />
-        </div>
-        <LiveTableBetBar
-          :can-repeat="me!.lastAnte > 0"
-          :can-scale="me!.pendingAnte > 0 || me!.lastAnte > 0"
-          :can-undo="me!.chips.length > 0"
-          :can-clear="me!.chips.length > 0"
-          :can-deal="me!.pendingAnte > 0"
-          :voted="mySeat.votedStart"
-          :votes="votes"
-          @repeat="table.act({ t: 'repeat' }); sound.play('chip')"
-          @scale="factor => { table.act({ t: 'scale', factor }); sound.play('chip') }"
-          @undo="table.act({ t: 'undo' })"
-          @clear="table.act({ t: 'clear' })"
-          @deal="table.voteStart"
-        />
-      </template>
-
-      <template v-else-if="deciding">
-        <p class="lt-hint-text"><template v-if="me!.handLabel">You have <b>{{ me!.handLabel }}</b>. </template>Call for {{ formatCoins(me!.ante * CH_CALL_MULTIPLIER) }}, or fold your ante.</p>
-        <div class="lt-actions">
-          <button type="button" class="lb-tile lb-tile-red" :disabled="lock.locked.value" @click="decide(false)">FOLD<small>lose the ante</small></button>
-          <button type="button" class="lb-tile lb-tile-green" :disabled="lock.locked.value || me!.ante * CH_CALL_MULTIPLIER > coins" @click="decide(true)">CALL<small>{{ formatCoins(me!.ante * CH_CALL_MULTIPLIER) }}</small></button>
-        </div>
-      </template>
-
-      <div v-else-if="showdown && me?.outcome" class="flex flex-col items-center gap-1">
-        <span class="lt-result" :class="myTone || (!me.net ? 'push' : '')">
-          {{ !me.net ? 'PUSH' : me.net > 0 ? `WIN +${formatCoins(me.net)}` : `${me.outcome === 'folded' ? 'FOLD' : 'LOSE'} −${formatCoins(-me.net)}` }}<CasinoChipIcon v-if="(me.net ?? 0) > 0" />
-        </span>
-        <span class="lt-result-note">
-          {{ outcomeLabel[me.outcome] }}<template v-if="me.handLabel && me.outcome !== 'folded'"> · {{ me.handLabel }}</template>
-          <template v-if="me.aaMultiplier"> · AA bonus {{ me.aaLabel }} pays {{ me.aaMultiplier }}:1</template>
-        </span>
+      <LiveTableBetDock
+        v-if="betting"
+        v-model="chip"
+        :total="bets.total.value"
+        :last="lastTotal"
+        :available="available"
+        :open="betting"
+        :can-undo="bets.total.value > 0"
+        :can-deal="bets.amounts.value.ante > 0"
+        :voted="!!mySeat?.votedStart"
+        :votes="scene.votes.value"
+        @repeat="tidy({ t: 'repeat' })"
+        @scale="factor => tidy({ t: 'scale', factor })"
+        @undo="tidy({ t: 'undo' })"
+        @clear="tidy({ t: 'clear' })"
+        @deal="sound.play('press'); table.voteStart()"
+      />
+      <div v-else-if="deciding" class="lt-actions">
+        <button type="button" class="lb-tile lb-tile-red" :disabled="lock.locked.value" @click="decide(false)">FOLD<small>lose the ante</small></button>
+        <button type="button" class="lb-tile lb-tile-green" :disabled="lock.locked.value || callCost > purse" @click="decide(true)">CALL<small>+{{ formatCoins(callCost) }}</small></button>
       </div>
-
-      <LiveTableStake v-else :amount="me?.cards.length ? table.inPlay.value : 0">
-        <template v-if="me?.cards.length">{{ me.decision ? `You ${me.decision === 'call' ? 'called' : 'folded'}, waiting for the table` : 'Cards are coming' }}</template>
-        <template v-else>Betting opens with the next hand</template>
-      </LiveTableStake>
+      <LiveTableStake v-else :amount="scene.outcomeShown.value ? 0 : table.inPlay.value" />
     </template>
 
     <template #rules>
@@ -371,74 +294,3 @@ const outcomeLabel = { win: 'You beat the dealer', lose: 'Dealer wins', push: 'H
     </template>
   </LiveTableShell>
 </template>
-
-<style scoped>
-.ch-hand > * + * { margin-left: -40px; }
-/* The dealer's cards and the board sit a little smaller, so the middle of the felt breathes. */
-.ch-small { transform: translate(-50%, -50%) scale(0.86); }
-.ch-board-cards > * + * { margin-left: 10px; }
-.ch-board {
-    position: absolute;
-    display: flex;
-    gap: 10px;
-    padding: 10px;
-    border-radius: 18px;
-    border: 2.5px solid rgb(240 200 120 / 0.3);
-    background: rgb(0 0 0 / 0.12);
-    transform: translate(-50%, -50%) scale(0.86);
-    pointer-events: none;
-}
-.ch-slot {
-    width: 112px;
-    height: 156px;
-    border-radius: 9px;
-    border: 2px dashed rgb(240 200 120 / 0.22);
-}
-.lt-spot.ch-spot {
-    width: 84px;
-    height: 84px;
-    margin: -42px 0 0 -42px;
-}
-.lt-spot.ch-spot.pulse {
-    border-color: rgb(255 214 120 / 0.9);
-    animation: ch-pulse 1.3s ease-in-out infinite;
-}
-@keyframes ch-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgb(255 214 120 / 0.5); }
-    50% { box-shadow: 0 0 20px 6px rgb(255 214 120 / 0.45); }
-}
-/* A hand's name shows once its cards have landed and turned. */
-.ch-strength {
-    animation: lt-label-in 0.3s ease-out 0.8s both;
-    position: absolute;
-    transform: translate(-50%, -50%);
-    border-radius: 999px;
-    padding: 2px 14px;
-    background: rgb(20 10 5 / 0.8);
-    box-shadow: 0 3px 0 rgb(0 0 0 / 0.4);
-    font-family: var(--font-game);
-    font-size: 24px;
-    letter-spacing: 0.03em;
-    color: #ffe9b0;
-    white-space: nowrap;
-    pointer-events: none;
-    z-index: 3;
-}
-.ch-strength.win { color: #fff; text-shadow: 0 0 12px rgb(255 196 40 / 0.9); }
-.ch-strength.lose { color: rgb(255 247 234 / 0.6); }
-.ch-nq { color: #ffb4b4; }
-.ch-paytable-title {
-    margin: 0 0 6px;
-    font-family: var(--font-game);
-    font-size: 16px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--lt-gold);
-    opacity: 0.85;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .lt-spot.ch-spot.pulse,
-    .ch-strength { animation: none; }
-}
-</style>
