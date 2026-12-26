@@ -339,7 +339,8 @@ describe('while you were away', () => {
         expect(away.earned).toBe(cageCapacity(0) - STARTER_CAGE)
         const state = getTycoonState(id, t1)
         expect(Math.abs(away.lost - (incomeBetween(id, state, t0, t1) - away.earned))).toBeLessThanOrEqual(1)
-        expect(away.hours.at(-1)!.lost).toBeGreaterThan(0)
+        // The last hour has only just begun when the test runs right after the hour: count the one before it too.
+        expect(away.hours.slice(-2).reduce((sum, hour) => sum + hour.lost, 0)).toBeGreaterThan(0)
         expect(away.capacity).toBe(cageCapacity(0))
 
         // Half empty, then a day away: earned what fit, lost the rest.

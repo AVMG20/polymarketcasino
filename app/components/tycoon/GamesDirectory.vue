@@ -60,7 +60,7 @@ function tap(slug: string) {
         </span>
         <CasinoStarTrack :level="stars.level" size="sm" />
         <span class="flex w-full items-center gap-1 text-xs font-semibold text-[var(--g-muted)]">
-          <template v-if="next">Next star: {{ next.description }} <span class="g-num text-[var(--g-ink)]">{{ formatCoins(next.have) }}/{{ formatCoins(next.need) }}</span></template>
+          <template v-if="next">Next goal: {{ next.description }} <span class="g-num text-[var(--g-ink)]">{{ formatCoins(next.have) }}/{{ formatCoins(next.need) }}</span></template>
           <template v-else>Every star is yours</template>
         </span>
       </div>

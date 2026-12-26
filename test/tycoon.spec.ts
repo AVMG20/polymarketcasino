@@ -330,16 +330,17 @@ describe('casino profile', () => {
         const id = newPlayer(0)
         const t0 = Date.now()
         getTycoonState(id, t0)
-        // Main Floor and Limbo built: casino level 4, the Wheel takes it to 5 (the first goal).
-        db.update(casinoProfiles).set({ zones: ['backroom', 'main'], games: { plinko: 1, spinata: 1, limbo: 1 } }).where(eq(casinoProfiles.playerId, id)).run()
+        // The Backroom and the Main Floor built: casino level 9, Trash Panda Heist 2 takes it to 10 (the first goal).
+        const games = { plinko: 2, spinata: 2, limbo: 2, roulette: 2, trashpanda: 1, fireinthehole: 1, candymadness: 1, dice: 1 }
+        db.update(casinoProfiles).set({ zones: ['backroom', 'main'], games, upgrades: { cage: 1, marketing: 1, hospitality: 1, crew: 0 } }).where(eq(casinoProfiles.playerId, id)).run()
         expect(getTycoonState(id, t0).starGoals).toMatchObject({ level: 0, reported: 0 })
         giveChips(id, 5_000)
-        const started = await startBuild(id, { kind: 'game', id: 'wheel' }, t0)
+        const started = await startBuild(id, { kind: 'game', id: 'trashpanda' }, t0)
         expect(started.stars).toBeNull()
         expect(setStars).not.toHaveBeenCalled()
-        const read = await readTycoonState(id, t0 + T.findTycoonGame('wheel')!.levels[0]!.buildMs)
-        expect(read.stars).toMatchObject({ playerId: id, level: 1, previous: 0, goals: ['level-5'] })
-        expect(read.starGoals!.goals.find(goal => goal.key === 'level-5')).toMatchObject({ done: true, have: 5, need: 5 })
+        const read = await readTycoonState(id, t0 + T.findTycoonGame('trashpanda')!.levels[1]!.buildMs)
+        expect(read.stars).toMatchObject({ playerId: id, level: 1, previous: 0, goals: ['level-10'] })
+        expect(read.starGoals!.goals.find(goal => goal.key === 'level-10')).toMatchObject({ done: true, have: 10, need: 10 })
         expect(setStars).toHaveBeenCalledTimes(1)
         expect(setStars).toHaveBeenCalledWith(expect.objectContaining({ stars: 1 }))
         // Reported: the next read finds nothing due.

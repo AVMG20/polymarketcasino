@@ -156,7 +156,7 @@ describe('selling up', () => {
         const ledger = ledgerSum(id)
         const chipLedger = chipLedgerSum(id)
 
-        const { state, coins } = await reopenCasino(id, { city: 'neon' }, now)
+        const { state, coins, stars: change } = await reopenCasino(id, { city: 'neon' }, now)
         expect(state.zones).toEqual(['backroom'])
         expect(state.games).toEqual({ nova7s: 1, krakenways: 1 })
         expect(state.upgrades).toEqual({ cage: 0, marketing: 0, hospitality: 0, crew: 0 })
@@ -186,9 +186,11 @@ describe('selling up', () => {
         // Both starters stand in the Backroom, and can be played.
         for (const slug of Object.keys(state.games)) expect(state.placements![slug]).toBeTruthy()
         expect(layoutReachable(layoutOf(layoutStateOf(state)))).toBe(true)
-        // No star is lost, and the board keeps counting.
-        expect(stars).toBeGreaterThanOrEqual(8)
-        expect(starSummaryOf(id).level).toBe(stars)
+        // No star is lost, the sale earns one (reported with it), and the board keeps counting.
+        expect(stars).toBe(6)
+        expect(starSummaryOf(id).level).toBe(stars + 1)
+        expect(change).toMatchObject({ level: stars + 1 })
+        expect(change!.goals).toContain('tour-1')
         resetLeaderboardCache()
         expect(getLeaderboard(id).me).toMatchObject({ city: 'neon', sold: 1, value: state.legacy!.value })
         const round = await playRound(id, 'nova7s', { bet: 10, options: {} })

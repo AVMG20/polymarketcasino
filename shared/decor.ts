@@ -78,7 +78,7 @@ export interface DecorDef {
     special?: { stat: DecorStat, bonus: number }
     /** A city's trophy: given when that casino is sold, never for sale (its `chips` is 0). */
     trophy?: CityId
-    /** Came with the Rooftop, after the star goals were set: the Collector goal doesn't ask for it. */
+    /** Came with the Rooftop: not a rung of the richer-guests ladder. */
     later?: true
 }
 

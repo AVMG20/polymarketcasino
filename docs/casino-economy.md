@@ -76,24 +76,26 @@ daily missions and gem converts. Nothing else mints either currency.
 ## Stars (a level the casino sets at the hub)
 
 The casino's stars are a **level from 0 to 10: the number of casino goals reached**, in any order. Every
-goal is something built, bought or played, so the level never goes down. Coins and chips never count.
+goal is something built, bought, played or sold. Coins and chips never count.
 
 | goal | key | reached when |
 |---|---|---|
-| Open for business | `level-5` | casino level 5 |
-| Neighbourhood joint | `level-10` | casino level 10 |
-| Going places | `level-15` | casino level 15 |
+| Open for business | `level-10` | casino level 10 |
 | Big league | `level-20` | casino level 20 |
-| Grand casino | `level-25` | casino level 25 |
-| Full floor | `build-all` | every game below the Rooftop built |
+| Grand casino | `level-30` | casino level 30 |
+| Full floor | `build-all` | every game built, the Rooftop's included |
 | Tried them all | `play-all` | a settled round of every game (`game_rounds`: solo, multi-step and live tables, at home or visiting) |
-| Collector | `all-specials` | every special decoration from below the Rooftop owned (placed or put away) |
-| Top of the line | `max-all` | every game below the Rooftop at level 5 |
 | Best dressed | `all-cosmetics` | every cosmetic sold for chips owned (`CHIP_COSMETICS`: 11 items; free and gem-only ones never count, since a star level is never sold for gems) |
+| Collector | `all-specials` | every special decoration owned (placed or put away) |
+| Top of the line | `max-all` | every game at level 5 |
+| On the road | `tour-1` | a finished casino sold and one opened in another city |
+| World famous | `tour-3` | finished casinos sold in three different cities |
 
-The goals ask for the first six rooms only: the Rooftop, its three games and its two specials came later (`later`
-in `shared/decor.ts`, `zone: 'rooftop'`), so an update never took a star away. A casino sold on the World Tour
-keeps the goals it reached (`keptGoals`, `casino_profiles.legacy.goals`).
+**A level never goes down.** A casino sold on the World Tour keeps the goals it reached (`keptGoals`,
+`casino_profiles.legacy.goals`), and a sale proves the level and build goals by itself (`SOLD_GOALS`: only a finished
+casino can be sold). A level the hub has confirmed stays when an update brings other or bigger goals (`starLevel`:
+the goals done, never under `players.stars_reported`): the next star then comes once the goals done pass it, and the
+Stars sheet says so. These goals replaced an older set (casino levels 5, 15 and 25, and everything below the Rooftop only).
 
 The hub sees a level track (`STAR_LEVELS`, keys `goals-1` … `goals-10`, which retired the old `hold-*` chip
 keys): the ten goals with their names and descriptions, in the order above. The hub lights the first n entries
@@ -115,8 +117,7 @@ legend) name the celebrations and the Stars sheet. The Stars sheet in My Casino 
   (a retry of the same level resends the seq it was first sent with, `stars_pending_level/seq`):
   always above the stored one (old seqs were 1e9 + a chip ledger id or a coin ledger id, far below a ms
   timestamp), so the hub drops a stale set that arrives late. A player's reports run one at a time, and the
-  update of `stars_reported` / `stars_seq` is guarded on `stars_seq < seq`. Levels reported from the old chip
-  balance are corrected (down too) on the first check.
+  update of `stars_reported` / `stars_seq` is guarded on `stars_seq < seq`.
 - Celebrations: `players.stars_seen` is the level the player was shown. Every response that carries a star
   change claims it with a guarded update (`ownStarChange`: every rise above `stars_seen`, with the gems the hub
   paid for it in `stars_unseen_bounty`), so each rise is celebrated exactly once. A rise reported without the
@@ -684,14 +685,14 @@ get built in an earlier one. Specials bought on seed 7 (casual / regular / whale
 Grand Piano (18.5 / 12.5 / 9.5); nobody buys the Champagne Bar before max (it pays back in 420 h).
 
 Day each star goal came (seed 7; the sim counts a built game as played and buys no cosmetics, and nobody
-buys the Champagne Bar, so 8 is its top level). The level goals spread over the climb (a star every day or
-two early, every few days late); building, playing and maxing every game come with max:
+buys the Champagne Bar). The level goals spread over the climb, building and maxing every game come at its end, and the
+World Tour's two after it (the first sale at max, three cities at roughly two to three times that):
 
-| profile | level 5 | 10 | 15 | 20 | 25 | every game built / played | every game maxed |
-|---|---|---|---|---|---|---|---|
-| casual | 0.3 | 1.9 | 4.5 | 9.3 | 16.9 | 25.5 | 27.3 |
-| regular | 0.4 | 0.8 | 1.0 | 5.8 | 11.3 | 16.9 | 18.8 |
-| whale | 0.3 | 0.6 | 1.5 | 3.3 | 6.6 | 11.4 | 12.7 |
+| profile | level 10 | 20 | 30 | every game built / played | every game maxed |
+|---|---|---|---|---|---|
+| casual | 1.9 | 9.3 | 26.9 | 29.5 | 31.9 |
+| regular | 0.8 | 5.8 | 18.8 | 20.9 | 22.8 |
+| whale | 0.6 | 3.3 | 12.7 | 14.0 | 15.6 |
 
 Payback of single steps (chips ÷ expected coins an hour gained, at the stage they are bought; sim "Payback"):
 Limbo 11 h, Roulette 17 h; Hospitality 81-279 h; Marketing 176-340 h; game levels 3→4 and 4→5 320-672 h

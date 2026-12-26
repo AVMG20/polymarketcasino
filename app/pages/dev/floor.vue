@@ -11,7 +11,8 @@ import type { FloorApi, FloorDecoration, FloorPlot, FloorScene, FloorTarget } fr
 /**
  * Dev only: the casino floor on a mock scene, with controls for every state
  * and buttons for every FloorApi effect. The URL sets the start:
- * `?zones=7&level=5&decor=5&cage=5&place=all&city=neon&skin=frost&games=0&ui=0`.
+ * `?zones=7&level=5&decor=5&cage=5&place=all&city=neon&skin=frost&games=0&ui=0`
+ * (`&player=&seated=0&guests=4000`: no names and a full house, for pictures of the floor).
  */
 if (!import.meta.dev) throw createError({ statusCode: 404, statusMessage: 'Not found', fatal: true })
 
@@ -32,7 +33,7 @@ const hospitality = ref(0)
 const rush = ref(false)
 const guestsPerHour = ref(num('guests', 40))
 const cageFill = ref(0.4)
-const seated = ref(2)
+const seated = ref(num('seated', 2))
 const paused = ref(false)
 const phone = ref(false)
 const games = ref(num('games', 1) === 1)
@@ -109,7 +110,7 @@ const scene = computed<FloorScene>(() => {
         hospitality: hospitality.value,
         guestsPerHour: guestsPerHour.value,
         rush: rush.value,
-        player: { name: 'Arno', image: null },
+        player: { name: typeof query.player === 'string' ? query.player : 'Arno', image: null },
         clockOffset: 0
     }
 })

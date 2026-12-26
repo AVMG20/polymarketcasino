@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Award, Check, ChevronsUp, Dices, Hammer, Shirt, Sparkles } from 'lucide-vue-next'
+import { Award, Check, ChevronsUp, Dices, Globe, Hammer, Plane, Shirt, Sparkles } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import { formatCoins } from '#shared/money'
 import { starTitle, type StarGoalKey } from '#shared/stars'
@@ -14,21 +14,23 @@ const props = defineProps<{ open: boolean }>()
 const tycoon = useTycoon()
 const wallet = useWallet()
 const stars = computed(() => wallet.stars.value ?? tycoon.state.value?.starGoals ?? null)
+/** Stars earned with goals an update has since replaced. */
+const older = computed(() => (stars.value ? stars.value.level - stars.value.goals.filter(goal => goal.done).length : 0))
 const title = computed(() => (stars.value ? starTitle(stars.value.level) : null))
 
 watch(() => props.open, open => open && void tycoon.refresh(), { immediate: true })
 
 const ICONS: Record<StarGoalKey, { icon: Component, color: string }> = {
-    'level-5': { icon: Award, color: '#a879ff' },
     'level-10': { icon: Award, color: '#a879ff' },
-    'level-15': { icon: Award, color: '#a879ff' },
     'level-20': { icon: Award, color: '#a879ff' },
-    'level-25': { icon: Award, color: '#a879ff' },
+    'level-30': { icon: Award, color: '#a879ff' },
     'build-all': { icon: Hammer, color: '#ff9f1c' },
     'play-all': { icon: Dices, color: '#4aa6ff' },
     'all-specials': { icon: Sparkles, color: '#ffc93a' },
     'max-all': { icon: ChevronsUp, color: '#3fd25a' },
-    'all-cosmetics': { icon: Shirt, color: '#f27fb4' }
+    'all-cosmetics': { icon: Shirt, color: '#f27fb4' },
+    'tour-1': { icon: Plane, color: '#4aa6ff' },
+    'tour-3': { icon: Globe, color: '#4aa6ff' }
 }
 </script>
 
@@ -52,7 +54,7 @@ const ICONS: Record<StarGoalKey, { icon: Component, color: string }> = {
         <CasinoStarTrack :level="stars.level" size="sm" />
       </div>
     </div>
-    <p class="px-1 text-[12.5px] leading-4 text-[var(--g-muted)]">Every goal is a star, in any order, and a star is yours for good. Your stars count at the Polynux hub.</p>
+    <p class="px-1 text-[12.5px] leading-4 text-[var(--g-muted)]">Every goal is a star, in any order, and a star is yours for good. Your stars count at the Polynux hub.<template v-if="older > 0"> The goals have changed; the {{ stars.level }} {{ stars.level === 1 ? 'star' : 'stars' }} you had {{ stars.level === 1 ? 'stays' : 'stay' }} yours, and the next one comes at {{ stars.level + 1 }} goals.</template></p>
 
     <ul class="g-well divide-y divide-white/5 rounded-2xl px-2.5 py-1">
       <li v-for="goal in stars.goals" :key="goal.key" class="flex min-h-16 items-center gap-2.5 py-2">

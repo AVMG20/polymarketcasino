@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, lt, lte, sql } from 'drizzle-orm'
 import { db, writeTx, type DbExecutor } from '../database'
 import { casinoConstructions, casinoCosmetics, casinoDecor, casinoProfiles, gameRounds, players } from '../database/schema'
-import { CASINO_GAME_SLUG, goalLevel, goalSummary, starGoals, type StarGoalKey, type StarSummary, type StarView } from '../../shared/stars'
+import { CASINO_GAME_SLUG, goalLevel, goalSummary, starGoals, starLevel, type StarGoalKey, type StarSummary, type StarView } from '../../shared/stars'
 import { keptGoals, readLegacy, starterGames } from '../../shared/legacy'
 import { findTycoonGame, findUpgrade, findZone, type UpgradeId, type ZoneId } from '../../shared/tycoon'
 import { hub, HubError } from './hub'
@@ -10,7 +10,8 @@ import { hub, HubError } from './hub'
  * Star levels at the hub. A player's level is the number of casino goals
  * reached (shared/stars.ts), 0-10, worked out from the database: the build
  * (finished constructions count the moment they are ready, applied or not),
- * the specials owned, the games played and the cosmetics bought. Whenever it
+ * the specials owned, the games played, the cosmetics bought and the casinos
+ * sold; never under the level the hub confirmed before. Whenever it
  * differs from what the hub last confirmed (`players.stars_reported`), we set
  * it at the hub with a millisecond-timestamp `seq` that is always above the
  * stored one (`max(now, stars_seq + 1)`), so the hub drops a stale set that
@@ -98,7 +99,7 @@ export function starSummaryOf(playerId: string, ex: DbExecutor = db, now = Date.
 export function dueStarLevel(playerId: string, ex: DbExecutor = db): number | null {
     const row = ex.select({ origin: players.origin, reported: players.starsReported }).from(players).where(eq(players.id, playerId)).get()
     if (!row || row.origin !== 'hub') return null
-    const level = goalLevel(starView(playerId, ex))
+    const level = starLevel(goalLevel(starView(playerId, ex)), row.reported)
     return level === row.reported ? null : level
 }
 
@@ -128,7 +129,7 @@ async function report(playerId: string): Promise<StarChange | null> {
     if (!row || row.origin !== 'hub') return null
 
     const goals = starGoals(starView(playerId))
-    const level = goals.filter(goal => goal.done).length
+    const level = starLevel(goals.filter(goal => goal.done).length, row.reported)
     if (level === row.reported) return null
     // A retry of the level still on its way resends its seq (the hub may have
     // applied it already); a new level gets one above every seq sent before.

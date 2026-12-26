@@ -78,7 +78,7 @@ export function useWallet() {
                 goal.done = true
                 goal.have = goal.need
             }
-            summary.level = summary.goals.filter(goal => goal.done).length
+            summary.level = change.level
         }
         if (change.level > change.previous) celebrations.value.push({ ...change, title: starTitle(change.level) ?? '', earned })
         bridge.postStars(change.level)

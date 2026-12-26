@@ -131,6 +131,7 @@ export async function reopenCasino(playerId: string, body: ReopenBody, now = Dat
         saveCasino(tx, casino)
         tx.update(casinoProfiles).set({ door: 'open', rulesAt: null }).where(eq(casinoProfiles.playerId, playerId)).run()
         saveLegacy(tx, playerId, legacy, goals)
+        coins.checkStars(playerId)
         return { balance, collected: sumCoins([cage, pots]) }
     }, playerId)
     floorChanged(playerId)

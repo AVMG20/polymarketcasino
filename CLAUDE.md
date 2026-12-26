@@ -137,7 +137,7 @@ the backroom (Pegfall, Spiñata); everything else is built with **chips**, and a
   `legacy`** (`nextCost`, `gameUnlockLevel`, `levelUnlocks`, `casinoValue`, `seatsOf`, `cageCapacity`, `FloorView.legacy`): never read
   `TYCOON_GAMES[].levels` for a price or `starter` for a start, use `ladderStep` / `starterGames(city)`. Modifiers never touch
   odds or payouts. `legacy` is written only by `server/utils/legacy.ts`. Star goals reached before a sale stay (`keptGoals`), and
-  goals never grow with new content (`later` specials and `rooftop` games don't count): an update must not take a star away.
+  a confirmed star level stays when goals change or grow with new content (`starLevel`): an update must not take a star away.
 - **Casino level** (`shared/casino-level.ts`, 1-35): XP = the chips the finished build steps cost ÷ 10,
   worked out from the build, never stored. Games unlock by level (`gameUnlockLevel`), not by room; rooms
   still need the previous room, upgrades their `requiresZone`. Decorations unlock by level too. The room
@@ -266,8 +266,9 @@ Assume every value-changing endpoint gets a burst of parallel requests.
 ## Stars
 
 A level 0-10: the number of **casino goals** reached, in any order (`shared/stars.ts` `STAR_GOALS`: casino
-level 5/10/15/20/25, every game built, played, at max level, every special and every cosmetic sold for chips owned (never gem-only ones);
-coins and chips never count). It never goes down. The hub sees a level track (`STAR_LEVELS`, keys `goals-<n>`:
+level 10/20/30, every game built, played, at max level, every special and every cosmetic sold for chips owned (never gem-only ones),
+one and three cities finished on the World Tour; coins and chips never count). It never goes down: the level is the goals done, but
+never under `players.stars_reported` (`starLevel`), so stars earned with older goals stay. The hub sees a level track (`STAR_LEVELS`, keys `goals-<n>`:
 the goals' own names, lit in order; `STAR_TITLES` are the casino's level titles). `server/utils/stars.ts` works it out from the database (`starView`: the build with ready
 constructions, specials, distinct `game_rounds` games by index skip scan, `casino_cosmetics`) and sets it with
 `PUT /api/v1/stars`, `seq = max(now in ms, stars_seq + 1)` (a retry of the same level resends its seq:
