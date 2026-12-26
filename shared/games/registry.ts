@@ -61,8 +61,19 @@ export const GAMES: readonly GameInfo[] = [
         name: 'Trash Panda Heist',
         kind: 'slot',
         tagline: '1,024 ways, sticky multiplier wilds and a Dumpster Dive pick game',
-        cover: '/images/games/trashpanda.jpg',
+        cover: '/images/games/trashpanda.webp',
         rtp: 0.963,
+        volatility: 'high',
+        minBet: MIN_BET,
+        maxBet: MAX_BET
+    },
+    {
+        slug: 'stickypaws',
+        name: 'Sticky Paws',
+        kind: 'slot',
+        tagline: '6×5 cluster pays, paw prints that turn to gold and a flashlight that shows what they hide',
+        cover: '/images/games/stickypaws.webp',
+        rtp: 0.981,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET

@@ -1,4 +1,4 @@
-"""The slot banks: one cabinet kit, eleven games that each dress it their own way."""
+"""The slot banks: one cabinet kit, twelve games that each dress it their own way."""
 from .kit import *
 from . import heroes as H
 
@@ -189,13 +189,17 @@ def spinata():
     bank_of(k, H.donkey, back=back, dress=dress)
 
 
+def paw(f, u, v, m, s=1.0, out=.035, spin=0):
+    """A paw print on a face, about 9 px across."""
+    c, d = math.cos(math.radians(spin)), math.sin(math.radians(spin))
+    for dx, dy, rx, ry in ((0, 1.6, 3.2, 2.6), (-3.7, -1.6, 1.25, 1.6), (-1.35, -3.6, 1.35, 1.75), (1.35, -3.6, 1.35, 1.75), (3.7, -1.6, 1.25, 1.6)):
+        x, y = u + (dx * c - dy * d) * s, v + (dx * d + dy * c) * s
+        noink(f.shape(arc(x, y, rx * s, ry * s, 0, 360, 20)[:-1], out, .03, m, .003))
+
+
 def trashpanda():
     def front(f, fw):
-        # A paw print.
-        m = mat('#1f2b12', .5)
-        noink(f.shape(arc(fw / 2, 9.6, 3.2, 2.6, 0, 360, 20)[:-1], .035, .03, m, .003))
-        for dx, dy in ((-3.6, -1.2), (-1.3, -3.4), (1.3, -3.4), (3.6, -1.2)):
-            noink(f.shape(arc(fw / 2 + dx, 8.4 + dy, 1.15, 1.4, 0, 360, 12)[:-1], .035, .03, m, .003))
+        paw(f, fw / 2, 8, mat('#1f2b12', .5))
     def crown(f, fw):
         # Hazard tape.
         for i in range(5):
@@ -205,8 +209,16 @@ def trashpanda():
     def dress(x, z0, i, n):
         if last(i, n):
             side_art(x, z0, body('#4f7d14') if not S.gold else lacquer(S.accent))
-            for j in range(5):
-                noink(box(x + CAB_W, .34, z0 + 20 + j * 4.4, .012, .2, 2, mat('#24301a', .5), .003))
+            for j in range(4):
+                noink(box(x + CAB_W, .33, z0 + 12 + j * 3.6, .012, .3, 1.7, mat('#24301a', .5), .003))
+            # The poster of the one they are looking for.
+            f = Flank(x + CAB_W, .3, z0 + 49)
+            noink(f.shape([(0, 0), (8.8, .5), (9.2, 17), (.4, 17.6)], .014, mat('#ffe9b8', .7)))
+            noink(f.disc(4.6, 9.4, 3, .02, mat(H.FUR, .7)), f.shape([(1.7, 8), (7.5, 8), (7.2, 10.4), (2, 10.4)], .026, mat(H.MASK, .6)))
+            for s in (-1, 1):
+                noink(f.disc(4.6 + s * 1.4, 9.2, .62, .032, mat('#ffffff', .5, emit=.4)))
+            noink(f.shape([(.9, 6.6), (8.3, 6.6), (6.6, 5.6), (6.4, 3), (2.8, 3), (2.6, 5.6)], .03, mat('#3a3346', .7)), f.shape([(2.6, 5.7), (6.6, 5.7), (6.55, 4.7), (2.65, 4.7)], .036, mat('#e02f3a', .5)))
+            noink(f.shape([(1.4, 14), (7.8, 14), (7.8, 15.6), (1.4, 15.6)], .02, mat('#e02f3a', .5)))
     def back(z0, k):
         wall = mat('#8c4a3a', .8) if not S.gold else rich_gold()
         backdrop(z0, k, board='#2f3a22', posts=False)
@@ -214,6 +226,108 @@ def trashpanda():
             for i in range(2):
                 noink(box(-.0 + (.02 if i == 0 else 2.86), .03, z0 + r * 8.2, .12, .16, 7.4, wall, .012))
     bank_of(k, H.raccoon, back=back, dress=dress, big=1.12, small=.68)
+
+
+class Flank:
+    """The right side of a cabinet, seen by the viewer: px u to the right (towards the back), v down."""
+    def __init__(self, gx, gy, z):
+        self.gx, self.gy, self.z = gx, gy, z
+
+    def shape(self, points, out, m):
+        return side([(self.gy + .3 - u / 32, self.z - v) for u, v in points], self.gx - .01, out + .01, m, .001)
+
+    def disc(self, u, v, r, out, m):
+        return self.shape(arc(u, v, r, r, 0, 360, 24)[:-1], out, m)
+
+
+#: How a print grows up.
+TIERS = (('#c9763a', .3, .75), ('#dfe6ee', .2, .8), ('#ffc62e', .22, .8))
+
+
+def tier(i):
+    c, rough, metal_ = TIERS[i]
+    return mat(c, rough, metal_, emit=.22)
+
+
+def streetlamp(gx, gy, z, h, lean=0, beam=0):
+    """An old alley lamp: a crook of iron and a warm light under its hood; `beam` px of light hang under it."""
+    iron = mat('#1d3d46', .4, .5) if not S.gold else rich_gold()
+    cyl(gx, gy, z, .075, 4, iron, .01)
+    cyl(gx, gy, z + 3, .05, 3, iron, .008)
+    top = z + h
+    tube([(gx, gy, z + 4), (gx, gy, top - 5), (gx + lean * .15, gy, top + 1), (gx + lean * .75, gy, top + 1), (gx + lean, gy, top - 4)], .026, iron)
+    lathe(gx + lean, gy, top - 9, [(.15, 0), (.14, 1.4), (.06, 4.6), (.03, 6), (0, 6)], iron)
+    noink(ball(gx + lean, gy, top - 10, .115, mat('#ffe2a0', .4, emit=2.6), .85))
+    if beam:
+        noink(cyl(gx + lean, gy, top - 9 - beam, .3, beam, mat('#ff9c3a', .6, emit=.35, alpha=.4), 0, top=.1))
+    S.lights.append(scr(gx + lean, gy, top - 9))
+
+
+def stickypaws():
+    brick, dusk = '#b5503a', '#17414b'
+    if S.gold:
+        # Gold on gold says nothing: teal enamel on the golden one.
+        S.accent = '#1c7c88'
+    count = [0]
+    def front(f, fw):
+        # Bronze, silver, gold: a print a machine.
+        n = 1 if S.icon else 2 if S.level <= 2 else 3
+        i = 2 if n - count[0] == 1 else count[0]
+        count[0] += 1
+        paw(f, fw / 2, 8.1, tier(i), 1.12, .045)
+    def crown(f, fw):
+        # A flashlight finds what the dark hides.
+        noink(f.shape([(9, 4.9), (fw - 4.4, 1.9), (fw - 3.8, 6), (fw - 4.4, 10.2), (9, 7.5)], .026, .02, mat('#ffe08a', .5, emit=1.0), .001))
+        body_ = mat('#e6483c', .35, coat=.5)
+        noink(f.shape([(3.8, 4.7), (7, 4.7), (9.6, 2.8), (9.6, 9.4), (7, 7.6), (3.8, 7.6)], .045, .03, body_, .003))
+        paw(f, fw - 9.2, 6.3, mat('#a85410', .4), .82, .036, 14)
+    k = Skin(brick, '#1f5059', reel='#ffeccb', belly=dusk, header=dusk, trims='#ffb43a', front=front, crown=crown, buttons=('#e08a4a', '#e8eef4', '#ffd23f'), rough=.55)
+    def dress(x, z0, i, n):
+        if not last(i, n):
+            return
+        # Brickwork up the flank.
+        header = S.level >= 2 or S.icon
+        def reach(z):
+            for (z1, y1), (z2, y2) in zip(edge, edge[1:]):
+                if z <= z2:
+                    return y1 + (y2 - y1) * (z - z1) / (z2 - z1)
+            return edge[-1][1]
+        edge = [(4, .725), (21, .725), (28, .665), (50, .605), (53, .62), (65, .695), (69, .6)] if header else [(4, .725), (21, .725), (28, .665), (50, .605), (55, .53)]
+        noink(side([(.225, z0 + 5)] + [(y + .005, z0 + z) for z, y in [(max(5, z), y) for z, y in edge[:-1]]] + [(.225, z0 + (65 if header else 51))], x + CAB_W - .012, .016, mat('#6d2c2b', .8) if not S.gold else lacquer(darken(S.accent, .3)), .001))
+        tones = ('#c25a40', '#ab4836', '#d06c49', '#b5503a')
+        for r in range(12 if header else 9):
+            z = 5.6 + r * 5
+            y1 = min(reach(z), reach(z + 4.2)) - .012
+            y, j = .235 - (.1 if r % 2 else 0), 0
+            while y < y1 - .03:
+                a, b = max(.235, y), min(y1, y + .18)
+                if b - a > .03:
+                    noink(box(x + CAB_W - .005, a, z0 + z, .025, b - a, 4.2, mat(tones[(r * 5 + j * 3) % 4], .7) if not S.gold else rich_gold(), .006, 2))
+                y, j = y + .2, j + 1
+        # The prints walk up the wall.
+        f = Flank(x + CAB_W + .02, .3, z0 + (60 if header else 49))
+        for t, (u, v, spin) in ((0, (6.8, 44, 14)), (1, (4.6, 28, -16)), (2, (7, 12, 12))) if header else ((0, (6.8, 34, 12)), (2, (4.8, 14, -10))):
+            c, d = math.cos(math.radians(spin)), math.sin(math.radians(spin))
+            for dx, dy, r in ((0, 1.6, 2.9), (-3.6, -1.6, 1.4), (-1.3, -3.6, 1.55), (1.3, -3.6, 1.55), (3.6, -1.6, 1.4)):
+                noink(f.disc(u + (dx * c - dy * d) * .78, v + (dx * d + dy * c) * .92, r * .8, .018, tier(t)))
+    def back(z0, k):
+        slate = mat('#25606a', .6) if not S.gold else lacquer(S.accent)
+        backdrop(z0, k, '#1b4a54', dusk, posts=False)
+        # The alley's wall rises behind it all.
+        for r in range(9):
+            for gx in (-.0, 2.85):
+                noink(box(gx + (.012 if r % 2 else 0), .03, z0 + r * 8.2, .15, .17, 7.4, mat(('#c25a40', '#ab4836')[r % 2], .7) if not S.gold else rich_gold(), .014))
+        # A chimney, a stash behind it.
+        for r in range(4):
+            box(2.52 + (.01 if r % 2 else 0), .16, 93 + r * 4.4, .3, .24, 4.3, mat(('#c25a40', '#ab4836')[r % 2], .7) if not S.gold else rich_gold(), .014)
+        box(2.485, .13, 110.6, .37, .3, 2.6, slate, .012)
+        for gx in (2.59, 2.75):
+            cyl(gx, .28, 113, .05, 5, mat('#8a3b30', .6) if not S.gold else metal(), .008)
+        coins(2.33, .47, 93, 4, .085)
+        coins(2.15, .53, 93, 2, .085)
+        streetlamp(.66, .24, 93, 42, -.36, 24)
+    minis = [lambda *a: H.burglar(*a, pot=False, sack=False), H.honeypot, H.loot] if S.level <= 2 else [H.honeypot, H.burglar, H.loot]
+    bank_of(k, H.burglar, back=back, dress=dress, big=1.12, small=.78, minis=minis)
 
 
 def fireinthehole():
@@ -512,4 +626,4 @@ def krakenways():
     bank_of(k, H.helmet, back=arms, dress=dress, big=1.12, small=.66, minis=[lambda *a: H.helmet(*a, arms=2)] * 3)
 
 
-SLOTS = {fn.__name__: fn for fn in (spinata, trashpanda, fireinthehole, candymadness, bookofshadows, xenoslot, emberportals, aethergates, piggyriot, nova7s, krakenways)}
+SLOTS = {fn.__name__: fn for fn in (spinata, trashpanda, fireinthehole, candymadness, bookofshadows, xenoslot, emberportals, aethergates, piggyriot, nova7s, krakenways, stickypaws)}

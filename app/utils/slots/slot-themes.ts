@@ -114,26 +114,6 @@ export const SPINATA_BAR_THEME: SlotTheme = {
     numberFont: '\'Lilita One\', \'Arial Black\', sans-serif'
 }
 
-/** Trash Panda Heist: semantic controls around the illustrated night stage. */
-// The old site's Nuxt UI tokens, on the casino's (the dialogs are teleported,
-// so the game's own --ui-* aliases don't reach them).
-export const TRASH_BAR_THEME: SlotTheme = {
-    accent: 'var(--primary)',
-    accentDeep: 'color-mix(in srgb, var(--primary) 65%, var(--background))',
-    onAccent: 'var(--background)',
-    surface: 'color-mix(in oklch, var(--muted) 50%, var(--background))',
-    control: 'var(--muted)',
-    line: 'var(--input)',
-    text: 'var(--foreground)',
-    muted: 'var(--muted-foreground)',
-    win: 'var(--primary)',
-    buy: 'var(--primary)',
-    onBuy: 'var(--background)',
-    panel: 'var(--background)',
-    font: '\'Fredoka\', system-ui, sans-serif',
-    numberFont: '\'Lilita One\', \'Fredoka\', system-ui, sans-serif'
-}
-
 /**
  * Ember Portals: the bar docks into the carved stone cabinet, so its own
  * surface is transparent; gold trim, fire-orange actions, teal runes.
@@ -207,4 +187,30 @@ export const PIGGY_BAR_THEME: SlotTheme = {
     panel: '#fff1de',
     font: '\'Bricolage Grotesque\', system-ui, sans-serif',
     numberFont: '\'Alfa Slab One\', Georgia, serif'
+}
+
+/** Sticky Paws: inked dialogs on dark plum. */
+export const PAWS_BAR_THEME: SlotTheme = {
+    accent: '#e8413a',
+    accentDeep: '#a8263b',
+    onAccent: '#fff6e3',
+    surface: '#3a2a3e',
+    control: 'rgba(255, 241, 214, 0.12)',
+    line: 'rgba(255, 197, 49, 0.55)',
+    text: '#fff1d6',
+    muted: '#cdb6b4',
+    win: '#ffd257',
+    buy: '#63d47f',
+    onBuy: '#1c1420',
+    panel: '#33243a',
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
+    numberFont: '\'Lilita One\', \'Arial Black\', sans-serif'
+}
+
+/** Trash Panda Heist: the same ink on teal. */
+export const HEIST_BAR_THEME: SlotTheme = {
+    ...PAWS_BAR_THEME,
+    surface: '#1f4452',
+    muted: '#a9c9cc',
+    panel: '#163340'
 }

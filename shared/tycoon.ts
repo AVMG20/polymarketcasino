@@ -411,6 +411,7 @@ export const TYCOON_GAMES: readonly TycoonGameDef[] = [
     { slug: 'xenoslot', zone: 'lounge', archetype: 'slot', accent: '#14b8a6', levels: gameLevels(750, 60 * MIN) },
     { slug: 'emberportals', zone: 'lounge', archetype: 'slot', accent: '#fb923c', levels: gameLevels(770, 65 * MIN) },
     { slug: 'magichands', zone: 'lounge', archetype: 'hands', accent: '#c084fc', levels: gameLevels(750, 65 * MIN) },
+    { slug: 'stickypaws', zone: 'lounge', archetype: 'slot', accent: '#f2b632', levels: gameLevels(780, 70 * MIN) },
     // High limit
     { slug: 'baccarat', zone: 'highlimit', archetype: 'cards', accent: '#b91c1c', levels: gameLevels(1_030, 100 * MIN) },
     { slug: 'casino-holdem', zone: 'highlimit', archetype: 'cards', accent: '#1d4ed8', levels: gameLevels(1_060, 100 * MIN) },

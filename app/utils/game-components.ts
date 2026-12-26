@@ -20,6 +20,7 @@ export const GAME_COMPONENTS: Record<string, Component> = {
     'three-card-poker': defineAsyncComponent(() => import('~/components/games/ThreeCardPokerGame.vue')),
     'spinata': defineAsyncComponent(() => import('~/components/games/SpinataGame.vue')),
     'trashpanda': defineAsyncComponent(() => import('~/components/games/TrashPandaGame.vue')),
+    'stickypaws': defineAsyncComponent(() => import('~/components/games/StickyPawsGame.vue')),
     'aethergates': defineAsyncComponent(() => import('~/components/games/AethergatesGame.vue')),
     'emberportals': defineAsyncComponent(() => import('~/components/games/EmberPortalsGame.vue')),
     'xenoslot': defineAsyncComponent(() => import('~/components/games/XenoSlotGame.vue')),

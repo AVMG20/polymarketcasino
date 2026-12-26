@@ -69,6 +69,10 @@ the Bun and Nuxt versions; don't move the dev server to Node (bun:sqlite would n
   piece (`?set=figures`: the people, drawn in code by `utils/floor/art/characters.ts`), `/dev/floor` the floor. The city around the casino is
   `utils/floor/city.ts` + `art/city.ts` (one per World Tour city), what moves on decorations `utils/floor/decor-living.ts`, the skinned walls `art/walls.ts`. Change a model, run `art/blender/render.sh <set> [pieces]`, commit the sprite and the
   manifest. The build never needs Blender.
+- `art/ink/`: the drawn art of both Trash Panda slots (Sticky Paws and Trash Panda Heist) as code: SVG in TypeScript, `bun art/ink/build.ts [filter]`
+  writes the sheets and scenes in `public/slots/{stickypaws,trashpanda}/`, their covers and `app/utils/slots/ink-atlas.json` (needs Playwright's headless
+  shell and `cwebp`; the build never does). Bump `VERSION` in `app/utils/slots/ink-art.ts` with the art. The two share `ink-art.ts`, `ink-raccoon.ts` and
+  `components/games/ink/`, never a symbol on the board.
 - `scripts/`: `migrate.ts`, `tycoon-sim.ts` (My Casino pace) and `<game>-rtp.ts` balance simulations (`bun scripts/<name>.ts`). Feature buys
   are high variance: judge a buy price on 100k+ buys (the slot scripts take `[buys]` as a 4th argument).
 

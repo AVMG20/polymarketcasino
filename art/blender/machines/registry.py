@@ -3,7 +3,7 @@ from . import boards, slots, tables
 
 ACCENTS = {
     'spinata': '#f43f5e', 'trashpanda': '#84cc16', 'fireinthehole': '#f97316', 'candymadness': '#ec4899', 'bookofshadows': '#a855f7', 'xenoslot': '#14b8a6',
-    'emberportals': '#fb923c', 'aethergates': '#eab308', 'piggyriot': '#fb7185', 'nova7s': '#e11d48', 'krakenways': '#0891b2'
+    'emberportals': '#fb923c', 'aethergates': '#eab308', 'piggyriot': '#fb7185', 'nova7s': '#e11d48', 'krakenways': '#0891b2', 'stickypaws': '#f2b632'
 }
 
 

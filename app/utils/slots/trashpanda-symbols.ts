@@ -37,7 +37,7 @@ function hex(color: string): number {
 
 export function tphSymbolColor(id: string): number {
     const m = /^wild(\d+)$/.exec(id)
-    if (m) return hex(TPH_WILD_COLORS[Number(m[1]) as TphWildMult] ?? '#facc15')
+    if (m) return hex(TPH_WILD_COLORS[Number(m[1]) as TphWildMult] ?? '#ffc531')
     return hex(TPH_SYMBOLS[id as TphSymbol]?.color ?? '#ffffff')
 }
 
@@ -68,11 +68,11 @@ export function makeTphSymbols(d: TphSymbolDeps) {
         layout() {
             this.body.position.set(this.w / 2, this.h / 2)
             const t = this.art.texture
-            if (t && t.width > 1) this.art.scale.set(Math.min(this.w / t.width, this.h / t.height) * 0.96)
+            if (t && t.width > 1) this.art.scale.set(Math.min(this.w / t.width, this.h / t.height) * (/^(wild|safe|bin|boss)/.test(this.symbolId) ? 1.12 : 1.06))
             this.halo.width = this.w * 1.6
             this.halo.height = this.h * 1.6
             this.plate.clear()
-            this.plate.roundRect(-this.w / 2, -this.h / 2, this.w, this.h, 14).fill({ color: 0x1a303e })
+            this.plate.roundRect(-this.w / 2 - 1, -this.h / 2 - 1, this.w + 2, this.h + 2, 12).fill({ color: 0x2b5665 })
         }
 
         setArt(texture: Texture | undefined) {

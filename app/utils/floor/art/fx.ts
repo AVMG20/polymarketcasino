@@ -141,6 +141,12 @@ const coined = (mark: string): Draw => over(ball(PAL.coin), dot(PAL.goldLight, 6
 const eyed = (body: string, eyes: string): Draw => over(ball(body, 4.6), dot(eyes, 4.2, 5.6, 1.3), dot(eyes, 7.8, 5.6, 1.3))
 const candy = (fill: string, wrap: string): Draw => over(cut(wrap, [[0.6, 3.4], [4, 6], [0.6, 8.6]]), cut(wrap, [[11.4, 3.4], [8, 6], [11.4, 8.6]]), ball(fill, 3.1), dot('rgba(255,255,255,0.8)', 5, 5, 0.9))
 const piglet = (skin: string, snout: string): Draw => over(cut(skin, [[2, 1.4], [5, 2.8], [2.4, 5]]), cut(skin, [[10, 1.4], [7, 2.8], [9.6, 5]]), ball(skin, 4.3, 6, 6.6), dot(snout, 6, 7.8, 2), dot(INK, 4.2, 5.6, 0.7), dot(INK, 7.8, 5.6, 0.7), dot(INK, 5.3, 7.8, 0.45), dot(INK, 6.7, 7.8, 0.45))
+/** The raccoon of the two Trash Panda games, without the hat. */
+const coon: Draw = over(dot(INK, 2.2, 3.4, 1.8), dot(INK, 9.8, 3.4, 1.8), dot('#8d8079', 2.2, 3.4, 1), dot('#8d8079', 9.8, 3.4, 1), ball('#8d8079', 4.5, 6, 6.4), line('#2b2530', 2.8, [[3.4, 6], [8.6, 6]]), dot('#ffffff', 4.2, 6, 0.9), dot('#ffffff', 7.8, 6, 0.9), dot('#f1e6d6', 6, 8.9, 1.6), dot('#2b2530', 6, 8.2, 0.7))
+const print = (fill: string): Draw => {
+    const pads = [[6, 8.2, 2.6], [2, 5.4, 1.1], [4.4, 3, 1.25], [7.6, 3, 1.25], [10, 5.4, 1.1]] as const
+    return over(...pads.map(([x, y, r]) => dot(INK, x, y, r + 0.9)), ...pads.map(([x, y, r]) => dot(fill, x, y, r)))
+}
 
 /** Every slot's own reels, in the order they roll. */
 const REELS: Record<string, readonly Draw[]> = {
@@ -152,7 +158,7 @@ const REELS: Record<string, readonly Draw[]> = {
         over(cut('#8b5cf6', [[0.8, 8], [3.6, 7], [4.6, 2.6], [7.4, 2.6], [8.4, 7], [11.2, 8], [9, 10], [3, 10]]), line('#ffd23f', 1.1, [[3.8, 6.8], [8.2, 6.8]]))
     ],
     trashpanda: [
-        over(ball('#a3958f', 4.6), line('#2d2430', 3, [[3.4, 5.4], [8.6, 5.4]]), dot('#ffffff', 4.1, 5.4, 0.8), dot('#ffffff', 7.9, 5.4, 0.8), dot('#fbf4ea', 6, 8.4, 1.5)),
+        over(coon, line('#3d3650', 1.6, [[1.2, 3.4], [10.8, 3.4]]), cut('#3d3650', [[3.2, 3], [3.8, 0.8], [8.2, 0.8], [8.8, 3]]), line('#e02f3a', 0.9, [[3.4, 2.7], [8.6, 2.7]])),
         gem('#22d3ee'),
         over(ball('#ff7ab8', 4.6), dot('#fff6fb', 6, 6, 1.7), dot('#ffd23f', 3.4, 4.4, 0.6), dot('#22c6c0', 8.6, 7.4, 0.6), dot('#ffffff', 7.6, 3.2, 0.6)),
         over(cut('#ffc04a', [[1.4, 2.6], [10.6, 2.6], [6, 11]]), dot('#e5252f', 4.8, 4.8, 1.1), dot('#e5252f', 7.4, 5.4, 1)),
@@ -192,6 +198,14 @@ const REELS: Record<string, readonly Draw[]> = {
         over(cut('#34d399', [[4.6, 1.4], [7.4, 1.4], [7.4, 4.4], [10.4, 9.4], [8.8, 11], [3.2, 11], [1.6, 9.4], [4.6, 4.4]]), dot('#d1fae5', 5, 8.4, 1)),
         gem('#38bdf8'),
         cut('#f472b6', [[6, 0.8], [8.4, 5], [8, 11], [4, 11], [3.6, 5]])
+    ],
+    stickypaws: [
+        over(coon, cut('#1b5a62', [[2.2, 3.4], [3, 1.4], [6, 0.6], [9, 1.4], [9.8, 3.4]]), line('#2f8d95', 1.5, [[2.2, 3.4], [9.8, 3.4]])),
+        print('#ffc62e'),
+        over(cut('#c8603a', [[2.4, 4], [9.6, 4], [10.8, 7.4], [8.6, 11], [3.4, 11], [1.2, 7.4]]), line('#ffab12', 2, [[2.6, 3.6], [9.4, 3.6]]), line('#ffab12', 1.6, [[4, 4], [4, 7]]), line('#ffab12', 1.6, [[7.4, 4], [7.4, 8.2]])),
+        print('#dfe6ee'),
+        over(cut('#e0b878', [[4.4, 4], [7.6, 4], [10.8, 8], [9.4, 11], [2.6, 11], [1.2, 8]]), cut('#e0b878', [[3.4, 0.8], [8.6, 0.8], [7.4, 3.4], [4.6, 3.4]]), line('#ffc62e', 1.2, [[4.6, 3.8], [7.4, 3.8]]), dot('#1f4c55', 6, 8, 1.5)),
+        over(cut('#3b3547', [[1.6, 9], [10.4, 9], [10.4, 11], [1.6, 11]]), cut('#ef3340', [[2.8, 8.6], [3.2, 4], [6, 1.6], [8.8, 4], [9.2, 8.6]]), line('#ffd0c8', 1.1, [[4.8, 4.6], [4.6, 7.4]]))
     ],
     aethergates: [
         cut('#ffd23f', [[5.6, 0.8], [9.4, 0.8], [7, 4.8], [9.8, 4.8], [3.4, 11.4], [5.2, 6.6], [2.4, 6.6]]),

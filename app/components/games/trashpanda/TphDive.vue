@@ -6,7 +6,7 @@ import { ArrowRightIcon, HandIcon, PauseIcon } from 'lucide-vue-next'
 import type { TphDive, TphDiveItem } from '#shared/slots/trashpanda'
 import { DIVE_BINS } from '#shared/slots/trashpanda'
 import type { TphSoundEvent } from '~/utils/slots/trashpanda-synth'
-import { tphArtDataUrl } from '~/utils/slots/trashpanda-art'
+import InkPic from '~/components/games/ink/InkPic.vue'
 
 const props = defineProps<{
     dive: TphDive
@@ -43,21 +43,7 @@ const noteTone = ref<'idle' | 'good' | 'bad'>('idle')
 let destroyed = false
 let autoTimer: ReturnType<typeof setTimeout> | null = null
 
-const art = {
-    can: tphArtDataUrl('can-closed', 160),
-    dog: tphArtDataUrl('dog', 160),
-    donut: tphArtDataUrl('donut', 160),
-    key: tphArtDataUrl('key', 160),
-    double: tphArtDataUrl('double', 160),
-    coins: tphArtDataUrl('coins', 160),
-    cash: tphArtDataUrl('cash', 160),
-    bag: tphArtDataUrl('bag', 160)
-}
-
-function itemArt(item: TphDiveItem): string {
-    if (item.kind === 'cash') return item.value >= 25 ? art.bag : item.value >= 5 ? art.cash : art.coins
-    return art[item.kind]
-}
+const itemArt = (item: TphDiveItem) => (item.kind === 'cash' ? (item.value >= 25 ? 'bag' : item.value >= 5 ? 'cash' : 'coins') : item.kind)
 
 function itemLabel(item: TphDiveItem, ateDonut = false): string {
     if (ateDonut) return 'Ate your donut'
@@ -193,6 +179,8 @@ function hurry() {
         toggleAuto()
         return
     }
+    // Hammering the button must not push the next pick back.
+    if (fast.value) return
     fast.value = true
     if (!busy.value) scheduleAuto()
 }
@@ -210,329 +198,90 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tph-dive">
-    <div class="tph-dive__head">
-      <p class="tph-dive__title">
-        Dumpster Dive
-      </p>
-      <div class="tph-dive__stats">
-        <span :key="potPulse" class="tph-dive__pot">
-          <span class="tph-dive__pot-label">Haul</span>
-          {{ formatNumber(pot * bet) }}
-        </span>
-        <span class="tph-dive__perk" :class="{ 'is-on': shield }" title="Donut: the next dog eats it">
-          <img :src="art.donut" alt="Donut">
-        </span>
-        <span class="tph-dive__perk" :class="{ 'is-on': keyFound }" title="Golden key: free spins after the dive">
-          <img :src="art.key" alt="Golden key">
-        </span>
-      </div>
+  <div class="dive">
+    <div class="dive-head">
+      <p class="dive-pot"><span>Haul</span><strong :key="potPulse">{{ formatNumber(pot * bet) }}</strong></p>
+      <span class="dive-perk" :class="{ 'is-on': shield }" title="Donut: the next dog eats it"><InkPic game="trashpanda" name="donut" size="var(--perk)" /></span>
+      <span class="dive-perk" :class="{ 'is-on': keyFound }" title="Golden key: free spins after the dive"><InkPic game="trashpanda" name="key" size="var(--perk)" /></span>
     </div>
 
-    <div class="tph-dive__grid">
-      <button
-        v-for="(can, i) in cans"
-        :key="i"
-        type="button"
-        class="tph-can"
-        :class="[`is-${can.state}`, can.item ? `has-${can.item.kind}` : '']"
-        :disabled="can.state !== 'closed' || finished || busy"
-        :aria-label="can.item ? itemLabel(can.item, can.ateDonut) : `Trash can ${i + 1}`"
-        @click="open(i)"
-      >
-        <span v-if="can.state === 'closed'" class="tph-can__number" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
-        <img v-if="can.state === 'closed' || can.state === 'opening'" :src="art.can" alt="" class="tph-can__img">
-        <template v-else-if="can.item">
-          <img :src="itemArt(can.item)" alt="" class="tph-can__img tph-can__item">
-          <span class="tph-can__label">{{ itemLabel(can.item, can.ateDonut) }}</span>
+    <div class="dive-grid">
+      <button v-for="(can, i) in cans" :key="i" type="button" class="can" :class="[`is-${can.state}`, can.item ? `has-${can.item.kind}` : '']" :disabled="can.state !== 'closed' || finished || busy" :aria-label="can.item ? itemLabel(can.item, can.ateDonut) : `Trash can ${i + 1}`" @click="open(i)">
+        <InkPic v-if="!can.item" game="trashpanda" name="can-closed" size="var(--can)" class="can-pic" />
+        <template v-else>
+          <InkPic game="trashpanda" :name="itemArt(can.item)" size="var(--can)" class="can-pic can-item" />
+          <span class="can-label">{{ itemLabel(can.item, can.ateDonut) }}</span>
         </template>
       </button>
     </div>
 
-    <div class="tph-dive__foot">
-      <p class="tph-dive__note" :class="`is-${noteTone}`" role="status">
-        {{ note }}
-      </p>
-      <button v-if="!finished" type="button" class="tph-dive__auto" :class="{ 'is-on': autoPick }" @click="toggleAuto">
-        <component :is="autoPick ? PauseIcon : HandIcon" class="size-4" />
-        {{ autoPick ? 'Picking…' : 'Pick for me' }}
-      </button>
+    <div class="dive-foot">
+      <p :class="`is-${noteTone}`" role="status">{{ note }}</p>
+      <button v-if="!finished" type="button" class="dive-key" :class="{ 'is-on': autoPick }" @click="toggleAuto"><component :is="autoPick ? PauseIcon : HandIcon" class="size-4" />{{ autoPick ? 'Picking…' : 'Pick for me' }}</button>
     </div>
 
-    <Transition name="tph-dive-pop">
-      <div v-if="summary" class="tph-dive__summary">
-        <p class="tph-dive__kicker">
-          {{ dive.cleared ? 'Clean getaway' : 'Dive over' }}
-        </p>
-        <p class="tph-dive__total">
-          {{ formatNumber(payout) }}
-        </p>
-        <p v-if="dive.keyFound" class="tph-dive__sub">
-          + the golden key opens a Night Heist
-        </p>
-        <!-- Nuxt UI's solid primary UButton (md, trailing icon), as a plain button. -->
-        <button type="button" class="mt-3 inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" @click="emit('done')">Continue<ArrowRightIcon class="size-5 shrink-0" /></button>
+    <Transition name="dive-pop">
+      <div v-if="summary" class="dive-end">
+        <p>{{ dive.cleared ? 'Clean getaway' : 'Dive over' }}</p>
+        <strong>{{ formatNumber(payout) }}</strong>
+        <p v-if="dive.keyFound" class="is-key">And the golden key opens a Night Heist</p>
+        <button type="button" class="dive-key is-on" @click="emit('done')">Continue<ArrowRightIcon class="size-5" /></button>
       </div>
     </Transition>
   </div>
 </template>
 
 <style scoped>
-.tph-can__number { position: absolute; top: 7px; left: 9px; font-size: clamp(9px, 1.8cqw, 12px); font-variant-numeric: tabular-nums; color: var(--ui-primary); opacity: 0.7; }
-.tph-can:focus-visible, .tph-dive__auto:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.dive { --can: min(23cqw, 24cqh); --perk: clamp(26px, 6.4cqw, 44px); position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1.4cqh; padding: 1.8cqw; background: #17303b; }
+.dive-head { display: flex; align-items: center; gap: 1.4cqw; }
+.dive-pot { display: flex; flex: 1; align-items: baseline; gap: 9px; font-size: clamp(13px, 2.6cqw, 17px); font-weight: 600; color: var(--soft); }
+.dive-pot strong { font: clamp(23px, 6cqw, 40px)/1.05 var(--loud); color: #ffd257; paint-order: stroke; -webkit-text-stroke: 6px var(--ink); transform-origin: 0 60%; animation: dive-pot 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.dive-perk { display: grid; padding: 2px; place-items: center; border: 3px solid var(--ink); border-radius: 50%; background: var(--well); filter: grayscale(1) brightness(0.55); transition: filter 0.3s, background 0.3s; }
+.dive-perk.is-on { background: #ffc531; filter: none; }
 
-.tph-dive {
-  position: absolute;
-  inset: 0;
-  z-index: 25;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px;
-  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--ui-primary) 10%, transparent), transparent 70%), var(--ui-bg);
-  container-type: inline-size;
-  font-family: 'Fredoka', system-ui, sans-serif;
-}
+.dive-grid { display: grid; flex: 1; min-height: 0; grid-template: repeat(3, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: 1.1cqw; }
+.can { position: relative; display: grid; min-height: 0; place-items: center; border-radius: 12px; background: #244855; transition: background 0.2s; }
+.can:nth-child(8n + 2), .can:nth-child(8n + 4), .can:nth-child(8n + 5), .can:nth-child(8n + 7) { background: #1f3e4a; }
+.can-pic { transition: transform 0.18s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.can:not(:disabled) { cursor: pointer; }
+.can:not(:disabled):hover { background: #356a7a; }
+.can:not(:disabled):hover .can-pic { transform: translateY(-4%) rotate(-5deg) scale(1.08); }
+.can:focus-visible, .dive-key:focus-visible { outline: 3px solid #fff6e3; outline-offset: 2px; }
+.can.is-opening .can-pic { animation: dive-rattle 0.26s linear; }
+.can.is-open .can-item { animation: dive-reveal 0.45s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.can.is-leftover { filter: grayscale(0.6) brightness(0.55); }
+.can.is-leftover .can-pic { transform: scale(0.8); }
+.can.is-open.has-dog { background: #8a2636; }
+.can.is-open.has-key, .can.is-open.has-double { background: #67408f; }
+.can.is-open.has-cash { background: #9a6a1c; }
+.can.is-open.has-donut { background: #8f3f68; }
+.can-label { position: absolute; bottom: 2%; left: 50%; max-width: 104%; overflow: hidden; translate: -50% 0; font: clamp(12px, 3.3cqw, 23px)/1.2 var(--loud); text-overflow: ellipsis; white-space: nowrap; color: #fff6e3; paint-order: stroke; -webkit-text-stroke: 5px var(--ink); }
+.has-cash .can-label { color: #ffd257; }
 
-.tph-dive__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
+.dive-foot { display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: 10px; }
+.dive-foot p { flex: 1; min-width: 0; font-size: clamp(12.5px, 2.7cqw, 17px); font-weight: 600; line-height: 1.25; text-wrap: balance; }
+.dive-foot .is-good { color: #ffd257; }
+.dive-foot .is-bad { color: #ffa79a; }
+.dive-key { display: inline-flex; min-height: 40px; align-items: center; gap: 6px; padding: 0 14px; border: 3.5px solid var(--ink); border-radius: 12px; background: var(--tool); box-shadow: inset -3px -4px 0 rgb(0 0 0 / 0.26), inset 3px 3px 0 rgb(255 255 255 / 0.3); font: 15px var(--loud); white-space: nowrap; color: #fff6e3; }
+.dive-key.is-on { background: #ffc531; box-shadow: inset -3px -4px 0 #d98a1c, inset 3px 3px 0 #ffe88f; color: var(--ink); }
 
-.tph-dive__title {
-  font-family: 'Bangers', 'Arial Black', sans-serif;
-  font-size: clamp(24px, 5.2cqw, 38px);
-  line-height: 1;
-  letter-spacing: 0.04em;
-  color: var(--ui-primary);
-}
+.dive-end { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: 1.6cqh; padding: 16px; background: rgb(11 26 34 / 0.92); text-align: center; }
+.dive-end p { font: clamp(20px, 5cqw, 34px)/1.1 var(--loud); color: #9dffb8; paint-order: stroke; -webkit-text-stroke: 6px var(--ink); }
+.dive-end .is-key { font-size: clamp(15px, 3.4cqw, 22px); color: #e2b8ff; }
+.dive-end strong { font: clamp(46px, 14cqw, 96px)/1.05 var(--loud); color: #ffd257; paint-order: stroke; -webkit-text-stroke: 12px var(--ink); }
+.dive-end button { min-height: 46px; margin-top: 6px; padding: 0 20px; font-size: 18px; }
 
-.tph-dive__stats {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tph-dive__pot {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: var(--ui-bg-elevated);
-  border: 1px solid var(--ui-border-accented);
-  font-family: 'Lilita One', sans-serif;
-  font-size: clamp(16px, 3.6cqw, 24px);
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-primary);
-  animation: tph-pot 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
-}
-
-.tph-dive__pot-label {
-  font-family: 'Fredoka', sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ui-text-muted);
-}
-
-@keyframes tph-pot {
-  from { transform: scale(1.25); }
-  to { transform: scale(1); }
-}
-
-.tph-dive__perk {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.4);
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  opacity: 0.35;
-  filter: grayscale(1);
-  transition: all 0.3s;
-}
-
-.tph-dive__perk img { width: 28px; height: 28px; }
-
-.tph-dive__perk.is-on {
-  opacity: 1;
-  filter: none;
-  border-color: var(--ui-primary);
-  box-shadow: 0 0 14px rgba(250, 204, 21, 0.6);
-}
-
-.tph-dive__grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.tph-can {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: 0;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--ui-primary) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ui-primary) 22%, transparent);
-  transition: transform 0.15s, background 0.2s;
-}
-
-.tph-can:not(:disabled) { cursor: pointer; }
-.tph-can:not(:disabled):hover { transform: translateY(-3px) rotate(-2deg); background: radial-gradient(ellipse at 50% 80%, rgba(250, 204, 21, 0.18), transparent 70%); }
-.tph-can:not(:disabled):hover .tph-can__img { filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.7)); }
-
-.tph-can__img {
-  width: auto;
-  height: 100%;
-  max-height: 100%;
-  max-width: 100%;
-  aspect-ratio: 1;
-  object-fit: contain;
-  pointer-events: none;
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5));
-}
-
-.tph-can.is-opening .tph-can__img { animation: tph-rattle 0.26s linear; }
-
-.tph-can.is-open .tph-can__item { animation: tph-reveal 0.45s cubic-bezier(0.2, 1.8, 0.4, 1); }
-
-.tph-can.is-leftover { opacity: 0.45; filter: grayscale(0.6); }
-.tph-can.is-leftover .tph-can__img { transform: scale(0.8); }
-
-.tph-can.is-open.has-dog { background: radial-gradient(ellipse at 50% 60%, rgba(244, 63, 94, 0.35), transparent 70%); }
-.tph-can.is-open.has-key,
-.tph-can.is-open.has-double { background: radial-gradient(ellipse at 50% 60%, rgba(232, 121, 249, 0.35), transparent 70%); }
-.tph-can.is-open.has-cash { background: radial-gradient(ellipse at 50% 60%, rgba(250, 204, 21, 0.25), transparent 70%); }
-.tph-can.is-open.has-donut { background: radial-gradient(ellipse at 50% 60%, rgba(249, 168, 212, 0.3), transparent 70%); }
-
-.tph-can__label {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 100%;
-  padding: 1px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-family: 'Lilita One', sans-serif;
-  font-size: clamp(11px, 2.6cqw, 17px);
-  color: #fff;
-  background: rgba(26, 16, 48, 0.85);
-  border: 1.5px solid rgba(255, 255, 255, 0.2);
-}
-
-.has-dog .tph-can__label { color: var(--ui-error); }
-.has-cash .tph-can__label { color: var(--ui-primary); }
-.has-key .tph-can__label, .has-double .tph-can__label { color: var(--ui-secondary); }
-
-@keyframes tph-rattle {
-  0%, 100% { transform: rotate(0); }
-  20% { transform: rotate(-8deg) translateY(-2px); }
+.dive-pop-enter-active { transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+.dive-pop-enter-from { opacity: 0; transform: scale(0.85); }
+@keyframes dive-pot { from { transform: scale(1.3); } }
+@keyframes dive-rattle {
+  20% { transform: rotate(-8deg) translateY(-3%); }
   40% { transform: rotate(7deg); }
-  60% { transform: rotate(-6deg) translateY(-3px); }
+  60% { transform: rotate(-6deg) translateY(-4%); }
   80% { transform: rotate(5deg); }
 }
-
-@keyframes tph-reveal {
-  from { transform: scale(0.2) translateY(30%); opacity: 0; }
-  to { transform: scale(1) translateY(0); opacity: 1; }
-}
-
-.tph-dive__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 32px;
-}
-
-.tph-dive__note {
-  flex: 1;
-  min-width: 0;
-  font-size: clamp(12px, 2.4cqw, 15px);
-  font-weight: 600;
-  color: var(--ui-text-muted);
-}
-
-.tph-dive__note.is-good { color: var(--ui-primary); }
-.tph-dive__note.is-bad { color: var(--ui-error); }
-
-.tph-dive__auto {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-  background: var(--ui-bg-elevated);
-  border: 1px solid var(--ui-border-accented);
-  white-space: nowrap;
-}
-
-.tph-dive__auto.is-on { background: color-mix(in srgb, var(--ui-primary) 12%, transparent); border-color: var(--ui-primary); }
-
-.tph-dive__summary {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 16px;
-  text-align: center;
-  background: color-mix(in srgb, var(--ui-bg) 95%, transparent);
-}
-
-.tph-dive__kicker {
-  font-family: 'Bangers', sans-serif;
-  font-size: clamp(22px, 5cqw, 36px);
-  letter-spacing: 0.06em;
-  color: var(--ui-primary);
-}
-
-.tph-dive__total {
-  font-family: 'Lilita One', sans-serif;
-  font-size: clamp(38px, 10cqw, 72px);
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-text-highlighted);
-}
-
-.tph-dive__sub {
-  font-weight: 700;
-  color: var(--ui-secondary);
-}
-
-.tph-dive-pop-enter-active { transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
-.tph-dive-pop-enter-from { opacity: 0; transform: scale(0.85); }
-
-@container (max-width: 420px) {
-  .tph-dive { padding: 8px; gap: 6px; }
-  .tph-dive__head { gap: 6px; }
-  .tph-dive__stats { gap: 4px; }
-  .tph-dive__pot { gap: 4px; padding: 4px 8px; }
-  .tph-dive__pot-label { display: none; }
-  .tph-dive__grid { gap: 4px; }
-  .tph-dive__title { font-size: 21px; }
-  .tph-dive__perk { width: 28px; height: 28px; }
-  .tph-dive__perk img { width: 20px; height: 20px; }
-  .tph-dive__auto { padding: 4px 10px; font-size: 12px; }
-}
-
+@keyframes dive-reveal { from { opacity: 0; transform: scale(0.2) translateY(30%); } }
 @media (prefers-reduced-motion: reduce) {
-  .tph-can__img, .tph-can__item, .tph-dive__pot { animation: none !important; }
+  .can-pic, .dive-pot strong { animation: none !important; }
 }
 </style>

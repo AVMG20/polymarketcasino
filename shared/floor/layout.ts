@@ -120,6 +120,8 @@ const PLOT_ORIGINS: Record<string, Tile> = {
     xenoslot: { x: 11, y: 6 },
     magichands: { x: 9, y: 9 },
     emberportals: { x: 7, y: 12 },
+    // The Lounge is full with its furniture in: this one stands just through its door, in the Table Pit.
+    stickypaws: { x: 15, y: 9 },
     // High limit
     'baccarat': { x: 1, y: 8 },
     'aethergates': { x: 1, y: 12 },

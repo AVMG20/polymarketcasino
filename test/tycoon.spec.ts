@@ -150,7 +150,7 @@ describe('catalog and rules', () => {
             decor: PRESTIGE_PLACED
         })
         // Every seat full, with every guests ad: still capped (default rules; the richer rules and the wealth ads more).
-        expect(T.fullIncomePerHour(maxed) * 24).toBeLessThanOrEqual(215_000)
+        expect(T.fullIncomePerHour(maxed) * 24).toBeLessThanOrEqual(220_000)
         expect(T.baseGuestsPerHour(maxed) * 24).toBeGreaterThan(140_000)
         expect(T.baseGuestsPerHour(maxed) * 24).toBeLessThan(165_000)
         const guestsAds = T.CAMPAIGNS.filter(c => c.goal === 'guests').map(c => ({ id: c.id, until: 1 }))

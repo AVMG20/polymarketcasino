@@ -18,6 +18,7 @@ import { krakenwaysStake, parseKrakenWaysOptions, playKrakenWays } from '#shared
 import { nova7sStake, parseNova7sOptions, playNova7s } from '#shared/slots/nova7s'
 import { parsePiggyRiotOptions, piggyriotStake, playPiggyRiot } from '#shared/slots/piggyriot'
 import { parseSpinataOptions, playSpinata, spinataStake } from '#shared/slots/spinata'
+import { parseStickyPawsOptions, playStickyPaws, SP_BUY_COST } from '#shared/slots/stickypaws'
 import { parseTrashPandaOptions, playTrashPanda, trashPandaStake } from '#shared/slots/trashpanda'
 import { parseXenoSlotOptions, playXenoSlot, xenoSlotPayout, xenoSlotStake } from '#shared/slots/xenoslot'
 
@@ -113,6 +114,19 @@ const implementations: Record<string, ServerGame> = {
                 payout: result.payout,
                 result,
                 summary: { bet, feature: parsed.feature ?? null, win: result.win, dive: result.dive !== null, freeSpins: result.freeSpins?.spins.length ?? 0, capped: result.capped }
+            }
+        }
+    },
+    stickypaws: {
+        info: info('stickypaws'),
+        play({ bet, options, rng }) {
+            const { buy } = parseStickyPawsOptions(options)
+            const result = playStickyPaws(rng, { buy })
+            return {
+                stake: buy ? costFor(bet, SP_BUY_COST[buy]) : bet,
+                payout: payFor(bet, result.win),
+                result,
+                summary: { bet, buy: result.buy, win: result.win, feature: result.feature?.kind ?? null, freeSpins: result.feature?.spins.length ?? 0, capped: result.capped }
             }
         }
     },

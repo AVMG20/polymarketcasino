@@ -51,9 +51,10 @@ export const XP_CHIPS = 10
 
 /**
  * XP where each level starts (index = level - 1). Everything below the
- * Rooftop is 144,962 XP: level 30 comes with its last builds. The Rooftop and
- * its three games (about 47,000 XP more) carry levels 31 to 35, a quicker last
- * chapter.
+ * Rooftop is 150,542 XP: level 30 comes with its last builds. The Rooftop and
+ * its three games (about 45,000 XP more) carry levels 31 to 35, a quicker last
+ * chapter. Never raise these when a game is added: a level is worked out from
+ * the build, so casinos would drop one.
  */
 export const LEVEL_XP: readonly number[] = [
     0, 60, 140, 250, 400, 600, 850, 1_150, 1_500, 1_900,
@@ -88,6 +89,7 @@ const GAME_LEVELS: Readonly<Record<string, number>> = {
     xenoslot: 16,
     magichands: 16,
     emberportals: 17,
+    stickypaws: 18,
     // High limit
     baccarat: 25,
     'casino-holdem': 26,

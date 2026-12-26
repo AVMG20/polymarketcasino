@@ -86,7 +86,7 @@ export const CITIES: readonly CityDef[] = [
         bad: ['Every other game has a seat less', 'Tables come last'],
         color: '#22d3ee',
         mods: { slotSeats: 2, tableSeats: -1 },
-        first: ['nova7s', 'krakenways', 'spinata', 'piggyriot', 'xenoslot', 'candymadness', 'emberportals', 'aethergates', 'trashpanda', 'bookofshadows', 'fireinthehole', 'plinko', 'limbo', 'wheel'],
+        first: ['nova7s', 'krakenways', 'spinata', 'piggyriot', 'xenoslot', 'candymadness', 'emberportals', 'aethergates', 'trashpanda', 'stickypaws', 'bookofshadows', 'fireinthehole', 'plinko', 'limbo', 'wheel'],
         needs: 1
     },
     {

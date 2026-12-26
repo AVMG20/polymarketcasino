@@ -72,37 +72,202 @@ def sevens():
     o.matrix_world = Matrix.Translation(at(0, .1, z)) @ Matrix.Rotation(math.radians(90), 4, 'X')
 
 
+FUR, MUZZLE, MASK = '#8d8079', '#f1e6d6', '#2b2530'
+
+
+def banded(path, radii, mats, n):
+    """A thick tube in rings of colour: a raccoon's tail, a striped scarf. `path` is followed smoothly, `radii` along with it."""
+    def on(values, t):
+        k = min(len(values) - 2, int(t * (len(values) - 1)))
+        u = t * (len(values) - 1) - k
+        p0, p1, p2, p3 = (values[max(0, min(len(values) - 1, k + d))] for d in (-1, 0, 1, 2))
+        return tuple(.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u ** 3) for a, b, c, d in zip(p0, p1, p2, p3))
+    thick = [(r,) for r in radii]
+    for i in range(n):
+        ts = [(i + k / 4 * 1.02) / n for k in range(5)]
+        ts = [min(1, t) for t in ts]
+        noink(taper([on(path, t) for t in ts], [max(.003, on(thick, t)[0]) for t in ts], mats[i % len(mats)]))
+    # One plain tube inside the rings carries the ink line.
+    m = 24
+    taper([on(path, i / m) for i in range(m + 1)], [max(.003, on(thick, i / m)[0] * .985) for i in range(m + 1)], mats[0])
+
+
+def coon_head(z, ears=(.19, 5.2, 42, 1)):
+    """The raccoon both Trash Panda games share: round cheeks, a bandit's mask, a sly look. Its middle at height z,
+    `ears` = how far out, how high, their slant and size (they make room for a hat)."""
+    fur, light, dark = statue(FUR), mat(MUZZLE, .7), mat(MASK, .6)
+    blob([(0, 0, z, .185), (-.11, .03, z - 2, .125), (.11, .03, z - 2, .125), (0, .09, z - 2.4, .11)], fur, .02)
+    for s in (-1, 1):
+        # Cheek tufts, ears.
+        cone(s * .17, .03, z - 2.4, .085, 4, light, ry=s * 118, top=.012)
+        with made() as e:
+            blob([(0, 0, 0, .078), (0, 0, 2.6, .05)], fur, .016)
+            noink(ball(0, .05, .8, .05, mat('#e8a59a', .7), 1.2))
+        e.place(s * ears[0], .0, z + ears[1], ears[3], ry=s * ears[2])
+        # The mask, swept back over the cheeks.
+        noink(blob([(s * .075, .15, z + .4, .068), (s * .125, .115, z - .4, .062), (s * .175, .06, z - 1.6, .05)], dark, .014))
+        noink(ball(s * .08, .198, z + .8, .056, mat('#fffaf0', .3, coat=.6, emit=.15), 1.1))
+        noink(ball(s * .07 + .012, .242, z + .7, .031, mat(EYE, .2, coat=1), 1.1), ball(s * .07, .268, z + 1.7, .011, mat('#ffffff', .4, emit=1)))
+        # One eye half-closed: up to something.
+        if s > 0:
+            noink(ball(s * .08, .2, z + 2.4, .06, dark, .62))
+    noink(blob([(0, .19, z - 3.4, .072), (-.045, .18, z - 4.2, .056), (.045, .18, z - 4.2, .056)], light, .014))
+    noink(capsule((0, .2, z - .6), (0, .165, z + 3.6), .017, dark))
+    ball(0, .262, z - 2.3, .034, mat(MASK, .2, coat=1), .8)
+    noink(tube([(-.045, .236, z - 5), (.0, .25, z - 5.5), (.05, .236, z - 5), (.075, .215, z - 4)], .009, dark))
+
+
+def print_on(gx, gy, z, r, m, thick=.03):
+    """A paw print standing upright, `r` tiles across the pad."""
+    for dx, dz, k in ((0, -.35, .82), (-1.12, .55, .4), (-.42, 1.15, .43), (.42, 1.15, .43), (1.12, .55, .4)):
+        noink(facing(gx + dx * r, gy, z + dz * r / PX, r * k, thick, m, .004, 24))
+
+
+def fedora(z):
+    """The Heist's hat: dark felt, a red band, tipped over one eye."""
+    felt, band = mat('#3d3650', .75), mat('#e02f3a', .5)
+    with made() as h:
+        lathe(0, 0, 0, [(0, .6), (.17, .4), (.24, -.2), (.29, .3), (.305, 1.2), (.295, 1.7), (.24, 1), (.18, 1.6), (0, 1.6)], felt)
+        # The crown, a little narrower at the top, with its dent.
+        with made() as c:
+            lathe(0, 0, 0, [(.182, 1), (.174, 5), (.158, 8.6), (.136, 10.2), (.1, 10.8), (0, 10.4)], felt)
+            noink(blob([(0, y, 10.5, r) for y, r in ((-.08, .03), (-.04, .036), (0, .036), (.04, .03), (.08, .022), (.11, .016))], mat('#241f31', .85), .01))
+        for o in c.objs:
+            o.matrix_world = Matrix.Diagonal((.92, 1.04, 1, 1)) @ o.matrix_basis
+        noink(lathe(0, 0, 0, [(.18, 1.2), (.192, 1.4), (.187, 4.2), (.17, 4.4)], band))
+    h.place(0, -.025, z, 1, rx=7, ry=-9)
+
+
+def beanie(z):
+    """Sticky Paws' hat: knitted, dark teal, the brim folded up."""
+    knit, seam, fold = mat('#1b5a62', .85), mat('#154a52', .9), mat('#2f8d95', .85)
+    with made() as h:
+        lathe(0, 0, 0, [(.2, 1), (.205, 4), (.185, 7.4), (.14, 10), (.08, 11.4), (0, 12)], knit)
+        for deg in (28, 52, 77, 103, 128, 152):
+            a = math.radians(deg)
+            noink(tube([(math.cos(a) * r, math.sin(a) * r, h) for r, h in ((.205, 4), (.187, 7.4), (.142, 10), (.09, 11.3))], .008, seam))
+        lathe(0, 0, 0, [(.19, -.6), (.226, -.3), (.24, 1.2), (.242, 3.2), (.232, 4.8), (.205, 5)], fold)
+        for i in range(12):
+            a = math.radians(8 + i * 15)
+            noink(tube([(math.cos(a) * .241, math.sin(a) * .241, .8), (math.cos(a) * .24, math.sin(a) * .24, 4.2)], .008, knit))
+    h.place(0, -.03, z, 1, rx=6, ry=8)
+
+
+def tail(path, radii, n=8):
+    banded(path, radii, [mat(MUZZLE, .7) if not S.gold else rich_gold(), mat('#5a4138', .7)], n)
+
+
 @hero(34)
 def raccoon():
-    """The trash panda in its bin, the lid for a hat."""
+    """The trash panda in its bin, in the hat it does its heists in."""
     tin = mat('#c3ced9', .3, .8) if not S.gold else rich_gold()
-    fur, light, dark = statue('#a3958f'), mat('#fbf4ea', .7), mat('#2d2430', .6)
+    fur, light, dark = statue(FUR), mat(MUZZLE, .7), mat(MASK, .6)
     lathe(0, 0, 0, [(0, 0), (.215, 0), (.225, 1), (.25, 19), (.262, 19.4), (.262, 21), (.235, 21), (.235, 17), (0, 17)], tin)
     for z in (5, 13.5):
         torus(0, 0, z, .225 + z * .0014, .013, tin)
     for i in range(16):
         a = i / 16 * math.tau
         noink(capsule((math.cos(a) * .222, math.sin(a) * .222, 6.5), (math.cos(a) * .238, math.sin(a) * .238, 12), .012, tin))
+    blob([(0, .0, 20, .16), (0, .02, 25, .13)], fur, .025)
+    noink(ball(0, .1, 23.5, .085, light))
     for s in (-1, 1):
-        blob([(s * .13, .2, 21.5, .055), (s * .15, .24, 21, .045)], dark, .016)
-    blob([(0, .02, 22, .16), (0, .03, 28, .13)], fur, .025)
-    noink(ball(0, .11, 25, .09, light))
-    # The head.
-    blob([(0, .04, 36, .165), (-.1, .07, 34.5, .11), (.1, .07, 34.5, .11), (0, .13, 33.5, .085)], fur, .022)
-    noink(ball(0, .2, 32.6, .062, light), ball(0, .265, 34, .024, dark))
-    for s in (-1, 1):
-        cone(s * .12, .03, 41, .06, 8, fur, ry=s * 18)
-        noink(ball(s * .085, .165, 36.3, .058, dark, .8), ball(s * .078, .213, 37, .026, light), ball(s * .075, .235, 37, .014, dark))
-        noink(ball(s * .165, .11, 33.8, .05, light, .8))
-    # The lid, tipped back.
+        taper([(s * .12, .06, 24.5), (s * .19, .13, 25), (s * .17, .215, 22.6)], [.05, .05, .045], fur)
+        blob([(s * .15, .23, 21.4, .056), (s * .17, .262, 20, .042)], dark, .016)
+    with made() as head:
+        coon_head(0, ears=(.205, 6.6, 34, 1.16))
+        fedora(5)
+    head.place(0, .01, 33.5, 1.12)
+    # The lid leans on the bin, a banknote sticks out from under it.
     with made() as lid:
-        lathe(0, 0, 0, [(0, 4), (.12, 3.6), (.24, 1.2), (.262, .8), (.262, 0), (0, 0)], tin)
+        lathe(0, 0, 0, [(0, 4), (.12, 3.6), (.2, 1.6), (.23, .8), (.23, 0), (0, 0)], tin)
         tube([(-.05, 0, 3.6), (-.04, 0, 7), (.04, 0, 7), (.05, 0, 3.6)], .014, tin)
-    lid.place(.02, -.02, 43, .92, rx=9, ry=9)
-    # The tail over the rim.
-    taper([(-.18, -.05, 20), (-.32, -.04, 27), (-.42, 0, 23), (-.44, .03, 14)], [.04, .062, .062, .03], fur)
-    for x, y, z in ((-.29, -.045, 25), (-.385, -.015, 23.6), (-.435, .02, 17.5)):
-        noink(ball(x, y, z, .062, dark, .5))
+    lid.place(.3, .12, 8.2, .9, rx=62, rz=-34)
+    tail([(-.1, -.1, 19), (-.24, -.1, 24.5), (-.37, -.03, 25), (-.44, .03, 18), (-.45, .06, 9), (-.4, .07, 4)], [.06, .075, .088, .092, .075, .02], 9)
+
+
+def honey(gx, gy, r=.17, h=14):
+    """A pot of honey, running over."""
+    clay = mat('#c8603a', .35, coat=.4) if not S.gold else lacquer(S.accent)
+    gooey = mat('#ffab12', .1, coat=1, emit=.16)
+    lathe(gx, gy, 0, [(0, 0), (r * .68, 0), (r * .98, h * .28), (r * 1.02, h * .55), (r * .8, h * .84), (r * .78, h * .9), (r * .92, h * .95), (r * .92, h * 1.04), (r * .7, h * 1.04), (0, h * .98)], clay)
+    lathe(gx, gy, h * .97, [(0, r * 21), (r * .45, r * 19), (r * .82, r * 13), (r * .98, r * 6), (r * .98, r * 1.6), (r * .8, 0)], gooey)
+    for deg, drop in ((80, .6), (118, .3), (40, .38), (160, .42), (2, .5)):
+        a = math.radians(deg)
+        x, y = math.cos(a), math.sin(a)
+        top = (gx + x * r * .93, gy + y * r * .93, h * .98)
+        low = (gx + x * r * 1.03, gy + y * r * 1.03, h * (.98 - drop))
+        noink(taper([top, ((top[0] + low[0]) / 2 - x * r * .06, (top[1] + low[1]) / 2 - y * r * .06, (top[2] + low[2]) / 2), low], [r * .23, r * .16, r * .2], gooey), ball(*low, r * .22, gooey, 1.25))
+
+
+def swag(gx, gy, r=.2, m=None):
+    """A sack of loot, tied up, with the house's mark on it."""
+    cloth = mat('#e0b878', .8) if not S.gold else rich_gold()
+    rope = gold() if not S.gold else lacquer(S.accent)
+    blob([(gx, gy, r * 34, r), (gx - r * .4, gy, r * 25, r * .72), (gx + r * .4, gy, r * 25, r * .72), (gx, gy, r * 62, r * .56)], cloth, .024)
+    lathe(gx, gy, r * 78, [(r * .3, 0), (r * .3, 2), (r * .62, 5.4), (r * .5, 5.8), (r * .2, 4), (0, 3.6)], cloth)
+    torus(gx, gy, r * 82, r * .33, r * .13, rope)
+    with made() as p:
+        print_on(0, r * 1.06, 0, r * .36, m or mat('#1f4c55', .5), .1)
+    p.place(gx, gy, r * 32, 1, rx=8)
+
+
+@hero(40)
+def burglar(pot=True, sack=True):
+    """Sticky Paws: a paw in the honey, the other on the loot."""
+    fur, light, dark = statue(FUR), mat(MUZZLE, .7), mat(MASK, .6)
+    tail([(-.06, -.16, 5), (-.28, -.24, 4), (-.48, -.22, 12), (-.5, -.18, 25), (-.36, -.16, 34), (-.27, -.14, 30)], [.06, .085, .105, .11, .09, .02], 9)
+    # Sitting: a round belly, two feet with their soles showing.
+    blob([(0, -.02, 7.5, .2), (0, 0, 14, .165), (-.1, .04, 5.5, .12), (.1, .04, 5.5, .12)], fur, .022)
+    noink(blob([(0, .11, 8.5, .125), (0, .1, 13, .1)], light, .02))
+    for s in (-1, 1):
+        with made() as foot:
+            ball(0, 0, 0, .078, dark, 1.25)
+            print_on(0, .078, -.3, .028, mat('#e8a59a', .7), .03)
+        foot.place(s * .14, .2, 3.4, 1, rz=-s * 12)
+    # The striped scarf, one end flying.
+    red, cream = mat('#d9303c', .75), mat('#fff0dc', .75)
+    banded([(math.cos(a) * .15, .025 + math.sin(a) * .14, 19 - math.sin(a) * .8) for a in [math.radians(60 + i * 30) for i in range(13)]], [.052] * 13, [red, cream], 12)
+    banded([(.07, .15, 19), (.11, .21, 16), (.125, .225, 12), (.14, .215, 8.5)], [.036, .045, .05, .054], [red, cream], 5)
+    with made() as head:
+        coon_head(0)
+        beanie(4)
+    head.place(0, .01, 28, 1.14)
+    if pot:
+        honey(-.31, .15)
+        taper([(-.13, .03, 17), (-.23, .08, 21.5), (-.3, .13, 21), (-.31, .15, 13)], [.055, .055, .055, .05], fur)
+        noink(ball(-.308, .145, 16.6, .064, mat('#ffab12', .1, coat=1, emit=.16), .7))
+    else:
+        taper([(-.13, .04, 17), (-.21, .12, 13), (-.12, .2, 10.5)], [.055, .055, .05], fur)
+        ball(-.09, .215, 10.5, .058, dark)
+    if sack:
+        swag(.36, -.02)
+        taper([(.13, .03, 17), (.22, .1, 18.5), (.3, .13, 14)], [.055, .055, .05], fur)
+        blob([(.31, .16, 13, .05), (.33, .175, 11.4, .036)], dark, .015)
+    else:
+        taper([(.13, .04, 17), (.21, .12, 13), (.12, .2, 10.5)], [.055, .055, .05], fur)
+        ball(.09, .215, 10.5, .058, dark)
+
+
+@hero(30)
+def honeypot():
+    """The pot on its own with its dipper, for the smaller machines."""
+    honey(0, 0, .29, 22)
+    stick = wood('#a5642f')
+    with made() as d:
+        capsule((0, 0, 0), (0, 0, 21), .024, stick)
+        for i in range(4):
+            cyl(0, 0, -5 + i * 2.4, (.062, .08, .08, .062)[i], 1.7, stick, .01)
+        ball(0, 0, 21.5, .04, stick)
+    d.place(.03, .0, 30, 1, ry=26)
+
+
+@hero(30)
+def loot():
+    """The sack on its own, a few coins that fell out."""
+    swag(0, -.02, .3)
+    for i, (x, y) in enumerate(((-.27, .16), (.02, .3), (.29, .14))):
+        for k in range(1 + i % 2):
+            cyl(x, y, k * 2, .085, 1.9, mat('#ffc42e', .25, 1.0), .008)
 
 
 @hero(14)

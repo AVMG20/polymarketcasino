@@ -1,54 +1,39 @@
 <script setup lang="ts">
-// Trash Panda Heist: a 5×4, 1024-ways slot with sticky multiplier-wild free
-// spins (Night Heist) and a pick game (Dumpster Dive). The server decides
-// every outcome (shared/slots/trashpanda); this component only
-// presents it. Artwork shares vector paths between SVGs and reel textures
-// (~/utils/slots/trashpanda-art) and every sound is synthesized
-// (~/composables/trashpanda-sound), so the game loads no image or audio files.
-import { LoaderCircleIcon, TriangleAlertIcon, VaultIcon, XIcon } from 'lucide-vue-next'
-import '@fontsource/bangers/400.css'
-import '@fontsource/fredoka/400.css'
-import '@fontsource/fredoka/500.css'
-import '@fontsource/fredoka/600.css'
-import '@fontsource/fredoka/700.css'
-import '@fontsource/lilita-one/400.css'
-import type { Container, Graphics, Sprite, Texture } from 'pixi.js'
+// Trash Panda Heist: a 5×4, 1024-ways slot with sticky multiplier-wild free spins (Night Heist) and a pick game (Dumpster Dive).
+// The server decides every outcome (shared/slots/trashpanda); this component only presents it: the reels, wins and features here,
+// the inked street, the frame and the boss in ~/utils/slots/trashpanda-stage, every sound synthesized (~/composables/trashpanda-sound).
+import { LoaderCircleIcon } from 'lucide-vue-next'
+import type { Container, Graphics, Texture } from 'pixi.js'
 import { findGame } from '#shared/games/registry'
 import type { Cell, TphFreeSpin, TphStickyWild, TphSymbol, TphWayWin, TrashPandaResult } from '#shared/slots/trashpanda'
 import {
     BASE_REEL_WEIGHTS,
+    DIVE_BINS,
+    DIVE_DOGS,
     DIVE_TRIGGER,
+    FS_AWARD,
     FS_TRIGGER,
     TPH_COLS,
-    TPH_MAX_WIN_MULT,
     TPH_ROWS,
-    TPH_WAYS,
     trashPandaStake
 } from '#shared/slots/trashpanda'
 import { initSlotPixiApp, safeDestroy } from '~/utils/slot-pixi'
 import { suspenseStopDelays, teaseReelSpeed } from '~/utils/slots/reel-suspense'
-import {
-    TPH_SYMBOLS,
-    TPH_WILD_COLORS,
-    TPH_WILD_MULTS,
-    loadTphFonts,
-    paintTphArt,
-    paintTphReelBackdrop,
-    tphArtDataUrl,
-    tphCoinSprite,
-    tphGlowSprite,
-    tphMotionBlur,
-    tphSparkSprite,
-    type TphWildMult
-} from '~/utils/slots/trashpanda-art'
+import { TPH_SYMBOLS, TPH_WILD_COLORS, TPH_WILD_MULTS, tphCoinSprite, tphMotionBlur, tphSparkSprite, type TphWildMult } from '~/utils/slots/trashpanda-art'
 import { makeTphSymbols, type TphReelId, type TphSymbolTextures } from '~/utils/slots/trashpanda-symbols'
 import { XenoFx } from '~/utils/slots/xenoslot-fx'
 import TphBigWin from '~/components/games/trashpanda/TphBigWin.vue'
 import TphDive from '~/components/games/trashpanda/TphDive.vue'
 import TphPaytable from '~/components/games/trashpanda/TphPaytable.vue'
-import SlotControlBar from '~/components/slots/SlotControlBar.vue'
-import type { SlotAutoSettings, SlotBuyOption, SlotSpinMode } from '~/utils/slots/slot-controls'
-import { TRASH_BAR_THEME } from '~/utils/slots/slot-themes'
+import InkBuy from '~/components/games/ink/InkBuy.vue'
+import InkConsole from '~/components/games/ink/InkConsole.vue'
+import InkPic from '~/components/games/ink/InkPic.vue'
+import SlotAutoSpinDialog from '~/components/slots/SlotAutoSpinDialog.vue'
+import { GAME_EMBED } from '~/utils/game-embed'
+import type { InkArt } from '~/utils/slots/ink-art'
+import type { SlotAutoSettings } from '~/utils/slots/slot-controls'
+import { HEIST_BAR_THEME } from '~/utils/slots/slot-themes'
+import type { HeistRoom, HeistStage } from '~/utils/slots/trashpanda-stage'
 
 type Feature = 'buyFreeSpins' | 'buyDive'
 
@@ -56,87 +41,46 @@ const info = findGame('trashpanda')!
 useHead({ title: info.name })
 onMounted(() => useHubBridge().postTitle(info.name))
 
-const { bet, isSpinning, errorMsg, balance, setBalance, history, pushHistory, spin: requestSpin } = useSlotGame<TrashPandaResult, { payout: number, bet: number, bonus: boolean }>('trashpanda')
+const { bet, isSpinning, errorMsg, balance, setBalance, spin: requestSpin } = useSlotGame<TrashPandaResult>('trashpanda')
 const sound = useTrashPandaSound()
 const { soundEnabled, soundVolume, musicVolume } = sound
 
+const embed = inject(GAME_EMBED, null)
+const topBar = useTopBar()
+/** The scene fills what the page's header leaves. */
+const headroom = computed(() => (embed ? '3.5rem' : topBar.height.value))
+
 // --- bet --------------------------------------------------------------------
-// The casino's bet bounds (the old site took 1 to 100B).
-const MIN_BET = info.minBet
-const MAX_BET = info.maxBet
-const BET_LADDER: number[] = []
-for (let e = 0; e <= 11; e++) {
-    for (const m of [1, 2, 5]) {
-        const v = m * 10 ** e
-        if (v >= MIN_BET && v <= MAX_BET) BET_LADDER.push(v)
-    }
-}
-
-function clampBet(v: number): number {
-    if (!Number.isFinite(v) || v < MIN_BET) return MIN_BET
-    return Math.min(MAX_BET, Math.floor(v))
-}
-
 const betLocked = computed(() => phase.value !== 'idle' || autoplay.active)
 
-function setBet(v: number, sfx?: 'bet-up' | 'bet-down') {
+function setBet(value: number) {
     if (betLocked.value) return
-    const next = clampBet(v)
+    const next = Math.max(info.minBet, Math.min(info.maxBet, Math.floor(value) || info.minBet))
     if (next === bet.value) return
+    sound.play(next > bet.value ? 'bet-up' : 'bet-down')
     bet.value = next
-    if (sfx) sound.play(sfx)
 }
 
-function betUp() {
-    setBet(BET_LADDER.find(v => v > bet.value) ?? MAX_BET, 'bet-up')
-}
-
-function betDown() {
-    setBet([...BET_LADDER].reverse().find(v => v < bet.value) ?? MIN_BET, 'bet-down')
-}
-
-function maxBet() {
-    setBet([...BET_LADDER].reverse().find(v => v <= balance.value) ?? MIN_BET, 'bet-up')
-}
-
-function typeBet(v: number) {
-    setBet(v, v > bet.value ? 'bet-up' : 'bet-down')
-}
-
-const heistArt = ref('')
-const diveArt = ref('')
-const bossArt = ref('')
-
-const buyOptions = computed<SlotBuyOption[]>(() => [
-    {
-        id: 'buyFreeSpins',
-        title: 'Night Heist',
-        description: '8 free spins with sticky multiplier wilds',
-        cost: trashPandaStake(bet.value, { feature: 'buyFreeSpins' }),
-        image: heistArt.value
-    },
-    {
-        id: 'buyDive',
-        title: 'Dumpster Dive',
-        description: '12 trash cans, 2 guard dogs',
-        cost: trashPandaStake(bet.value, { feature: 'buyDive' }),
-        image: diveArt.value
-    }
-])
+const offers = computed(() => ([
+    { id: 'buyFreeSpins', art: 'wild5', name: 'Night Heist', text: `${FS_AWARD[3]} free spins. Every wild sticks, with a multiplier.` },
+    { id: 'buyDive', art: 'bin', name: 'Dumpster Dive', text: `${DIVE_BINS} trash cans full of cash, and ${DIVE_DOGS} guard dogs.` }
+] as const).map(offer => ({ ...offer, price: trashPandaStake(bet.value, { feature: offer.id }) })))
 
 // --- round / HUD state --------------------------------------------------------
 type Phase = 'idle' | 'spinning' | 'presenting' | 'bonus'
 const phase = ref<Phase>('idle')
 const ready = ref(false)
-const loadError = ref('')
+const failed = ref(false)
 const turbo = ref(false)
 const showHelp = ref(false)
+const showAuto = ref(false)
+const showBuy = ref(false)
+const poor = ref(0)
+/** Where the board and what hangs next to it are, in CSS px. */
+const room = ref<HeistRoom>()
 
 const winMeter = ref(0)
 const winPulse = ref(0)
-const winning = ref(false)
-const message = ref('Place your bet and spin')
-const messageTone = ref<'idle' | 'win' | 'bonus' | 'warn'>('idle')
 
 const inFreeSpins = ref(false)
 const fsSpin = ref(0)
@@ -155,26 +99,37 @@ const stickyChips = computed(() => {
     return [...counts.entries()].sort((a, b) => b[0] - a[0]).map(([mult, count]) => ({ mult, count, color: TPH_WILD_COLORS[mult as TphWildMult] }))
 })
 
-const card = reactive({ show: false, kind: 'fs' as 'fs' | 'fs-end' | 'dive' | 'retrigger', title: '', sub: '', amount: 0 })
+const card = reactive({ show: false, art: '', title: '', sub: '', amount: null as number | null })
 const dive = reactive({ show: false, data: null as TrashPandaResult['dive'], bet: 0, payout: 0 })
 const diveRef = ref<InstanceType<typeof TphDive> | null>(null)
 let diveResolve: (() => void) | null = null
 
-const bigWin = reactive({ show: false, label: '', tier: 0, amount: 0, multiple: 0 })
+const bigWin = reactive({ show: false, title: '', tier: 0, amount: 0, multiple: 0 })
 
 const autoplay = useSlotAutoplay()
 
-function say(text: string, tone: typeof messageTone.value = 'idle') {
-    message.value = text
-    messageTone.value = tone
+const TONES = { idle: 0xffefcf, win: 0xffd257, bonus: 0x9dffb8, warn: 0xffa79a }
+function say(text: string, tone: keyof typeof TONES = 'idle') {
+    scene?.say(text, TONES[tone])
 }
+const TIPS = [
+    'The same loot on 3 reels in a row pays',
+    'Two of it on one reel doubles the ways',
+    '3 safes start the Night Heist',
+    '3 dumpsters open a Dumpster Dive',
+    'At night every wild sticks',
+    'Wild multipliers add up'
+]
+let tip = Math.floor(Math.random() * TIPS.length)
+let tipTimer: ReturnType<typeof setInterval> | null = null
+const idleTip = () => say(TIPS[tip++ % TIPS.length]!)
 
 const BIG_TIERS = [
-    { threshold: 15, label: 'BIG WIN' },
-    { threshold: 40, label: 'MEGA WIN' },
-    { threshold: 100, label: 'EPIC WIN' },
-    { threshold: 400, label: 'MASTER HEIST' },
-    { threshold: 1000, label: 'LEGENDARY!' }
+    { threshold: 15, title: 'big' },
+    { threshold: 40, title: 'mega' },
+    { threshold: 100, title: 'epic' },
+    { threshold: 400, title: 'master' },
+    { threshold: 1000, title: 'legend' }
 ] as const
 
 function tierFor(multiple: number) {
@@ -186,8 +141,8 @@ function tierFor(multiple: number) {
 // --- geometry -----------------------------------------------------------------
 const CELL = 120
 const GAP = 8
-const PAD_X = 18
-const PAD_Y = 14
+const PAD_X = 4
+const PAD_Y = 4
 const REEL_W = TPH_COLS * CELL + (TPH_COLS - 1) * GAP
 const REEL_H = TPH_ROWS * CELL + (TPH_ROWS - 1) * GAP
 const APP_W = REEL_W + PAD_X * 2
@@ -219,35 +174,26 @@ type PixiModule = typeof import('pixi.js')
 type ReelsModule = typeof import('pixi-reels')
 type Gsap = typeof import('gsap').gsap
 
-const canvasWrap = ref<HTMLDivElement>()
+const canvasWrap = ref<HTMLElement>()
+const deckEl = ref<{ $el: HTMLElement, closeMixer: () => void }>()
+const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 let PIXI: PixiModule | null = null
 let REELS: ReelsModule | null = null
 let GSAP: Gsap | null = null
 let app: import('pixi.js').Application | null = null
+let art: InkArt | null = null
+let scene: HeistStage | null = null
 let reelSet: any = null
 let fx: XenoFx | null = null
 let symbolTex: TphSymbolTextures | null = null
-let stageRoot: Container | null = null
 let lineLayer: Container | null = null
 let anticLayer: Container | null = null
 let floatLayer: Container | null = null
 let dimLayer: Graphics | null = null
-let backdrop: Sprite | null = null
 const ownedTextures: Texture[] = []
 let resizeObs: ResizeObserver | null = null
-let currentRes = 1
 let reelsMoving = false
 let destroyed = false
-
-function renderResolution(): number {
-    const dpr = window.devicePixelRatio || 1
-    const cssW = canvasWrap.value?.clientWidth || APP_W
-    // Match device pixels and never go below them; supersample standard
-    // screens a little so the ink outlines stay crisp.
-    let r = dpr * cssW / APP_W
-    if (dpr < 1.5) r *= 1.25
-    return Math.max(Math.min(dpr, 1), Math.min(3, r))
-}
 
 function texFrom(canvas: HTMLCanvasElement): Texture {
     const t = PIXI!.Texture.from(canvas)
@@ -255,79 +201,88 @@ function texFrom(canvas: HTMLCanvasElement): Texture {
     return t
 }
 
+/** What the deck covers, with the top of the big button in the wide layout. */
+const deckHeight = () => {
+    const deck = deckEl.value?.$el
+    return deck ? deck.offsetHeight + (deck.offsetWidth > 760 ? 20 : 0) : 120
+}
+
+function resize() {
+    if (!app || !scene || !canvasWrap.value) return
+    const { clientWidth: width, clientHeight: height } = canvasWrap.value
+    if (!width || !height) return
+    app.renderer.resize(width, height)
+    scene.resize(width, height, deckHeight())
+}
+
 onMounted(async () => {
     window.addEventListener('pointerdown', onFirstGesture, { once: true })
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKey)
     try {
         turbo.value = localStorage.getItem('trashpanda-turbo') === 'true'
     } catch { /* storage blocked */ }
     try {
-        const [pixi, reels, gsapMod] = await Promise.all([
+        const [pixi, reels, gsapMod, { InkArt }, { HeistStage }] = await Promise.all([
             import('pixi.js'),
             import('pixi-reels'),
             import('gsap'),
-            loadTphFonts()
+            import('~/utils/slots/ink-art'),
+            import('~/utils/slots/trashpanda-stage'),
+            document.fonts.load('24px "Lilita One"').catch(() => {})
         ])
-        if (destroyed) return
         PIXI = pixi
         REELS = reels
         GSAP = gsapMod.gsap ?? gsapMod.default
-
-        heistArt.value = tphArtDataUrl('wild5', 160)
-        diveArt.value = tphArtDataUrl('bin', 160)
-        bossArt.value = tphArtDataUrl('boss', 200)
-
-        app = await initSlotPixiApp(PIXI.Application, { width: APP_W, height: APP_H }, () => destroyed)
-        if (!app) return
-        currentRes = renderResolution()
-        app.renderer.resize(APP_W, APP_H, currentRes)
-        app.stage.sortableChildren = true
-        canvasWrap.value?.appendChild(app.canvas)
+        const drawn = await InkArt.load(PIXI, 'trashpanda')
+        if (destroyed || !canvasWrap.value) return drawn.destroy()
+        const size = { width: canvasWrap.value.clientWidth, height: canvasWrap.value.clientHeight }
+        const made = await initSlotPixiApp(PIXI.Application, size, () => destroyed)
+        if (!made) return drawn.destroy()
+        app = made
+        art = drawn
+        const place = scene = new HeistStage(app, art, quiet, to => (room.value = to))
+        await place.fetch('street', size.width, size.height - deckHeight())
+        if (destroyed) return
+        canvasWrap.value.appendChild(app.canvas)
 
         buildTextures()
         buildStage()
 
-        resizeObs = new ResizeObserver(() => {
-            if (!app || destroyed) return
-            const r = renderResolution()
-            if (Math.abs(r - currentRes) > 0.05) {
-                currentRes = r
-                app.renderer.resize(APP_W, APP_H, r)
-            }
-        })
-        if (canvasWrap.value) resizeObs.observe(canvasWrap.value)
+        resizeObs = new ResizeObserver(resize)
+        resizeObs.observe(canvasWrap.value)
+        if (deckEl.value) resizeObs.observe(deckEl.value.$el)
+        resize()
         ready.value = true
-    } catch (e) {
-        loadError.value = e instanceof Error ? e.message : 'Failed to load the slot engine'
+        idleTip()
+        tipTimer = setInterval(() => {
+            if (phase.value === 'idle' && !autoplay.active && winMeter.value === 0) idleTip()
+        }, 6000)
+        // The night is ready before anyone needs it.
+        void place.fetch('night').catch(() => {})
+    } catch (error) {
+        console.error(error)
+        failed.value = true
     }
 })
 
 function buildTextures() {
-    const px = Math.min(512, Math.ceil(CELL * Math.max(2, currentRes) / 16) * 16)
     const sharp = {} as Record<TphReelId, Texture>
     const blur = {} as Record<TphReelId, Texture>
     for (const id of REEL_IDS) {
-        const c = paintTphArt(id, px)
-        sharp[id] = texFrom(c)
-        blur[id] = texFrom(tphMotionBlur(c))
+        sharp[id] = art!.get(id)
+        blur[id] = texFrom(tphMotionBlur(sharp[id]))
     }
-    symbolTex = { sharp, blur, glow: texFrom(tphGlowSprite(128)) }
+    symbolTex = { sharp, blur, glow: art!.get('soft') }
 }
 
 function buildStage() {
     const P = PIXI!
     const R = REELS!
     const tex = symbolTex!
-    const stage = app!.stage
-
-    stageRoot = new P.Container()
-    stageRoot.sortableChildren = true
-    stage.addChild(stageRoot)
-
-    backdrop = new P.Sprite(texFrom(paintTphReelBackdrop(APP_W, APP_H, Math.max(2, currentRes), TPH_COLS, i => PAD_X + i * (CELL + GAP), CELL, PAD_Y, REEL_H)))
-    backdrop.width = APP_W
-    backdrop.height = APP_H
-    backdrop.zIndex = 0
-    stageRoot.addChild(backdrop)
+    const { board, over } = scene!
+    board.sortableChildren = true
+    over.eventMode = 'none'
 
     const { TphReelSymbol } = makeTphSymbols({ PIXI: P, REELS: R, gsap: GSAP!, tex, reelsMoving: () => reelsMoving })
 
@@ -354,42 +309,36 @@ function buildStage() {
     reelSet.x = PAD_X
     reelSet.y = PAD_Y
     reelSet.zIndex = 10
-    stageRoot.addChild(reelSet)
+    board.addChild(reelSet)
     reelSet.events.on('spin:reelLanded', onReelLanded)
     reelSet.events.on('skip:requested', onSlam)
     reelSet.events.on('pin:overlayCreated', (_pin: unknown, overlay: any) => overlay?.showSharp?.())
 
     anticLayer = new P.Container()
     anticLayer.zIndex = 15
-    stageRoot.addChild(anticLayer)
+    board.addChild(anticLayer)
 
     lineLayer = new P.Container()
     lineLayer.zIndex = 20
     lineLayer.eventMode = 'none'
-    stageRoot.addChild(lineLayer)
+    board.addChild(lineLayer)
 
     floatLayer = new P.Container()
     floatLayer.zIndex = 30
     floatLayer.eventMode = 'none'
-    stageRoot.addChild(floatLayer)
+    board.addChild(floatLayer)
 
-    dimLayer = new P.Graphics()
-    dimLayer.rect(-40, -40, APP_W + 80, APP_H + 80).fill({ color: 0x0a0618 })
-    dimLayer.alpha = 0
-    dimLayer.zIndex = 40
-    stageRoot.addChild(dimLayer)
-
-    const fxLayer = new P.Container()
-    fxLayer.zIndex = 50
-    fxLayer.eventMode = 'none'
-    stageRoot.addChild(fxLayer)
-    const coin = texFrom(tphCoinSprite(64))
-    fx = new XenoFx(P, app!.ticker, fxLayer, { glow: tex.glow, spark: texFrom(tphSparkSprite(64)), coins: [coin, coin] }, APP_W, APP_H)
+    dimLayer = scene!.dim
+    const coin = texFrom(tphCoinSprite())
+    fx = new XenoFx(P, app!.ticker, over, { glow: tex.glow, spark: texFrom(tphSparkSprite(64)), coins: [coin, coin, art!.get('note')] }, APP_W, APP_H)
 }
 
 onUnmounted(() => {
     destroyed = true
     window.removeEventListener('pointerdown', onFirstGesture)
+    window.removeEventListener('keydown', onKey)
+    window.removeEventListener('keyup', onKey)
+    if (tipTimer) clearInterval(tipTimer)
     resizeObs?.disconnect()
     stopAutoplay()
     requestSkip()
@@ -401,15 +350,15 @@ onUnmounted(() => {
     clearFloats()
     reelGlow(0, false)
     if (GSAP) {
-        for (const target of [dimLayer, stageRoot, reelSet]) if (target) GSAP.killTweensOf(target)
+        for (const target of [dimLayer, reelSet]) if (target) GSAP.killTweensOf(target)
     }
     safeDestroy(() => fx?.destroy())
     safeDestroy(() => reelSet?.destroy())
+    safeDestroy(() => scene?.destroy())
     safeDestroy(() => app?.destroy({ removeView: true }, { children: true }))
     for (const t of ownedTextures.splice(0)) safeDestroy(() => t.destroy(true))
-    fx = null
-    reelSet = null
-    app = null
+    safeDestroy(() => art?.destroy())
+    fx = reelSet = scene = art = app = null
 })
 
 // --- sound helpers ---------------------------------------------------------
@@ -514,7 +463,7 @@ function onSlam() {
     }
 }
 
-function reelGlow(col: number, on: boolean, color = 0xfacc15) {
+function reelGlow(col: number, on: boolean, color = 0xffc531) {
     if (!anticLayer || !PIXI || !GSAP) return
     for (const child of anticLayer.removeChildren()) {
         GSAP.killTweensOf(child)
@@ -568,13 +517,16 @@ function onReelLanded(reelIndex: number) {
             if (sym === 'safe') {
                 safesSeen++
                 sound.play('scatter-land', Math.min(4, safesSeen), 0.02)
-                fx?.ring(p.x, p.y, 0xfacc15, 80, 0.5, 5)
-                fx?.burst(p.x, p.y, { count: 12, colors: [0xfde047, 0xffffff], speed: 240 })
+                fx?.ring(p.x, p.y, 0xffc531, 80, 0.5, 5)
+                fx?.burst(p.x, p.y, { count: 12, colors: [0xffd257, 0xffffff], speed: 240 })
+                scene?.dust(p.x, p.y + 40)
+                scene?.jolt(0.3)
+                if (safesSeen >= FS_TRIGGER) scene?.raccoon.feel('joy', 1600, 0.8)
             } else if (sym === 'bin' && diveAllowed) {
                 binsSeen++
                 sound.play('bin-land', binsSeen)
-                fx?.ring(p.x, p.y, 0x4ade80, 70, 0.45, 4)
-                fx?.burst(p.x, p.y, { count: 10, colors: [0x86efac, 0xffffff], speed: 220 })
+                fx?.ring(p.x, p.y, 0x63d47f, 70, 0.45, 4)
+                fx?.burst(p.x, p.y, { count: 10, colors: [0x9dffb8, 0xffffff], speed: 220 })
             }
         })
     }
@@ -583,7 +535,7 @@ function onReelLanded(reelIndex: number) {
     if (anticipation.includes(next) && !slammed) {
         const kind = teaseKind(safesSeen, binsSeen, diveAllowed) ?? 'safe'
         const t = teaseTiming()
-        reelGlow(next, true, kind === 'bin' ? 0x4ade80 : 0xfacc15)
+        reelGlow(next, true, kind === 'bin' ? 0x63d47f : 0xffc531)
         teaseReelSpeed(GSAP!, reelSet?.getReel(next), reelSet?.speed?.active?.spinSpeed ?? 34, t.tease)
         teaseDim(true)
         // Pulse the scatters that count toward the feature.
@@ -591,10 +543,11 @@ function onReelLanded(reelIndex: number) {
             roundGrid?.[c]?.forEach((sym, row) => {
                 if (sym !== 'safe' && !(sym === 'bin' && kind !== 'safe')) return
                 const p = cellCenter({ col: c, row })
-                fx?.ring(p.x, p.y, sym === 'bin' ? 0x4ade80 : 0xfacc15, 90, 0.6, 4)
+                fx?.ring(p.x, p.y, sym === 'bin' ? 0x63d47f : 0xffc531, 90, 0.6, 4)
             })
         }
         sound.play('anticipation', t.tease / 1000)
+        scene?.raccoon.feel('oh', t.tease + 400, 0.3)
         say(teaseLine(kind, safesSeen), 'bonus')
     } else if (anticipation.length) {
         teaseDim(false)
@@ -672,7 +625,7 @@ function drawFrames(cells: Cell[], color: number) {
         const x = PAD_X + c.col * (CELL + GAP)
         const y = PAD_Y + c.row * (CELL + GAP)
         g.roundRect(x + 2, y + 2, CELL - 4, CELL - 4, 16).stroke({ color, width: 10, alpha: 0.22 })
-        g.roundRect(x + 3, y + 3, CELL - 6, CELL - 6, 15).stroke({ color: 0x1a1030, width: 6, alpha: 0.9 })
+        g.roundRect(x + 3, y + 3, CELL - 6, CELL - 6, 15).stroke({ color: 0x1c1420, width: 6, alpha: 0.9 })
         g.roundRect(x + 3, y + 3, CELL - 6, CELL - 6, 15).stroke({ color, width: 3.5, alpha: 1 })
     }
     g.alpha = 0
@@ -680,7 +633,7 @@ function drawFrames(cells: Cell[], color: number) {
     GSAP.to(g, { alpha: 1, duration: 0.18 })
 }
 
-function floatText(x: number, y: number, text: string, color = 0xfde047, size = 30) {
+function floatText(x: number, y: number, text: string, color = 0xffd257, size = 30) {
     if (!PIXI || !floatLayer || !GSAP) return
     const t = new PIXI.Text({
         text,
@@ -688,8 +641,8 @@ function floatText(x: number, y: number, text: string, color = 0xfde047, size = 
             fontFamily: '"Lilita One", "Arial Black", sans-serif',
             fontSize: size,
             fill: color,
-            stroke: { color: 0x1a1030, width: 7, join: 'round' },
-            dropShadow: { color: 0x1a1030, alpha: 1, blur: 0, distance: 4, angle: Math.PI / 3 }
+            stroke: { color: 0x1c1420, width: 7, join: 'round' },
+            dropShadow: { color: 0x1c1420, alpha: 1, blur: 0, distance: 4, angle: Math.PI / 3 }
         }
     })
     t.anchor.set(0.5)
@@ -715,9 +668,9 @@ function winPop(cells: Cell[], amount: number, multiple: number, seconds: number
         style: {
             fontFamily: '"Lilita One", "Arial Black", sans-serif',
             fontSize: size,
-            fill: multiple >= 1.5 ? 0xfde047 : 0xffffff,
-            stroke: { color: 0x1a1030, width: 12, join: 'round' },
-            dropShadow: { color: 0x1a1030, alpha: 1, blur: 0, distance: 7, angle: Math.PI / 3 }
+            fill: multiple >= 1.5 ? 0xffd257 : 0xffffff,
+            stroke: { color: 0x1c1420, width: 12, join: 'round' },
+            dropShadow: { color: 0x1c1420, alpha: 1, blur: 0, distance: 7, angle: Math.PI / 3 }
         }
     })
     t.anchor.set(0.5)
@@ -725,7 +678,7 @@ function winPop(cells: Cell[], amount: number, multiple: number, seconds: number
     t.rotation = -0.06
     floatLayer.addChild(t)
     GSAP.fromTo(t.scale, { x: 0.2, y: 0.2 }, { x: 1, y: 1, duration: 0.45, ease: 'back.out(3)' })
-    fx?.ring(x, y, multiple >= 1.5 ? 0xfacc15 : 0xffffff, size * 2.4, 0.5, 6)
+    fx?.ring(x, y, multiple >= 1.5 ? 0xffc531 : 0xffffff, size * 2.4, 0.5, 6)
     const obj = { v: 0 }
     const count = GSAP.to(obj, {
         v: amount,
@@ -786,12 +739,14 @@ async function presentWays(wins: TphWayWin[], total: number, theBet: number, bas
     for (const w of wins) for (const c of w.cells) cells.set(`${c.col}:${c.row}`, c)
     const cellList = [...cells.values()]
 
-    winning.value = true
+    const boss = scene!.raccoon
+    boss.feel(multiple >= 5 ? 'rich' : 'joy', multiple >= 5 ? 1800 : 800, multiple >= 5 ? 0.9 : 0.35)
+    if (multiple >= 5) boss.hop()
     spotlight(cellList)
-    drawFrames(cellList, 0xfde047)
+    drawFrames(cellList, 0xffd257)
     for (const c of cellList) {
         const p = cellCenter(c)
-        fx?.burst(p.x, p.y, { count: multiple >= 5 ? 12 : 6, colors: [0xfde047, 0xffffff, 0x86efac], speed: 220 })
+        fx?.burst(p.x, p.y, { count: multiple >= 5 ? 12 : 6, colors: [0xffd257, 0xffffff, 0x9dffb8], speed: 220 })
     }
     say(wins.length > 1 ? `${wins.length} symbols win ${formatNumber(total)}` : wayLabel(wins[0]!), 'win')
 
@@ -802,7 +757,7 @@ async function presentWays(wins: TphWayWin[], total: number, theBet: number, bas
         await showBigWin(total, multiple, base)
     } else {
         sound.play(multiple >= 5 ? 'win-big' : multiple >= 1.5 ? 'win-medium' : 'win-small')
-        if (multiple >= 5) fx?.shake(stageRoot!, 5, 0.35)
+        if (multiple >= 5) scene!.jolt(0.6)
         const seconds = multiple >= 5 ? 1.4 : multiple >= 1.5 ? 0.9 : 0.5
         const dismiss = winPop(cellList, total, multiple, seconds)
         await countWin(base + total, seconds)
@@ -832,18 +787,19 @@ async function presentWays(wins: TphWayWin[], total: number, theBet: number, bas
 /** Escalating big-win count-up: dims the reels, rains coins, climbs through the tiers. */
 async function showBigWin(amount: number, multiple: number, base = 0) {
     const top = tierFor(multiple)
-    if (top < 0 || !GSAP || !fx || !dimLayer || !stageRoot) return
+    if (top < 0 || !GSAP || !fx || !dimLayer || !scene) return
     skipping = false
     const theBet = amount / multiple
     bigWin.show = true
     bigWin.tier = 0
-    bigWin.label = BIG_TIERS[0].label
+    bigWin.title = BIG_TIERS[0].title
     bigWin.amount = 0
     bigWin.multiple = 0
-    GSAP.to(dimLayer, { alpha: 0.7, duration: 0.3 })
+    GSAP.to(dimLayer, { alpha: 0.72, duration: 0.3 })
+    scene.raccoon.feel('rich', 60_000, 1)
     fx.fountain(14)
     sound.play('tier-up', 0)
-    fx.ring(APP_W / 2, APP_H / 2, 0xfacc15, 380, 0.8, 10)
+    fx.ring(APP_W / 2, APP_H / 2, 0xffc531, 380, 0.8, 10)
 
     const seconds = (2.2 + top * 1.4) * (turbo.value ? 0.6 : 1)
     // The meter may already show the feature's running total; never let the
@@ -863,12 +819,13 @@ async function showBigWin(amount: number, multiple: number, base = 0) {
                 const t = tierFor(obj.v / theBet)
                 if (t > bigWin.tier) {
                     bigWin.tier = t
-                    bigWin.label = BIG_TIERS[t]!.label
+                    bigWin.title = BIG_TIERS[t]!.title
                     sound.play('tier-up', t)
                     fx!.fountain(14 + t * 10)
-                    fx!.ring(APP_W / 2, APP_H / 2, [0xfacc15, 0x4ade80, 0x38bdf8, 0xe879f9, 0xfb7185][t]!, 420, 0.9, 12)
-                    fx!.burst(APP_W / 2, APP_H / 2, { count: 40 + t * 18, kind: 'mix', speed: 520 + t * 80, colors: [0xfde047, 0xffffff, 0x4ade80] })
-                    fx!.shake(stageRoot!, 5 + t * 2, 0.5)
+                    fx!.ring(APP_W / 2, APP_H / 2, [0xffc531, 0x63d47f, 0x38bdf8, 0xe879f9, 0xfb7185][t]!, 420, 0.9, 12)
+                    fx!.burst(APP_W / 2, APP_H / 2, { count: 40 + t * 18, kind: 'mix', speed: 520 + t * 80, colors: [0xffd257, 0xffffff, 0x63d47f] })
+                    scene!.jolt(0.7 + t * 0.15)
+                    scene!.raccoon.hop(50)
                 }
             },
             onComplete: () => resolve()
@@ -884,23 +841,21 @@ async function showBigWin(amount: number, multiple: number, base = 0) {
     winMeter.value = base + amount
     winPulse.value++
     sound.play('bigwin-end')
-    fx.burst(APP_W / 2, APP_H / 2, { count: 70, kind: 'mix', speed: 640, colors: [0xfde047, 0xffffff] })
+    fx.burst(APP_W / 2, APP_H / 2, { count: 70, kind: 'mix', speed: 640, colors: [0xffd257, 0xffffff] })
     skipping = false
     await delay(2000)
     fx.fountain(0)
     bigWin.show = false
+    scene.raccoon.calm()
     GSAP.to(dimLayer, { alpha: 0, duration: 0.35 })
     await delay(250)
 }
 
-async function showCard(kind: typeof card.kind, title: string, sub: string, amount: number, ms: number) {
+async function showCard(title: string, sub: string, ms: number, picture = '', amount: number | null = null) {
     skipping = false
-    card.kind = kind
-    card.title = title
-    card.sub = sub
-    card.amount = amount
-    card.show = true
-    if (dimLayer) void tween(dimLayer, { alpha: 0.6, duration: 0.3 })
+    Object.assign(card, { title, sub, art: picture, amount, show: true })
+    scene?.jolt(0.8)
+    if (dimLayer) void tween(dimLayer, { alpha: 0.66, duration: 0.3 })
     await delay(ms)
     card.show = false
     if (dimLayer) void tween(dimLayer, { alpha: 0, duration: 0.3 })
@@ -914,7 +869,6 @@ let resultSet = false
 
 function resetRound() {
     winMeter.value = 0
-    winning.value = false
     landedCount = 0
     safesSeen = 0
     binsSeen = 0
@@ -953,9 +907,12 @@ async function spin(feature: Feature | null = null) {
     if (!ready.value || phase.value !== 'idle' || !reelSet) return
     sound.unlock()
     sound.startMusic()
+    deckEl.value?.closeMixer()
     const cost = trashPandaStake(bet.value, feature ? { feature } : {})
     if (balance.value < cost) {
-        say('Balance too low for this bet', 'warn')
+        say('Not enough coins and chips for this bet', 'warn')
+        poor.value++
+        scene!.raccoon.feel('oh', 1200)
         sound.play('error')
         stopAutoplay()
         return
@@ -1029,10 +986,9 @@ async function spin(feature: Feature | null = null) {
 
         winMeter.value = result.payout
         setBalance(data.balance)
-        pushHistory({ payout: result.payout, bet: result.cost, bonus: result.bonusTriggered || result.feature !== null })
         if (result.payout > 0) say(`You won ${formatNumber(result.payout)}`, 'win')
     } catch (e) {
-        errorMsg.value = e instanceof Error ? e.message : 'Animation error'
+        console.error(e)
         setBalance(data.balance)
         stopAutoplay()
     } finally {
@@ -1040,7 +996,7 @@ async function spin(feature: Feature | null = null) {
         sound.stopWhir()
         isSpinning.value = false
         phase.value = 'idle'
-        winning.value = false
+            if (inFreeSpins.value) void scene?.go('street')
         inFreeSpins.value = false
         dive.show = false
         wayMults = null
@@ -1086,13 +1042,13 @@ async function playDive(result: TrashPandaResult) {
     spotlight(result.bins)
     for (const c of result.bins) {
         const p = cellCenter(c)
-        fx?.ring(p.x, p.y, 0x4ade80, 140, 0.7, 7)
-        fx?.burst(p.x, p.y, { count: 24, kind: 'mix', colors: [0x86efac, 0xfde047, 0xffffff], speed: 320 })
+        fx?.ring(p.x, p.y, 0x63d47f, 140, 0.7, 7)
+        fx?.burst(p.x, p.y, { count: 24, kind: 'mix', colors: [0x9dffb8, 0xffd257, 0xffffff], speed: 320 })
     }
-    fx?.shake(stageRoot!, 6, 0.5)
+    scene!.jolt(0.7)
     await delay(1300)
     unspotlight()
-    await showCard('dive', 'DUMPSTER DIVE', 'Pick trash cans for cash. Two guard dogs are hiding in there.', 0, 2200)
+    await showCard('dive', 'Pick trash cans for cash. Two guard dogs are hiding in there.', 2200, 'bin')
 
     const before = winMeter.value
     diveBase = before
@@ -1122,7 +1078,9 @@ function onDiveDone() {
 }
 
 function onDiveShake() {
-    if (stageRoot) fx?.shake(stageRoot, 8, 0.5)
+    scene?.jolt(1)
+    scene?.raccoon.feel('oh', 1800, 1)
+    scene?.raccoon.hop(70)
 }
 
 // --- Night Heist free spins ---------------------------------------------------------
@@ -1146,10 +1104,10 @@ async function playFreeSpins(result: TrashPandaResult) {
         spotlight(result.scatters)
         for (const c of result.scatters) {
             const p = cellCenter(c)
-            fx?.ring(p.x, p.y, 0xfacc15, 150, 0.8, 8)
-            fx?.burst(p.x, p.y, { count: 28, kind: 'mix', colors: [0xfde047, 0xffffff], speed: 360 })
+            fx?.ring(p.x, p.y, 0xffc531, 150, 0.8, 8)
+            fx?.burst(p.x, p.y, { count: 28, kind: 'mix', colors: [0xffd257, 0xffffff], speed: 360 })
         }
-        fx?.shake(stageRoot!, 7, 0.6)
+        scene!.jolt(0.9)
         await delay(1500)
         unspotlight()
     }
@@ -1161,8 +1119,12 @@ async function playFreeSpins(result: TrashPandaResult) {
     fsTotal.value = 0
     stickyHud.value = []
     sound.setBonusMusic(true)
-    await showCard('fs', 'NIGHT HEIST', `${fs.awarded} free spins. Every wild sticks with a multiplier, and multipliers add up.`, 0, 2600)
+    void scene!.lights(1)
+    void scene!.go('night')
+    scene!.raccoon.feel('joy', 3000, 1)
+    await showCard('night', `${fs.awarded} free spins. Every wild sticks with a multiplier, and multipliers add up.`, 2600, 'wild5')
 
+    void scene!.lights(0, 900)
     const before = winMeter.value
     const pinned: TphStickyWild[] = []
     try {
@@ -1189,6 +1151,8 @@ async function playFreeSpins(result: TrashPandaResult) {
                     await delay(260)
                 }
                 stickyHud.value = spin.sticky.map(w => ({ ...w }))
+                scene!.raccoon.feel('joy', 900, 0.8)
+                scene!.raccoon.hop(34)
                 say(`Wild sticks! Best way now ×${topWayMult.value}`, 'bonus')
                 await delay(300)
             }
@@ -1205,7 +1169,7 @@ async function playFreeSpins(result: TrashPandaResult) {
                 fsTotalSpins.value = spin.totalSpins
                 sound.play('retrigger')
                 spotlight(spin.scatters)
-                await showCard('retrigger', `+${spin.retrigger} SPINS`, 'More safes. The heist goes on.', 0, 1600)
+                await showCard('spins', `${spin.retrigger} more spins. The heist goes on.`, 1600, 'safe')
                 unspotlight()
             }
             await delay(spin.wins.length ? 200 : 420)
@@ -1217,10 +1181,11 @@ async function playFreeSpins(result: TrashPandaResult) {
 
     sound.setBonusMusic(false)
     sound.play('fs-end')
-    if (fs.total > 0) fx?.burst(APP_W / 2, APP_H / 2, { count: 60, kind: 'mix', speed: 520, colors: [0xfde047, 0xffffff, 0x86efac] })
-    await showCard('fs-end', fs.capped ? 'MAX WIN!' : 'HEIST COMPLETE', fs.total > 0 ? `${fsTotalSpins.value} spins, ${stickyHud.value.length} sticky wilds` : 'The vault was empty this time', fs.total, 2600)
+    if (fs.total > 0) fx?.burst(APP_W / 2, APP_H / 2, { count: 60, kind: 'mix', speed: 520, colors: [0xffd257, 0xffffff, 0x9dffb8] })
+    await showCard(fs.capped ? 'max' : 'done', fs.total > 0 ? `${fsTotalSpins.value} spins, ${stickyHud.value.length} sticky wilds` : 'The vault was empty this time', 2600, '', fs.total)
     inFreeSpins.value = false
     stickyHud.value = []
+    void scene!.go('street')
     say(fs.total > 0 ? `Night Heist paid ${formatNumber(fs.total)}` : 'The vault was empty', fs.total > 0 ? 'win' : 'idle')
 }
 
@@ -1246,795 +1211,175 @@ function continueAutoplay(result: TrashPandaResult) {
     }, turbo.value ? 150 : 350)
 }
 
-function buyBonus(id: string) {
-    if (phase.value !== 'idle' || autoplay.active) return
-    if (id === 'buyFreeSpins' || id === 'buyDive') void spin(id)
+function openAuto() {
+    click()
+    if (autoplay.active) stopAutoplay()
+    else if (phase.value === 'idle' && ready.value) showAuto.value = true
+}
+
+function openBuy() {
+    if (betLocked.value || !ready.value) return
+    click()
+    showBuy.value = true
+}
+
+function onKey(event: KeyboardEvent) {
+    if (event.code !== 'Space' || showHelp.value || showAuto.value || showBuy.value) return
+    if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select')) return
+    // A focused button would click as well.
+    event.preventDefault()
+    if (event.type === 'keydown' && !event.repeat) {
+        if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
+        onSpinButton()
+    }
+}
+
+function onScene(event: PointerEvent) {
+    if (dive.show) return
+    if (phase.value !== 'idle') return hurry()
+    // Poke the boss.
+    const rect = canvasWrap.value?.getBoundingClientRect()
+    if (!rect || !scene) return
+    const at = scene.raccoon.view.getBounds()
+    if (event.clientX - rect.left < at.minX || event.clientX - rect.left > at.maxX || event.clientY - rect.top < at.minY || event.clientY - rect.top > at.maxY) return
+    click()
+    scene.raccoon.feel('joy', 1000, 1)
+    scene.raccoon.hop(26)
+}
+
+/** He keeps an eye on you. */
+function onMove(event: PointerEvent) {
+    const rect = canvasWrap.value?.getBoundingClientRect()
+    if (!rect || !scene) return
+    const { view } = scene.raccoon
+    scene.raccoon.glance((event.clientX - rect.left - view.getGlobalPosition().x) / rect.width * 2 * Math.sign(view.scale.x))
 }
 
 // --- template helpers ---------------------------------------------------------------
-const canSpin = computed(() => ready.value && balance.value >= bet.value)
-const spinMode = computed<SlotSpinMode>(() => {
-    if (phase.value === 'spinning') return 'stop'
-    if (phase.value !== 'idle') return 'skip'
-    return 'spin'
+const mode = computed(() => {
+    if (autoplay.active) return 'auto'
+    return phase.value === 'spinning' ? 'stop' : phase.value === 'idle' ? 'spin' : 'skip'
 })
-
-// Night skyline: building widths/heights and lit windows (cosmetic).
-const skyline = (() => {
-    let seed = 7
-    const rnd = () => {
-        seed = (seed * 16807) % 2147483647
-        return seed / 2147483647
-    }
-    const out: { x: number, w: number, h: number, windows: { x: number, y: number, on: boolean }[] }[] = []
-    let x = 0
-    while (x < 1600) {
-        const w = 60 + Math.floor(rnd() * 90)
-        const h = 120 + Math.floor(rnd() * 260)
-        const windows: { x: number, y: number, on: boolean }[] = []
-        for (let wy = 400 - h + 16; wy < 380; wy += 22) {
-            for (let wx = x + 10; wx < x + w - 14; wx += 18) windows.push({ x: wx, y: wy, on: rnd() < 0.28 })
-        }
-        out.push({ x, w, h, windows })
-        x += w + 4 + Math.floor(rnd() * 14)
-    }
-    return out
-})()
+const boardBox = computed(() => {
+    const at = room.value?.board
+    return at && { left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px`, height: `${at.h}px` }
+})
+const hudBox = computed(() => {
+    const at = room.value?.side
+    return at && { left: `${at.x}px`, top: `${at.y}px`, width: `${at.w}px` }
+})
 </script>
 
 <template>
-  <div class="tph-page" :class="{ 'is-bonus': inFreeSpins, 'is-dive': dive.show }">
-    <div class="tph-sky" aria-hidden="true">
-      <div class="tph-sky__moon" />
-      <div class="tph-sky__beam tph-sky__beam--a" />
-      <div class="tph-sky__beam tph-sky__beam--b" />
-      <svg class="tph-sky__city" viewBox="0 0 1600 400" preserveAspectRatio="xMidYMax slice">
-        <g v-for="(b, i) in skyline" :key="i">
-          <rect :x="b.x" :y="400 - b.h" :width="b.w" :height="b.h" fill="#120b29" />
-          <rect v-for="(win, j) in b.windows" :key="j" :x="win.x" :y="win.y" width="8" height="11" rx="1" :fill="win.on ? '#fcd34d' : '#1d1540'" :opacity="win.on ? 0.75 : 1" />
-        </g>
-      </svg>
+  <div class="heist" :style="{ '--headroom': headroom }">
+    <h1 class="sr-only">Trash Panda Heist</h1>
+    <div ref="canvasWrap" class="heist-scene" @pointerdown="onScene" @pointermove="onMove" />
+
+    <div v-if="!ready" class="heist-loading" role="status">
+      <p v-if="failed">The scene could not load. Reload the page to try again.</p>
+      <template v-else><LoaderCircleIcon class="size-9 animate-spin" /><p>Getting the crew together…</p></template>
     </div>
 
-    <div class="tph-stage">
-      <div class="tph-cabinet">
-        <div class="tph-tape" aria-hidden="true">
-          <div class="tph-tape__track">
-            <span v-for="i in 12" :key="i">POLICE LINE · DO NOT CROSS</span>
-          </div>
-        </div>
-
-        <header class="tph-marquee">
-          <p class="tph-marquee__eyebrow">Small paws. Big plans.</p>
-          <div class="tph-logo">
-            <img v-if="bossArt" :src="bossArt" alt="" class="tph-logo__boss">
-            <div class="tph-logo__text">
-              <h1 class="tph-logo__word">
-                Trash Panda
-              </h1>
-              <span class="tph-logo__stamp">Heist</span>
-            </div>
-          </div>
-
-          <Transition name="tph-fade" mode="out-in">
-            <div v-if="inFreeSpins" key="hud" class="tph-hud">
-              <div class="tph-hud__block">
-                <span class="tph-hud__label">Free spin</span>
-                <span class="tph-hud__value">{{ fsSpin }} / {{ fsTotalSpins }}</span>
-              </div>
-              <div class="tph-hud__block tph-hud__block--wilds">
-                <span class="tph-hud__label">Sticky wilds</span>
-                <span class="tph-hud__chips">
-                  <span v-if="!stickyChips.length" class="tph-hud__none">none yet</span>
-                  <span v-for="c in stickyChips" :key="c.mult" class="tph-hud__chip" :style="{ '--c': c.color }">
-                    ×{{ c.mult }}<small v-if="c.count > 1" class="tph-hud__count">{{ c.count }}</small>
-                  </span>
-                  <span v-if="stickyChips.length" class="tph-hud__sum" title="Best way multiplier">best<span class="tph-hud__sum-way"> way</span> ×{{ topWayMult }}</span>
-                </span>
-              </div>
-              <div class="tph-hud__block">
-                <span class="tph-hud__label">Heist total</span>
-                <span class="tph-hud__value tph-hud__value--gold">{{ formatNumber(fsTotal) }}</span>
-              </div>
-            </div>
-            <div v-else key="badges" class="tph-badges">
-              <span class="tph-badge">{{ formatNumber(TPH_WAYS, false) }} ways</span>
-              <span class="tph-badge tph-badge--hot">Night Heist</span>
-              <span class="tph-badge tph-badge--green">Dumpster Dive</span>
-              <span class="tph-badge">RTP {{ (info.rtp * 100).toFixed(1) }}%</span>
-              <span class="tph-badge tph-badge--max">Max {{ formatNumber(TPH_MAX_WIN_MULT, false) }}×</span>
-            </div>
-          </Transition>
-        </header>
-
-        <div class="tph-window" :data-winning="winning">
-          <div class="tph-window__inner">
-            <div ref="canvasWrap" class="tph-canvas" />
-
-            <div v-if="!ready && !loadError" class="tph-overlay">
-              <div class="flex flex-col items-center gap-3" role="status">
-                <LoaderCircleIcon class="size-8 animate-spin text-primary" />
-                <span class="text-sm text-muted-foreground">Assembling the crew…</span>
-              </div>
-            </div>
-            <div v-if="loadError" class="tph-overlay">
-              <p class="tph-card__sub">
-                {{ loadError }}
-              </p>
-            </div>
-
-            <TphDive
-              v-if="dive.show && dive.data"
-              ref="diveRef"
-              :dive="dive.data"
-              :bet="dive.bet"
-              :payout="dive.payout"
-              :auto="autoplay.active"
-              :turbo="turbo"
-              :play="sound.play"
-              @done="onDiveDone"
-              @shake="onDiveShake"
-              @pot="onDivePot"
-            />
-
-            <Transition name="tph-pop">
-              <div v-if="card.show" class="tph-overlay" @click="requestSkip">
-                <div class="tph-card" :class="`is-${card.kind}`">
-                  <img v-if="card.kind === 'fs' && heistArt" :src="heistArt" alt="" class="tph-card__art">
-                  <img v-else-if="card.kind === 'dive' && diveArt" :src="diveArt" alt="" class="tph-card__art">
-                  <p class="tph-card__title">
-                    {{ card.title }}
-                  </p>
-                  <p v-if="card.kind === 'fs-end'" class="tph-card__amount" :class="{ 'is-zero': card.amount <= 0 }">
-                    {{ formatNumber(card.amount) }}
-                  </p>
-                  <p class="tph-card__sub">
-                    {{ card.sub }}
-                  </p>
-                </div>
-              </div>
-            </Transition>
-
-            <Transition name="tph-pop">
-              <TphBigWin
-                v-if="bigWin.show"
-                :label="bigWin.label"
-                :tier="bigWin.tier"
-                :amount="bigWin.amount"
-                :multiple="bigWin.multiple"
-                @skip="requestSkip"
-              />
-            </Transition>
-          </div>
-        </div>
-
-        <div class="tph-ticker" :class="`is-${messageTone}`" role="status">
-          <Transition name="tph-fade" mode="out-in">
-            <span :key="message">{{ message }}</span>
-          </Transition>
-        </div>
-
-        <SlotControlBar
-          v-model:sound-on="soundEnabled"
-          v-model:volume="soundVolume"
-          v-model:music-volume="musicVolume"
-          class="tph-bar"
-          :theme="TRASH_BAR_THEME"
-          :balance="balance"
-          :bet="bet"
-          :bet-min="MIN_BET"
-          :bet-max="MAX_BET"
-          :bet-locked="betLocked"
-          :bet-hint="`${formatNumber(TPH_WAYS, false)} ways`"
-          :win="winMeter"
-          :win-label="inFreeSpins ? 'Heist win' : dive.show ? 'Dive win' : 'Win'"
-          :win-pulse="winPulse"
-          :spin-mode="spinMode"
-          :spin-disabled="!canSpin"
-          :auto-left="autoplay.left"
-          :auto-disabled="!canSpin || phase !== 'idle'"
-          :turbo="turbo"
-          :buys="buyOptions"
-          :buy-disabled="!ready || phase !== 'idle' || autoplay.active"
-          :space-blocked="showHelp"
-          @spin="onSpinButton"
-          @bet-down="betDown"
-          @bet-up="betUp"
-          @bet-max="maxBet"
-          @bet-set="typeBet"
-          @auto-start="startAutoplay"
-          @auto-stop="click(); stopAutoplay()"
-          @toggle-turbo="toggleTurbo"
-          @buy="buyBonus"
-          @info="click(); showHelp = true"
-          @ui-click="click"
-        />
-
-        <Transition name="tph-fade">
-          <div v-if="errorMsg" class="tph-error">
-            <TriangleAlertIcon class="size-4 shrink-0" />
-            <span class="flex-1">{{ errorMsg }}</span>
-            <button aria-label="Dismiss" @click="errorMsg = ''">
-              <XIcon class="size-4" />
-            </button>
-          </div>
-        </Transition>
+    <Transition name="heist-hud">
+      <div v-if="inFreeSpins && hudBox" class="heist-hud" :class="`is-${room?.cut}`" :style="hudBox">
+        <p><span>Free spin</span><strong>{{ fsSpin }} <small>of {{ fsTotalSpins }}</small></strong></p>
+        <p><span>Night Heist</span><strong class="is-gold">{{ formatNumber(fsTotal) }}</strong></p>
+        <p class="heist-wilds">
+          <span>{{ stickyChips.length ? `Best way ×${topWayMult}` : 'No sticky wilds yet' }}</span>
+          <span v-if="stickyChips.length" class="heist-chips"><b v-for="c in stickyChips" :key="`${c.mult}-${c.count}`" :style="{ background: c.color }">×{{ c.mult }}<i v-if="c.count > 1">{{ c.count }}</i></b></span>
+        </p>
       </div>
-    </div>
+    </Transition>
 
-    <div v-if="history.length" class="tph-history">
-      <span class="tph-history__label">Last rounds</span>
-      <span
-        v-for="(h, i) in history"
-        :key="i"
-        class="tph-history__chip"
-        :class="{ 'is-win': h.payout > h.bet, 'is-bonus': h.bonus }"
-      >
-        <VaultIcon v-if="h.bonus" class="size-3" />
-        {{ h.payout > 0 ? formatNumber(h.payout) : '–' }}
-      </span>
-    </div>
+    <Transition name="heist-pop">
+      <div v-if="dive.show && dive.data" class="heist-board" :style="boardBox">
+        <TphDive ref="diveRef" :dive="dive.data" :bet="dive.bet" :payout="dive.payout" :auto="autoplay.active" :turbo="turbo" :play="sound.play" @done="onDiveDone" @shake="onDiveShake" @pot="onDivePot" />
+      </div>
+    </Transition>
 
+    <Transition name="heist-pop">
+      <div v-if="card.show" class="heist-card" @click="requestSkip">
+        <InkPic v-if="card.art" game="trashpanda" :name="card.art" size="min(34cqmin, 230px)" class="heist-card-art" />
+        <InkPic game="trashpanda" sheet="letters" :name="`title-${card.title}`" size="min(94cqw, 820px, 150cqh)" />
+        <p v-if="card.amount !== null" class="heist-card-sum">{{ formatNumber(card.amount) }}</p>
+        <p>{{ card.sub }}</p>
+      </div>
+    </Transition>
+    <Transition name="heist-pop">
+      <TphBigWin v-if="bigWin.show" :title="bigWin.title" :tier="bigWin.tier" :amount="bigWin.amount" :multiple="bigWin.multiple" @skip="requestSkip" />
+    </Transition>
+
+    <InkConsole
+      ref="deckEl" v-model:sound-on="soundEnabled" v-model:volume="soundVolume" v-model:music-volume="musicVolume" buy-label="Buy bonus"
+      :bet="bet" :min-bet="info.minBet" :max-bet="info.maxBet" :balance="balance" :win="winMeter" :pop="winPulse" :poor="poor" :busy="betLocked" :loading="!ready" :mode="mode" :auto-left="autoplay.left" :turbo="turbo"
+      @press="onSpinButton" @auto="openAuto" @turbo="toggleTurbo" @info="click(), showHelp = true" @buy="openBuy" @bet="setBet" @unlock="sound.unlock()"
+    />
+
+    <SlotAutoSpinDialog v-model:open="showAuto" :theme="HEIST_BAR_THEME" :spin-cost="bet" :balance="balance" @start="startAutoplay" />
+    <InkBuy v-model:open="showBuy" game="trashpanda" title="Buy a bonus" tone="teal" :bet="bet" :balance="balance" :offers="offers" @buy="spin" />
     <TphPaytable v-model:open="showHelp" :bet="bet" />
   </div>
 </template>
 
 <style scoped>
-.tph-marquee__eyebrow { font-size: 9px; text-transform: uppercase; letter-spacing: 0.24em; font-weight: 600; color: var(--ui-text-muted); }
-
-/* ── Page & night city ─────────────────────────────────────────────────── */
-.tph-page {
-  --tph-ink: var(--ui-bg);
-  --tph-gold: var(--ui-warning);
-  --tph-green: var(--ui-success);
-  --tph-text: var(--ui-text-highlighted);
+.heist {
+  --ink: #1c1420;
+  --loud: 'Lilita One', system-ui, sans-serif;
+  --deck: #1f4452;
+  --deck-lip: #ffc531;
+  --well: #122c37;
+  --soft: #a9c9cc;
+  --tool: #3d7383;
   position: relative;
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 28px 16px 32px;
+  height: calc(100dvh - var(--headroom));
+  min-height: 300px;
   overflow: hidden;
-  isolation: isolate;
-  color: var(--tph-text);
-  font-family: 'Fredoka', system-ui, sans-serif;
-  background: var(--ui-bg);
+  container-type: size;
+  background: #1d4a5c;
+  color: #fff1d6;
+  font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+  user-select: none;
 }
+.heist-scene { position: absolute; inset: 0; touch-action: manipulation; }
+.heist-scene :deep(canvas) { display: block; }
+.heist-loading { position: absolute; inset: 0 0 25%; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; font-size: 17px; font-weight: 700; text-align: center; }
+.heist-board { position: absolute; container-type: size; }
 
-.tph-sky {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(ellipse 80% 65% at 50% 15%, color-mix(in srgb, var(--ui-primary) 13%, transparent), transparent 75%), var(--ui-bg);
-  transition: filter 0.8s;
+.heist-hud { position: absolute; display: grid; gap: 10px; translate: 0 -50%; pointer-events: none; }
+.heist-hud p { display: grid; min-width: 0; justify-items: center; padding: 8px 12px 10px; border: 5px solid var(--ink); border-radius: 15px; background: var(--deck); box-shadow: inset 0 0 0 3px #e8a63a, inset 6px 7px 0 rgb(255 255 255 / 0.08); text-align: center; }
+.heist-hud span { font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--soft); }
+.heist-hud strong { font: 34px/1.1 var(--loud); paint-order: stroke; -webkit-text-stroke: 6px var(--ink); white-space: nowrap; }
+.heist-hud small { font-size: 0.6em; }
+.heist-hud .is-gold { color: #ffd257; }
+.heist-hud.is-wide { justify-content: center; padding: 0 16px; grid-template-columns: minmax(0, 220px); }
+.heist-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px 15px; margin-top: 6px; }
+.heist-chips i { position: absolute; top: -9px; right: -14px; min-width: 20px; padding: 0 5px; border-radius: 99px; background: #fff1d6; font: 14px/19px var(--loud); color: var(--ink); -webkit-text-stroke: 0; box-shadow: 0 0 0 2.5px var(--ink); }
+.heist-chips b { position: relative; padding: 1px 9px 2px; border: 3px solid var(--ink); border-radius: 99px; font: 17px/1.25 var(--loud); color: #fff; paint-order: stroke; -webkit-text-stroke: 3px var(--ink); animation: heist-chip 0.4s cubic-bezier(0.2, 1.8, 0.4, 1); }
+.heist-hud.is-tall { grid-template-columns: 1fr 1.2fr; gap: 6px; }
+.is-tall p { padding: 4px 6px 6px; border-width: 4px; border-radius: 12px; }
+.is-tall span { font-size: 12px; }
+.is-tall strong { font-size: 22px; -webkit-text-stroke-width: 5px; }
+.is-tall .heist-wilds { grid-column: 1 / -1; }
+.is-tall .heist-chips b { font-size: 14px; padding-inline: 8px; border-width: 2px; }
+.is-tall .heist-chips i { min-width: 16px; padding: 0 3px; font: 12px/15px var(--loud); }
+
+.heist-card { position: absolute; inset: 0 0 118px; display: grid; align-content: center; justify-items: center; padding: 0 3cqw; cursor: pointer; text-align: center; }
+.heist-card p { max-width: 620px; font: clamp(18px, 2.4cqw, 27px)/1.25 var(--loud); text-wrap: balance; color: #ffefcf; paint-order: stroke; -webkit-text-stroke: 6px var(--ink); }
+.heist-card .heist-card-sum { font-size: clamp(56px, 15cqmin, 128px); line-height: 1.1; color: #ffd257; -webkit-text-stroke-width: 14px; }
+.heist-card-art { margin-bottom: calc(min(34cqmin, 230px) * -0.12); animation: heist-bob 2s ease-in-out infinite; }
+
+.heist-hud-enter-active, .heist-hud-leave-active { transition: opacity 0.3s, transform 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.heist-hud-enter-from, .heist-hud-leave-to { opacity: 0; transform: translateY(-60px); }
+.heist-pop-enter-active { transition: opacity 0.2s, transform 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+.heist-pop-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.heist-pop-enter-from { opacity: 0; transform: scale(1.25) rotate(-2deg); }
+.heist-pop-leave-to { opacity: 0; transform: translateY(-24px); }
+@keyframes heist-chip { from { transform: scale(0.3); } }
+@keyframes heist-bob { 0%, 100% { transform: rotate(-3deg); } 50% { transform: translateY(-8px) rotate(3deg); } }
+@media (max-height: 480px) {
+  .heist-card { inset-block-end: 64px; }
 }
-
-.is-bonus .tph-sky { filter: hue-rotate(-25deg) saturate(1.3) brightness(1.15); }
-
-.tph-sky__moon {
-  position: absolute;
-  right: 9%;
-  top: 36px;
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 38% 35%, #fffbe6, #fde68a 55%, #f59e0b);
-  box-shadow: 0 0 60px rgba(253, 230, 138, 0.45), 0 0 140px rgba(253, 230, 138, 0.2);
-}
-
-.tph-sky__moon::after {
-  content: '';
-  position: absolute;
-  inset: 22% 18% 40% 50%;
-  border-radius: 50%;
-  background: rgba(217, 119, 6, 0.18);
-  box-shadow: -34px 26px 0 -6px rgba(217, 119, 6, 0.15);
-}
-
-.tph-sky__beam {
-  position: absolute;
-  bottom: 0;
-  width: 160px;
-  height: 120%;
-  transform-origin: 50% 100%;
-  background: linear-gradient(0deg, rgba(186, 230, 253, 0.2), rgba(186, 230, 253, 0) 85%);
-  clip-path: polygon(46% 100%, 54% 100%, 100% 0, 0 0);
-  filter: blur(2px);
-}
-
-.tph-sky__beam--a { left: 12%; animation: tph-sweep 9s ease-in-out infinite; }
-.tph-sky__beam--b { right: 18%; animation: tph-sweep 11s ease-in-out infinite reverse; }
-
-.is-bonus .tph-sky__beam { background: linear-gradient(0deg, rgba(248, 113, 113, 0.28), rgba(96, 165, 250, 0) 85%); }
-
-@keyframes tph-sweep {
-  0%, 100% { transform: rotate(-22deg); }
-  50% { transform: rotate(18deg); }
-}
-
-.tph-sky__city {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 46%;
-}
-
-/* ── Stage & cabinet ───────────────────────────────────────────────────── */
-.tph-stage {
-  position: relative;
-  width: 100%;
-  max-width: 780px;
-}
-
-.tph-cabinet {
-  position: relative;
-  padding: 26px 14px 14px;
-  border-radius: 24px;
-  border: 1px solid var(--ui-border-accented);
-  background: linear-gradient(160deg, var(--ui-bg-elevated), var(--ui-bg));
-  box-shadow: 0 24px 64px color-mix(in srgb, var(--ui-bg-inverted) 12%, transparent);
-  container-type: inline-size;
-  container-name: tph-cab;
-  transition: box-shadow 0.6s;
-}
-
-.is-bonus .tph-cabinet {
-  box-shadow: 0 0 0 1px var(--ui-warning), 0 16px 64px color-mix(in srgb, var(--ui-warning) 18%, transparent);
-}
-
-.tph-tape {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  top: -8px;
-  height: 19px;
-  overflow: hidden;
-  transform: rotate(-0.8deg);
-  background: var(--ui-warning);
-  border-radius: 3px;
-  color: var(--ui-bg);
-}
-
-/* One plain yellow tape; the text scrolls as a single track. The copies are
-   duplicated, so sliding by half its width loops without a seam. */
-.tph-tape__track {
-  display: flex;
-  width: max-content;
-  height: 100%;
-  align-items: center;
-}
-
-.tph-tape span {
-  flex-shrink: 0;
-  padding: 0 14px;
-  font-family: 'Bangers', sans-serif;
-  font-size: 14px;
-  letter-spacing: 0.14em;
-  color: var(--tph-ink);
-}
-
-.tph-tape span::after {
-  content: '★';
-  margin-left: 28px;
-  font-size: 11px;
-}
-
-@keyframes tph-tape {
-  to { transform: translateX(-50%); }
-}
-
-/* ── Marquee ───────────────────────────────────────────────────────────── */
-.tph-marquee {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px 14px;
-}
-
-.tph-logo {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.tph-logo__boss {
-  width: clamp(64px, 12cqw, 90px);
-  height: auto;
-  transform: rotate(-5deg);
-}
-
-.tph-logo__text {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.tph-logo__word {
-  font-family: 'Bangers', 'Arial Black', sans-serif;
-  font-size: clamp(34px, 8cqw, 58px);
-  line-height: 1;
-  letter-spacing: 0.025em;
-  color: var(--ui-text-highlighted);
-  transform: rotate(-2deg);
-}
-
-.tph-logo__stamp {
-  margin-left: 12px;
-  padding: 3px 10px 1px;
-  font-family: 'Bangers', sans-serif;
-  font-size: clamp(20px, 4.4cqw, 30px);
-  letter-spacing: 0.12em;
-  color: var(--ui-bg);
-  background: var(--ui-primary);
-  border-radius: 5px;
-  transform: rotate(6deg);
-}
-
-@keyframes tph-bob {
-  0%, 100% { transform: translateY(0) rotate(-3deg); }
-  50% { transform: translateY(-4px) rotate(3deg); }
-}
-
-.tph-badges {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  row-gap: 4px;
-  min-height: 44px;
-  align-content: center;
-}
-
-.tph-badge {
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ui-text-muted);
-}
-
-.tph-badge + .tph-badge::before {
-  content: '';
-  width: 4px;
-  height: 4px;
-  margin: 0 11px;
-  border-radius: 50%;
-  background: rgba(250, 204, 21, 0.5);
-}
-
-.tph-badge--hot { color: var(--ui-warning); }
-.tph-badge--green { color: var(--ui-success); }
-
-.tph-hud {
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-  min-height: 44px;
-}
-
-.tph-hud__block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding: 3px 12px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 2px solid rgba(250, 204, 21, 0.3);
-}
-
-.tph-hud__label {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: #c4b5fd;
-}
-
-.tph-hud__value {
-  font-family: 'Lilita One', sans-serif;
-  font-size: 18px;
-  line-height: 1.1;
-  color: #fff;
-}
-
-.tph-hud__value--gold { color: #fde047; }
-
-.tph-hud__chips {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 22px;
-}
-
-.tph-hud__chip {
-  padding: 0 6px;
-  border-radius: 999px;
-  font-family: 'Lilita One', sans-serif;
-  font-size: 14px;
-  color: #fff;
-  background: var(--c);
-  border: 2px solid var(--tph-ink);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 60%, transparent);
-  animation: tph-chip 0.4s cubic-bezier(0.2, 1.8, 0.4, 1);
-}
-
-.tph-hud__chip { position: relative; }
-
-.tph-hud__count {
-  position: absolute;
-  top: -7px;
-  right: -7px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 999px;
-  font-size: 10px;
-  line-height: 13px;
-  text-align: center;
-  color: var(--tph-ink);
-  background: #fff;
-  border: 1.5px solid var(--tph-ink);
-}
-.tph-hud__sum { font-family: 'Lilita One', sans-serif; font-size: 16px; color: #fde047; margin-left: 2px; }
-.tph-hud__none { font-size: 12px; color: #8f88b8; }
-
-@keyframes tph-chip {
-  from { transform: scale(0.3); }
-  to { transform: scale(1); }
-}
-
-/* ── Reel window ───────────────────────────────────────────────────────── */
-.tph-window {
-  position: relative;
-  padding: 3px;
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--ui-primary) 45%, var(--ui-border));
-  border: 1px solid var(--ui-border-accented);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--ui-bg-inverted) 10%, transparent);
-  transition: box-shadow 0.4s;
-}
-
-.tph-window[data-winning='true'] {
-  box-shadow: 0 6px 0 var(--tph-ink), 0 0 40px rgba(250, 204, 21, 0.6);
-}
-
-.is-dive .tph-window { background: linear-gradient(180deg, #86efac, #15803d 50%, #4ade80); }
-
-.tph-window__inner {
-  position: relative;
-  border-radius: 15px;
-  overflow: hidden;
-  background: var(--ui-bg);
-  border: 3px solid var(--tph-ink);
-  container-type: inline-size;
-}
-
-.tph-canvas {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  aspect-ratio: 672 / 536;
-}
-
-.tph-canvas :deep(canvas) {
-  display: block;
-  width: 100% !important;
-  height: 100% !important;
-}
-
-.tph-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  color: #c4b5fd;
-}
-
-.tph-card {
-  position: relative;
-  max-width: 460px;
-  padding: 18px 26px 22px;
-  border-radius: 22px;
-  text-align: center;
-  background: linear-gradient(180deg, #2a1d57, #150e33);
-  border: 4px solid var(--tph-ink);
-  box-shadow: 0 0 0 3px #facc15, 0 0 0 7px var(--tph-ink), 0 20px 60px rgba(0, 0, 0, 0.7);
-  cursor: pointer;
-}
-
-.tph-card.is-dive { box-shadow: 0 0 0 3px #4ade80, 0 0 0 7px var(--tph-ink), 0 20px 60px rgba(0, 0, 0, 0.7); }
-
-.tph-card__art {
-  display: block;
-  width: clamp(80px, 20cqw, 120px);
-  margin: -64px auto 4px;
-  filter: drop-shadow(0 6px 0 rgba(0, 0, 0, 0.4));
-  animation: tph-bob 2s ease-in-out infinite;
-}
-
-.tph-card__title {
-  font-family: 'Bangers', sans-serif;
-  font-size: clamp(36px, 9cqw, 64px);
-  line-height: 1;
-  letter-spacing: 0.05em;
-  color: #fde047;
-  -webkit-text-stroke: 3px var(--tph-ink);
-  paint-order: stroke fill;
-  text-shadow: 4px 5px 0 var(--tph-ink);
-  transform: rotate(-2deg);
-}
-
-.tph-card.is-dive .tph-card__title { color: #86efac; }
-.tph-card.is-retrigger .tph-card__title { color: #fb923c; }
-
-.tph-card__sub {
-  margin-top: 8px;
-  font-size: clamp(13px, 2.6cqw, 16px);
-  font-weight: 500;
-  color: #ddd6fe;
-}
-
-.tph-card__amount {
-  margin: 6px 0 0;
-  font-family: 'Lilita One', sans-serif;
-  font-size: clamp(34px, 8cqw, 58px);
-  color: #fff7d1;
-  -webkit-text-stroke: 3px var(--tph-ink);
-  paint-order: stroke fill;
-  text-shadow: 3px 4px 0 var(--tph-ink), 0 0 24px rgba(250, 204, 21, 0.5);
-}
-
-.tph-card__amount.is-zero { color: #a8a2cf; text-shadow: 3px 4px 0 var(--tph-ink); }
-
-/* ── Ticker ────────────────────────────────────────────────────────────── */
-.tph-ticker {
-  margin: 12px 4px 4px;
-  min-height: 30px;
-  display: grid;
-  place-items: center;
-  padding: 5px 0;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: center;
-  color: var(--ui-text-muted);
-}
-
-.tph-ticker > span { max-width: 100%; padding: 0 10px; }
-.tph-ticker.is-win { color: #fde047; }
-.tph-ticker.is-bonus { color: #86efac; }
-.tph-ticker.is-warn { color: #fca5a5; }
-
-.tph-bar { margin-top: 6px; }
-
-.tph-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  font-size: 13px;
-  color: #fecaca;
-  background: rgba(127, 29, 29, 0.35);
-  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.4);
-}
-
-/* ── History ───────────────────────────────────────────────────────────── */
-.tph-history {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 16px;
-  max-width: 780px;
-}
-
-.tph-history__label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: rgba(196, 181, 253, 0.7);
-}
-
-.tph-history__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-family: 'Lilita One', sans-serif;
-  font-size: 12px;
-  color: rgba(221, 214, 254, 0.5);
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(196, 181, 253, 0.15);
-}
-
-.tph-history__chip.is-win { color: #fde047; border-color: rgba(250, 204, 21, 0.4); }
-.tph-history__chip.is-bonus { color: #86efac; border-color: rgba(74, 222, 128, 0.5); }
-
-/* ── Transitions ───────────────────────────────────────────────────────── */
-.tph-fade-enter-active, .tph-fade-leave-active { transition: opacity 0.2s, transform 0.2s; }
-.tph-fade-enter-from { opacity: 0; transform: translateY(4px); }
-.tph-fade-leave-to { opacity: 0; transform: translateY(-4px); }
-
-.tph-pop-enter-active { transition: opacity 0.25s, transform 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
-.tph-pop-leave-active { transition: opacity 0.2s, transform 0.2s; }
-.tph-pop-enter-from { opacity: 0; transform: scale(0.8); }
-.tph-pop-leave-to { opacity: 0; transform: scale(1.08); }
-
-/* ── Narrow cabinets (phones) ──────────────────────────────────────────── */
-@container tph-cab (max-width: 520px) {
-  .tph-hud { gap: 6px; }
-  .tph-hud__block { padding: 2px 8px; }
-  .tph-hud__value { font-size: 15px; }
-  .tph-hud__chip { font-size: 12px; }
-  .tph-hud__chips { gap: 5px; }
-  .tph-hud__sum-way { display: none; }
-  .tph-badge { font-size: 9.5px; letter-spacing: 0.08em; }
-  .tph-badge + .tph-badge::before { margin: 0 7px; }
-  .tph-badge--max { display: none; }
-  .tph-ticker { font-size: 10.5px; letter-spacing: 0.06em; }
-}
-
-/* Short desktop screens (the game overlay): a compact marquee, so the cabinet fits. */
-@media (min-width: 481px) and (max-height: 1000px) {
-  .tph-page { padding-top: 16px; padding-bottom: 16px; }
-  /* The reels as big as the viewport's height allows; the control bar keeps the cabinet's width. */
-  .tph-window { max-width: max(320px, calc((100dvh - 400px) * 1.25 + 12px)); margin-inline: auto; }
-  .tph-marquee { padding-bottom: 6px; gap: 2px; }
-  .tph-marquee__eyebrow { display: none; }
-  .tph-logo__boss { width: 56px; }
-  .tph-logo__word { font-size: 40px; }
-  .tph-logo__stamp { font-size: 22px; }
-}
-
-@media (max-width: 480px) {
-  .tph-page { padding: 12px 6px 20px; }
-  .tph-cabinet { border-radius: 20px; padding: 24px 8px 10px; }
-  .tph-window { border-radius: 16px; padding: 4px; }
-  .tph-window__inner { border-radius: 11px; }
-  .tph-sky__moon { width: 60px; height: 60px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .tph-sky__beam, .tph-tape__track, .tph-logo__boss, .tph-card__art { animation: none !important; }
-}
-</style>
-
-<style>
-/*
- * The old site's Nuxt UI colour tokens, which this game's CSS reads, on the
- * casino's theme tokens. The paytable dialog is teleported, so it carries
- * them too (.tph-modal).
- */
-.tph-page,
-.tph-modal {
-  --ui-primary: var(--primary);
-  --ui-secondary: var(--info);
-  --ui-success: var(--success);
-  --ui-warning: var(--warning);
-  --ui-error: var(--destructive);
-  --ui-text: var(--foreground);
-  --ui-text-highlighted: var(--foreground);
-  --ui-text-muted: var(--muted-foreground);
-  --ui-bg: var(--background);
-  --ui-bg-muted: color-mix(in oklch, var(--muted) 50%, var(--background));
-  --ui-bg-elevated: var(--muted);
-  --ui-bg-inverted: var(--foreground);
-  --ui-border: var(--border);
-  --ui-border-accented: var(--input);
+  .heist-card-art, .heist-chips b { animation: none; }
 }
 </style>

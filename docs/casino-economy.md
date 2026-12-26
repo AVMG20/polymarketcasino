@@ -157,8 +157,8 @@ Every finished build step earns XP: the chips it cost at catalog prices ÷ 10 (s
 `shared/social.ts`, ÷ 10, and a bigger step gives more). The level (1-35) is worked out from what is built,
 never stored. A level comes every couple of builds in the first session (levels 1-5 on day 0), then about
 one a day mid-game and one every one to three days at the end; level 30 comes with the last builds
-below the Rooftop (`LEVEL_XP`, 144,000 XP of 144,962). The Rooftop and its games carry a quicker last chapter,
-levels 31-35 at 155,000 / 165,000 / 173,000 / 181,000 / 189,000 XP (everything built: 190,000).
+below the Rooftop (`LEVEL_XP`, 144,000 XP of 150,542). The Rooftop and its games carry a quicker last chapter,
+levels 31-35 at 155,000 / 165,000 / 173,000 / 181,000 / 189,000 XP (everything built: 195,592).
 
 **Room look.** The floor's carpet, walls and lights (look 0-5) follow the casino level, about one
 look per room: `roomLook(level)` is 1 from level 5, 2 from 10, 3 from 15, 4 from 21 (warm pools of ceiling light) and 5 from 26
@@ -182,7 +182,7 @@ need, so the pace stayed where it was:
 | Backroom | Pegfall, Spiñata (built), Limbo 1, Wheel 2 |
 | Main Floor | Roulette 6, Trash Panda 6, Fire in the Hole 7, Candy Madness 7, Dice 8 |
 | Table Pit | Blackjack 11, Poly Masters 12, Three Card Poker 12 |
-| Slot Lounge | Book of Shadows 15, Xenoslot 16, Magic Hands 16, Ember Portals 17 |
+| Slot Lounge | Book of Shadows 15, Xenoslot 16, Magic Hands 16, Ember Portals 17, Sticky Paws 18 |
 | High Limit Room | Baccarat 25, Casino Hold'em 26, Aether Gates 26 |
 | Penthouse | Gem Dig 29, Card Climb 29 |
 | Rooftop | Piggy Riot 31, Supernova 7s 31, Kraken Ways 32 |
@@ -192,7 +192,8 @@ no owned room has a free spot. Where a game stands never changes income.
 
 ### Placement (`shared/floor/placement.ts`)
 
-Every game has a home spot (its old fixed plot, `shared/floor/layout.ts`). When a game is first built the
+Every game has a home spot (its old fixed plot, `shared/floor/layout.ts`; Sticky Paws came when the Lounge was full
+and has its home just through the Lounge's door, in the Table Pit). When a game is first built the
 server stores its spot: home when that lies in an owned room and is free, else the free spot nearest to home
 in an owned room (deterministic; `buildSpot`, also the floor's "build here" hint). A built game with no stored
 spot stands at home. Built games, games under construction (the construction keeps running) and decorations
@@ -348,13 +349,14 @@ walks every build step of 54 stages × the rules × 7 ad mixes).
 | new casino (Backroom L1) | 187 | 100/0/0/0% |
 | Main Floor L1 / L5 | 462 / 1,236 | 80/20/0/0% |
 | Table Pit L1 / L5 | 774 / 1,959 | 75/24/1/0% |
-| Slot Lounge L1 / L5 | 1,056 / 2,859 | 69/29/2/0% |
-| High Limit L1 / L5 | 1,591 / 4,227 | 59/37/4/0.1% |
-| Penthouse L1 / max | 2,008 / 5,422 | 38/51/10/0.1% at max |
+| Slot Lounge L1 / L5 | 1,133 / 3,194 | 65/32/2/0% |
+| High Limit L1 / L5 | 1,612 / 4,486 | 59/37/3/0.1% |
+| Penthouse L1 / L5 | 2,010 / 5,583 | 37/52/11/0.1% at L5 |
+| Rooftop L1 / max | 2,246 / 6,513 | 31/55/15/0.3% at max |
 
-A maxed casino with its eight richer-guests specials earns about 128,000 coins a day idle (132,000 under the
-best idle rules; 114,000 without any special) and 160,000 with every seat full at the default rules (no
-specials; 196,000 with all twelve owned, what campaigns and missions are priced from); with every ad running 240,000 (default rules) to 298,000 (no Tourists). A day stays within 0.89-1.15 of the mean (±6-7% sd); an hour's 10th and 90th percentile are about
+A maxed casino with its eight richer-guests specials earns about 162,000 coins a day idle (136,000 without any
+special, 182,000 with all twelve) and 189,000 with every seat full at the default rules (no specials); with every
+special and every ad running about 281,000 (best rules). A day stays within 0.89-1.15 of the mean (±6-7% sd); an hour's 10th and 90th percentile are about
 ±25% from the median. The cage holds 9,000 coins at Cashier Cage 0 (a new casino's 7,500 starter coins leave
 room, so it never reads "full" in the first minute), then 12,000 / 18,000 / 25,500 / 33,000 / 42,000; income
 over the capacity is lost (and recorded as lost). Collect: `POST /api/tycoon/collect` (whole coins, a `'cage'`
@@ -428,7 +430,7 @@ against a 1.46 million catalog) would leave the chip economy.
 ### Chips in and out
 
 - In: round payouts (solo and live, every win, stake included). The rakeback is coins now (below).
-- Out: building (about 1,900,000 chips for everything, the Rooftop 450,000 of it), selling up (`legacy:sale`, the chips that don't fit in the suitcase), ad campaigns, decorations (the
+- Out: building (about 1,956,000 chips for everything, the Rooftop 450,000 of it), selling up (`legacy:sale`, the chips that don't fit in the suitcase), ad campaigns, decorations (the
   twelve specials 162,000 together), and losing bets.
   Builds cost chips only (`Cost.coins` is always 0) and take time: seconds for the first ones (Limbo 10 s,
   Wheel 45 s, the starters' level 2 two minutes), 25 minutes for the Main Floor, level-ups from minutes early
@@ -540,8 +542,8 @@ casino and open one in another city. The building starts over from the Backroom;
   at most 40,000 coins an hour (`VISITOR_MODEL.rushExtra`): never a cheaper way to coins than converting (tested for
   every city with every perk).
 
-Pace (sim, seed 7, `bun scripts/tycoon-sim.ts 80 7 0 <city> <perks> <cities done>`): the first casino takes 32 / 23 /
-16 days (casual / regular / whale), the next about two thirds of that with the first crowns spent.
+Pace (sim, seed 7, `bun scripts/tycoon-sim.ts 80 7 0 <city> <perks> <cities done>`): the first casino takes 31 / 22 /
+15 days (casual / regular / whale), the next about two thirds of that with the first crowns spent.
 
 ### Builders
 
@@ -614,7 +616,7 @@ levels for gems (the old chip pack is gone; a pack still pending from before v2 
 | item | gems | what |
 |---|---|---|
 | `skip` | 1-200, `ceil(0.71 × minutes^0.69)` (10 min: 4, 1 h: 12, 4 h: 32, 8 h: 51) | finish one construction now |
-| `rush` | 5-200, `ceil(best full-floor income × 4 h / 1,000 × 1.25)` (every rule and wealth ad the casino can run, every special it owns as if placed) (a new casino: 5; maxed: 81, with all six specials owned 96) | high rollers: every guest spends double for 4 hours; priced from the floor with every seat taken at the richest mix any rules the casino has unlocked let in (not from the occupancy at purchase, which a campaign started next would raise, nor from the rules now, which can change after), so a rush with or without a campaign, under any rules, is never a cheaper way to coins than converting (at most 800 coins a gem) |
+| `rush` | 5-200, `ceil(best full-floor income × 4 h / 1,000 × 1.25)` (every rule and wealth ad the casino can run, every special it owns as if placed) (a new casino: 5; maxed: 54, with every special owned 99) | high rollers: every guest spends double for 4 hours; priced from the floor with every seat taken at the richest mix any rules the casino has unlocked let in (not from the occupancy at purchase, which a campaign started next would raise, nor from the rules now, which can change after), so a rush with or without a campaign, under any rules, is never a cheaper way to coins than converting (at most 800 coins a gem) |
 | `builder` | 60 | a permanent extra builder (one more construction at once; once, next to the Crew) |
 | `golden` | 30 | a golden skin for one built game (cosmetic) |
 | `cosmetic` | 5-200 (target: the item key, `hat:crown`) | an avatar item or a premium zone skin (`shared/cosmetics.ts`; cosmetic only) |
@@ -631,7 +633,7 @@ the sweep retries a refund that didn't get an answer. A refund the hub refuses (
 casino is fully playable; gems only make it faster.
 
 Gems against progress (converted at 1,000 coins a gem, then won at RTP ≈ 0.97): a new account's 50
-starting gems ≈ 48,500 chips = 2.9% of the catalog (a nice early boost, not a skip); a day's 10 gems ≈ 9,700
+starting gems ≈ 48,500 chips = 2.5% of the catalog (a nice early boost, not a skip); a day's 10 gems ≈ 9,700
 chips ≈ 10% of a regular player's mid-game day (about 95,000 chips won a day on days 5-11).
 
 ### Cosmetics (`shared/cosmetics.ts`)
@@ -661,15 +663,15 @@ running that returns a fifth over its price on top of the others (against their 
 at the rules that suit it), then run the rules that earn the most until their next session (the casual player
 once a day). The sim credits each ad with what the cage would have lacked without that one ad. Daily
 missions: casual two a day, regular and whale all three and the bonus. Day each milestone was reached
-(`bun scripts/tycoon-sim.ts 60 7 21`):
+(`bun scripts/tycoon-sim.ts`):
 
 | profile | 8 builds | main | pit | lounge | crew | high limit | penthouse | 50% | 90% | max |
 |---|---|---|---|---|---|---|---|---|---|---|
-| casual | 0 | 0.5 | 3.5 | 6.5 | 9.5 | 15.9 | 21.9 | 11.9 | 23.9 | 26.3 |
-| regular | 0 | 0.5 | 0.8 | 0.9 | 6.5 | 11.3 | 15.3 | 7.5 | 17.3 | 19.3 |
-| whale | 0 | 0.4 | 1.3 | 2.3 | 3.7 | 6.6 | 10.3 | 3.6 | 11.3 | 12.6 |
+| casual | 0 | 0.5 | 3.5 | 6.5 | 9.5 | 17.3 | 22.3 | 13.5 | 27.5 | 30.9 |
+| regular | 0 | 0.5 | 0.8 | 0.9 | 6.5 | 11.9 | 16.3 | 9.5 | 20.3 | 22.3 |
+| whale | 0 | 0.4 | 1.3 | 2.3 | 3.6 | 6.9 | 10.3 | 4.5 | 13.3 | 14.7 |
 
-Means over seeds 1-24: before this work (HEAD) → with the casino level, floor space and the first specials →
+Means over seeds 1-24, measured before the Rooftop: before this work (HEAD) → with the casino level, floor space and the first specials →
 now, without the Decor upgrade:
 
 | | casual | regular | whale |
@@ -690,9 +692,9 @@ World Tour's two after it (the first sale at max, three cities at roughly two to
 
 | profile | level 10 | 20 | 30 | every game built / played | every game maxed |
 |---|---|---|---|---|---|
-| casual | 1.9 | 9.3 | 26.9 | 29.5 | 31.9 |
-| regular | 0.8 | 5.8 | 18.8 | 20.9 | 22.8 |
-| whale | 0.6 | 3.3 | 12.7 | 14.0 | 15.6 |
+| casual | 1.9 | 9.3 | 26.9 | 28.5 | 30.9 |
+| regular | 0.8 | 5.8 | 19.8 | 20.5 | 22.3 |
+| whale | 0.6 | 3.3 | 12.3 | 13.4 | 14.7 |
 
 Payback of single steps (chips ÷ expected coins an hour gained, at the stage they are bought; sim "Payback"):
 Limbo 11 h, Roulette 17 h; Hospitality 81-279 h; Marketing 176-340 h; game levels 3→4 and 4→5 320-672 h
