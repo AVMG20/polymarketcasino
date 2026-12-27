@@ -77,7 +77,7 @@ export function tcpDealerQualifies(dealer: TcpHand): boolean {
 
 /** Multiples paid on top of the stake. */
 export const PAIR_PLUS_PAYS: Record<Exclude<TcpCategory, 'highCard'>, number> = { straightFlush: 40, trips: 30, straight: 6, flush: 4, pair: 1 }
-export const ANTE_BONUS_PAYS: Partial<Record<TcpCategory, number>> = { straightFlush: 5, trips: 4, straight: 1 }
+export const ANTE_BONUS_PAYS: Partial<Record<TcpCategory, number>> = { straightFlush: 8, trips: 5, straight: 1 }
 export const TCP_CATEGORY_LABELS: Record<TcpCategory, string> = {
     straightFlush: 'Straight flush',
     trips: 'Three of a kind',

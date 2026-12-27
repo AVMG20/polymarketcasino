@@ -35,7 +35,7 @@ export const CM_SCATTER_TRIGGER = 3
 //   buyFreeSpins: pay up front to jump straight into the free spins.
 //   bonusHunt: a spin that is guaranteed to drop one lollipop, sharply
 //              raising the odds of triggering the bonus.
-export const CM_BUY_FREESPINS_COST = 38
+export const CM_BUY_FREESPINS_COST = 38.25
 export const CM_BONUS_HUNT_COST = 3.6
 
 export type CandyFeature = 'buyFreeSpins' | 'bonusHunt'
@@ -76,9 +76,8 @@ export const SCATTER_WEIGHT = 0.05
 
 // Global scale applied to every paytable value, the RTP knob
 // (scripts/candymadness-rtp.ts). RTP scales linearly with it until the max
-// win cap binds (rare), so retune by ratio. The old site ran 0.385, which
-// measured about 97.4% (it claimed 98%).
-const PAY_SCALE = 0.38
+// win cap binds (rare), so retune by ratio.
+const PAY_SCALE = 0.386
 
 // Cluster size brackets (lower bound, inclusive). A cluster of `n` candies uses
 // the highest bracket whose bound is ≤ n.

@@ -244,7 +244,7 @@ const CORES: XenoArtId[] = ['core-2', 'core-5', 'core-10']
                   <p class="xs-pt__name">
                     Buy bonus
                   </p>
-                  <p>Start Hold &amp; Win straight away for {{ XENOSLOT_BUY_BONUS_COST }}× your bet ({{ formatNumber(bet * XENOSLOT_BUY_BONUS_COST) }} now), with {{ BONUS_TRIGGER_COUNT }} starting coins.</p>
+                  <p>Start Hold &amp; Win straight away for {{ formatNumber(XENOSLOT_BUY_BONUS_COST, false) }}× your bet ({{ formatNumber(bet * XENOSLOT_BUY_BONUS_COST) }} now), with {{ BONUS_TRIGGER_COUNT }} starting coins.</p>
                 </div>
               </div>
             </section>

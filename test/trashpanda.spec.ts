@@ -20,11 +20,8 @@ import {
     TPH_MAX_WIN_MULT,
     TPH_ROWS,
     trashPandaStake,
-    type TphSymbol,
-    type TrashPandaResult
+    type TphSymbol
 } from '../shared/slots/trashpanda'
-import { playRound } from '../server/utils/rounds'
-import { chipsOf, coinsOf, ledgerSum, seedPlayer } from './setup/players'
 
 /** A grid from four rows of five symbols (top row first). */
 function gridOf(rows: TphSymbol[][]): TphSymbol[][] {
@@ -252,50 +249,5 @@ describe('trashpanda payout', () => {
             expect(() => parseTrashPandaOptions(options)).toThrow(RangeError)
         }
         for (const bet of [0, -5, Number.NaN, Infinity]) expect(() => playTrashPanda(seededRng(1), bet)).toThrow(RangeError)
-    })
-})
-
-describe('trashpanda rounds', () => {
-    it('settles spins and both buys through playRound', async () => {
-        const id = seedPlayer(1_000_000)
-        let expected = 1_000_000
-        let chips = 0
-        for (let i = 0; i < 40; i++) {
-            const round = await playRound(id, 'trashpanda', { bet: 100 })
-            expect(round.stake).toBe(100)
-            expect(round.payout).toBe((round.result as TrashPandaResult).payout)
-            expected = normalizeCoins(expected - round.stake)
-            chips = normalizeCoins(chips + round.payout)
-            expect(round.balance).toBe(expected)
-        }
-        const heist = await playRound(id, 'trashpanda', { bet: 200, options: { feature: 'buyFreeSpins' } })
-        expect(heist.stake).toBe(200 * TPH_BUY_FREE_SPINS_COST)
-        expect((heist.result as TrashPandaResult).freeSpins?.source).toBe('buy')
-        expected = normalizeCoins(expected - heist.stake)
-            chips = normalizeCoins(chips + heist.payout)
-        const dive = await playRound(id, 'trashpanda', { bet: 101, options: { feature: 'buyDive' } })
-        expect(dive.stake).toBe(2_196.75)
-        expect((dive.result as TrashPandaResult).dive).not.toBeNull()
-        expected = normalizeCoins(expected - dive.stake)
-            chips = normalizeCoins(chips + dive.payout)
-        expect(dive.balance).toBe(expected)
-        expect(coinsOf(id).coins).toBe(expected)
-        expect(ledgerSum(id)).toBe(normalizeCoins(expected - 1_000_000))
-        // Every payout is chips.
-        expect(chipsOf(id)).toBe(chips)
-    })
-
-    it('rejects bad bets and options without charging', async () => {
-        const id = seedPlayer(100_000)
-        await expect(playRound(id, 'trashpanda', { bet: 9.99 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'trashpanda', { bet: 150.00001 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'trashpanda', { bet: 2_000_000 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'trashpanda', { bet: '100' })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'trashpanda', { bet: 100, options: { feature: 'free' } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'trashpanda', { bet: 100, options: { buy: true } })).rejects.toMatchObject({ statusCode: 400 })
-        // A buy the balance can't cover is refused by the debit guard.
-        await expect(playRound(id, 'trashpanda', { bet: 1_000, options: { feature: 'buyFreeSpins' } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(id).coins).toBe(100_000)
-        expect(ledgerSum(id)).toBe(0)
     })
 })

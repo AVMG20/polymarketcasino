@@ -1,0 +1,21 @@
+[
+    { "tag": "0000_init", "when": 1795254566296 },
+    { "tag": "0001_table_wagers", "when": 1795271512832 },
+    { "tag": "0002_decimal_coins", "when": 1795300351183 },
+    { "tag": "0003_stats_indexes", "when": 1795334363988 },
+    { "tag": "0004_tycoon", "when": 1795448860636 },
+    { "tag": "0005_ad_campaigns", "when": 1795451811266 },
+    { "tag": "0006_economy_v2", "when": 1795453522006 },
+    { "tag": "0007_step_rounds", "when": 1795454293855 },
+    { "tag": "0008_casino_likes", "when": 1795455001288 },
+    { "tag": "0009_cosmetics", "when": 1795456672438 },
+    { "tag": "0010_missions", "when": 1795457196118 },
+    { "tag": "0011_visitor_tiers", "when": 1795525486642 },
+    { "tag": "0012_decorations", "when": 1795545728183 },
+    { "tag": "0013_step_round_host", "when": 1795595950801 },
+    { "tag": "0014_stars_seen", "when": 1795598143825 },
+    { "tag": "0015_cage_rakeback", "when": 1795599626867 },
+    { "tag": "0016_drop_vip", "when": 1796384947763 },
+    { "tag": "0017_nifty_doctor_strange", "when": 1798291146750 },
+    { "tag": "0018_upgrade_levels", "when": 1798364000000 }
+]

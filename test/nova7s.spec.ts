@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isCoinAmount, normalizeCoins, payFor } from '../shared/money'
+import { isCoinAmount, payFor } from '../shared/money'
 import { seededRng, type Rng } from '../shared/rng'
 import {
     aftershockReel,
@@ -25,13 +25,10 @@ import {
     pullNova,
     spinNovaWheel,
     stripAt,
-    type Nova7sResult,
     type NovaSpin,
     type NovaSymbol
 } from '../shared/slots/nova7s'
-import { serverGame } from '../server/utils/games'
-import { playRound } from '../server/utils/rounds'
-import { chipsOf, coinsOf, ledgerSum, seedPlayer } from './setup/players'
+import { serverGame } from '../shared/games/play'
 
 /** An Rng that hands out these numbers in turn. */
 function script(...values: number[]): Rng {
@@ -301,29 +298,5 @@ describe('supernova 7s on the server', () => {
     it('names a feature in the summary', () => {
         expect(game.play({ bet: 10, options: { buy: 'wheel' }, rng: seededRng(1) }).summary).toMatchObject({ buy: 'wheel', wheel: true })
         expect(game.play({ bet: 10, options: { buy: 'nova' }, rng: seededRng(1) }).summary).toMatchObject({ buy: 'nova', freeSpins: NOVA_SPINS })
-    })
-
-    it('settles pulls and bought features through playRound', async () => {
-        const id = seedPlayer(1_000_000)
-        let coins = 1_000_000
-        let chips = 0
-        for (const options of [...Array.from({ length: 30 }, () => ({})), { buy: 'wheel' }, { buy: 'nova' }]) {
-            const round = await playRound(id, 'nova7s', { bet: 100, options })
-            expect(round.payout).toBe(payFor(100, (round.result as Nova7sResult).win))
-            coins = normalizeCoins(coins - round.stake)
-            chips = normalizeCoins(chips + round.payout)
-            expect(round.balance).toBe(coins)
-        }
-        expect(coinsOf(id).coins).toBe(1_000_000 - 100 * (30 + NOVA_WHEEL_COST + NOVA_SPINS_COST))
-        expect(ledgerSum(id)).toBe(normalizeCoins(coins - 1_000_000))
-        expect(chipsOf(id)).toBe(chips)
-    })
-
-    it('rejects bad bets and options without charging', async () => {
-        const id = seedPlayer(3_000)
-        for (const body of [{ bet: 9 }, { bet: '100' }, { bet: 100, options: { buy: 'jackpot' } }, { bet: 100, options: { buy: 'nova' } }]) {
-            await expect(playRound(id, 'nova7s', body as never)).rejects.toMatchObject({ statusCode: 400 })
-        }
-        expect(coinsOf(id).coins).toBe(3_000)
     })
 })

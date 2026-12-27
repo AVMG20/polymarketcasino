@@ -2,9 +2,9 @@ import { TABLE_MAX_BET, TABLE_MIN_BET } from '../tables/chips'
 
 /**
  * Every game the lobby lists. A game appears here only when it is complete:
- * rules in shared/, a server implementation in server/utils/games.ts (or, for
- * a live table, server/utils/tables/) and a client in app/components/games/.
- * The lobby, the routes and the server all read this.
+ * rules in shared/ and in backend/internal/games (a live table: backend/internal/live)
+ * and a client in app/components/games/. The server reads a copy of this list
+ * (backend/internal/games/registry.json): run `bun run golden` after a change.
  */
 
 export type GameKind = 'slot' | 'table' | 'original'
@@ -30,7 +30,7 @@ export interface GameInfo {
     /**
      * A multi-step round (Gem Dig, Card Climb): started with POST
      * /api/games/<slug>/start, advanced with /act and ended by a bust or
-     * /cashout (server/utils/steps.ts) instead of one /play. `minBet` and
+     * /cashout (backend/internal/games/steps.go) instead of one /play. `minBet` and
      * `maxBet` are the stake.
      */
     steps?: true
@@ -84,7 +84,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: '8 of a kind anywhere, tumbles and a multiplier meter that never resets in free spins',
         cover: '/images/games/aethergates.jpg',
-        rtp: 0.96,
+        rtp: 0.978,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -95,7 +95,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: 'Clusters on a 7×7 grid open portal wilds that grow, jump and merge',
         cover: '/images/games/emberportals.jpg',
-        rtp: 0.96,
+        rtp: 0.978,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -106,7 +106,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: '5 lines and a Hold & Win where UFOs collect every coin on the board',
         cover: '/images/games/xenoslot.jpg',
-        rtp: 0.962,
+        rtp: 0.978,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -117,7 +117,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: 'Zigzag connections on a 5×6 grid and sticky wild columns in free spins',
         cover: '/images/games/bookofshadows.jpg',
-        rtp: 0.955,
+        rtp: 0.977,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -139,7 +139,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'slot',
         tagline: 'Cluster pops on a 7×7 board leave multiplier spots that double and stack',
         cover: '/images/games/candymadness.jpg',
-        rtp: 0.96,
+        rtp: 0.975,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -230,7 +230,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'table',
         tagline: 'Live table: three cards each, play or fold, Pair Plus pays up to 40 to 1',
         cover: '/images/games/three-card-poker.svg',
-        rtp: 0.966,
+        rtp: 0.975,
         volatility: 'medium',
         minBet: TABLE_MIN_BET,
         maxBet: TABLE_MAX_BET,
@@ -264,7 +264,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'original',
         tagline: 'Fly through multipliers and rockets, then land on the island',
         cover: '/images/games/polymasters.jpg',
-        rtp: 0.96,
+        rtp: 0.978,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -275,7 +275,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'original',
         tagline: 'Pick a risk and spin for up to 5×',
         cover: '/images/games/wheel.jpg',
-        rtp: 0.96,
+        rtp: 0.98,
         volatility: 'medium',
         minBet: MIN_BET,
         maxBet: MAX_BET
@@ -322,7 +322,7 @@ export const GAMES: readonly GameInfo[] = [
         kind: 'original',
         tagline: 'Place hands on the grid and chase stacking multipliers',
         cover: '/images/games/magichands.jpg',
-        rtp: 0.96,
+        rtp: 0.978,
         volatility: 'high',
         // Per hand.
         minBet: MIN_BET,

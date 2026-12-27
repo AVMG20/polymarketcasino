@@ -17,9 +17,7 @@ import {
     type Grid,
     type SlotSymbol
 } from '../shared/slots/bookofshadows'
-import { serverGame } from '../server/utils/games'
-import { playRound } from '../server/utils/rounds'
-import { coinsOf, seedPlayer } from './setup/players'
+import { serverGame } from '../shared/games/play'
 
 /** A grid from rows as seen on screen (top row first); missing rows fill with a non-matching filler. */
 function fromRows(...rows: string[][]): Grid {
@@ -207,18 +205,5 @@ describe('book of shadows: server', () => {
 
     it('refuses a buy flag that is not a boolean', () => {
         expect(() => game.play({ bet: 100, options: { buy: 'yes' }, rng: seededRng(1) })).toThrow(RangeError)
-    })
-
-    it('settles a buy through playRound and refuses one the player cannot cover', async () => {
-        const id = seedPlayer(100 * BOS_BUY_COST)
-        const round = await playRound(id, 'bookofshadows', { bet: 100, options: { buy: true } })
-        expect(round.stake).toBe(100 * BOS_BUY_COST)
-        expect(round.balance).toBe(0)
-        expect(round.chips).toBe(round.payout)
-        const poor = seedPlayer(100 * BOS_BUY_COST - 1)
-        await expect(playRound(poor, 'bookofshadows', { bet: 100, options: { buy: true } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(poor).coins).toBe(100 * BOS_BUY_COST - 1)
-        await expect(playRound(id, 'bookofshadows', { bet: 9.99 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'bookofshadows', { bet: 10.00001 })).rejects.toMatchObject({ statusCode: 400 })
     })
 })

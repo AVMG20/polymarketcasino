@@ -33,7 +33,8 @@ export function toCents(value: number): number {
 }
 
 export function parseLimboOptions(input: Record<string, unknown> | undefined): LimboOptions {
-    const target = toCents(Number(input?.target ?? 2))
+    const value = input?.target ?? 2
+    const target = typeof value === 'number' ? toCents(value) : Number.NaN
     if (!Number.isFinite(target) || target < LIMBO_MIN_TARGET || target > LIMBO_MAX_TARGET) {
         throw new RangeError(`Target must be between ${LIMBO_MIN_TARGET}× and ${LIMBO_MAX_TARGET.toLocaleString('nl-NL')}×`)
     }

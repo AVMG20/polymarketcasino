@@ -25,7 +25,7 @@ import {
     type EpSymbol,
     type EpWild
 } from '../shared/slots/emberportals'
-import { serverGame } from '../server/utils/games'
+import { serverGame } from '../shared/games/play'
 
 /** A board with no cluster anywhere: ember and rune in a checkerboard. */
 function board(): EpSymbol[][] {

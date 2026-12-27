@@ -3,7 +3,7 @@ import type { Rng } from '../rng'
 /**
  * Wheel: ten segments, each with a multiplier (0× loses the bet). The risk
  * level decides how many segments lose and how high the rest pay. Every risk
- * returns 96%: the multipliers of one wheel add up to 9.6.
+ * returns 98%: the multipliers of one wheel add up to 9.8.
  */
 export type WheelRisk = 'easy' | 'medium' | 'hard'
 export type WheelColor = 'red' | 'blue' | 'green' | 'yellow'
@@ -21,19 +21,19 @@ export const WHEEL_TABLES: Readonly<Record<WheelRisk, readonly (WheelSegment & {
         { multiplier: 0, color: 'red', count: 4 },
         { multiplier: 1.3, color: 'blue', count: 3 },
         { multiplier: 1.8, color: 'green', count: 2 },
-        { multiplier: 2.1, color: 'yellow', count: 1 }
+        { multiplier: 2.3, color: 'yellow', count: 1 }
     ],
     medium: [
         { multiplier: 0, color: 'red', count: 5 },
         { multiplier: 1.4, color: 'blue', count: 2 },
         { multiplier: 2, color: 'green', count: 2 },
-        { multiplier: 2.8, color: 'yellow', count: 1 }
+        { multiplier: 3, color: 'yellow', count: 1 }
     ],
     hard: [
         { multiplier: 0, color: 'red', count: 7 },
         { multiplier: 1.6, color: 'blue', count: 1 },
         { multiplier: 3, color: 'green', count: 1 },
-        { multiplier: 5, color: 'yellow', count: 1 }
+        { multiplier: 5.2, color: 'yellow', count: 1 }
     ]
 }
 

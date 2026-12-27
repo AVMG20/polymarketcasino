@@ -1,20 +1,12 @@
-import { and, eq } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
-import { db } from '../server/database'
-import { casinoHistory, casinoProfiles } from '../server/database/schema'
-import { getCasinoVisit } from '../server/utils/social'
-import {
-    collectCage, getHistory, getTycoonState, HISTORY_KEEP_MS, luckSeed, parseHistoryRange, parseRulesBody, setHouseRules, startBuild
-} from '../server/utils/tycoon'
 import { casinoLevel } from '../shared/casino-level'
 import { DECOR, specialBonus } from '../shared/decor'
 import { normalizeCoins } from '../shared/money'
-import { CAMPAIGNS, campaignBlocker, campaignCost, cageCapacity, findUpgrade, floorView, MAX_LEVEL, TYCOON_GAMES, UPGRADES, ZONES, type CampaignId, type RunningCampaignRef, type UpgradeId, type ZoneId } from '../shared/tycoon'
+import { CAMPAIGNS, campaignBlocker, campaignCost, findUpgrade, MAX_LEVEL, TYCOON_GAMES, UPGRADES, ZONES, type CampaignId, type RunningCampaignRef, type UpgradeId, type ZoneId } from '../shared/tycoon'
 import {
     campaignGain, DEFAULT_RULES, DOOR_RULES, expectedFloor, expectedPerHour, floorNow, houseState, prestige, richerLevel, rollAt, ruleCombos, rulesOf, RULES_COOLDOWN_MS, runFloor,
     seedOf, TICK_MS, tickOf, tierOdds, tierShift, unlockedRules, VISITOR_MODEL, VISITOR_TIER_IDS, VISITOR_TIERS, type FloorView, type HouseRules
 } from '../shared/visitors'
-import { giveChips, seedPlayer } from './setup/players'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -361,121 +353,5 @@ describe('visitor model', () => {
         const now = floorNow({ ...stage('penthouse', 3, 4), rules: { door: 'limit' } }, seedOf('sum'), T0 + 3 * MIN)
         const total = VISITOR_TIER_IDS.reduce((sum, id) => sum + Math.round(now.income[id] * 100), 0)
         expect(total / 100).toBe(now.perHour)
-    })
-})
-
-describe('house rules and history on the server', () => {
-    /** Server tests run on the real clock: the casino is made now, so start on the next hour but one. */
-    const S0 = Math.ceil(Date.now() / HOUR) * HOUR + 2 * HOUR
-    /** A dev player with every zone open and every game built (seedPlayer's default casino). */
-    const builtPlayer = () => seedPlayer(0, 0, { origin: 'dev' })
-
-    it('parses the rules body strictly', () => {
-        expect(parseRulesBody({ door: 'closed' })).toEqual({ door: 'closed' })
-        for (const body of [null, [], {}, 'door', { vip: true }, { door: 'shut' }, { door: true }, { door: null }, { music: true }, { door: 'limit', vip: false }]) {
-            expect(() => parseRulesBody(body), JSON.stringify(body)).toThrow(expect.objectContaining({ statusCode: 400 }))
-        }
-        expect(parseHistoryRange(undefined)).toBe('24h')
-        expect(parseHistoryRange('3d')).toBe('3d')
-        for (const range of ['7d', '', 24, ['24h']]) expect(() => parseHistoryRange(range)).toThrow(expect.objectContaining({ statusCode: 400 }))
-    })
-
-    it('refuses a rule the casino has not unlocked (403) and hides the panel from a new casino', () => {
-        const id = seedPlayer(0, 0, { casino: 'none', origin: 'dev' })
-        const state = getTycoonState(id, S0)
-        expect(state.house).toEqual({ rules: DEFAULT_RULES, unlocked: [], options: [], cooldownUntil: null })
-        expect(state.floor.odds).toEqual({ tourist: 1, regular: 0, highroller: 0, whale: 0 })
-        expect(state.floor.seats).toBe(5)
-        expect(state.cage.perHour).toBe(state.floor.perHour)
-        expect(() => setHouseRules(id, { door: 'limit' }, S0)).toThrow(expect.objectContaining({ statusCode: 403 }))
-    })
-
-    it('changes rules once per cooldown, accruing the cage at the old rules first', async () => {
-        const id = builtPlayer()
-        getTycoonState(id, S0)
-        await collectCage(id, S0)
-        const changed = setHouseRules(id, { door: 'limit' }, S0 + HOUR)
-        expect(changed.state.house!.rules).toEqual({ door: 'limit' })
-        expect(changed.state.house!.cooldownUntil).toBe(S0 + HOUR + RULES_COOLDOWN_MS)
-        // The cage holds exactly what the floor made at the old rules.
-        const atOld = runFloor({ ...floorView(changed.state), rules: DEFAULT_RULES }, luckSeed(id), S0, S0 + HOUR, { cage: { stored: 0, capacity: cageCapacity(0) } })
-        const row = db.select().from(casinoProfiles).where(eq(casinoProfiles.playerId, id)).get()!
-        expect(row.cageStored).toBe(atOld.stored)
-        expect(row.cageAt.getTime()).toBe(S0 + HOUR)
-        expect(row.rulesAt!.getTime()).toBe(S0 + HOUR)
-
-        // Within the cooldown: refused; the same rules again: nothing changes, nothing refused.
-        expect(() => setHouseRules(id, { door: 'closed' }, S0 + HOUR + 5 * MIN)).toThrow(expect.objectContaining({ statusCode: 429 }))
-        expect(setHouseRules(id, { door: 'limit' }, S0 + HOUR + 5 * MIN).state.house!.rules.door).toBe('limit')
-        expect(setHouseRules(id, { door: 'closed' }, S0 + HOUR + RULES_COOLDOWN_MS).state.house!.rules).toEqual({ door: 'closed' })
-
-        // A burst of changes (each to other rules) lands once.
-        const at = S0 + 2 * HOUR
-        const bodies = ALL_RULES.filter(r => r.door !== 'closed')
-        const results = await Promise.allSettled(bodies.map(body => Promise.resolve().then(() => setHouseRules(id, body, at))))
-        expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
-        expect(results.filter(r => r.status === 'rejected').every(r => (r as PromiseRejectedResult).reason.statusCode === 429)).toBe(true)
-    })
-
-    it('sends the floor on every read and the rules panel only to the owner', () => {
-        const owner = builtPlayer()
-        const visitor = builtPlayer()
-        const mine = getTycoonState(owner, S0)
-        expect(mine.house!.unlocked).toEqual(['door'])
-        expect(mine.floor.expectedPerHour).toBeGreaterThan(0)
-        expect(mine.floor.tickEndsAt).toBe(S0 + TICK_MS)
-        const visit = getCasinoVisit(visitor, owner, S0)
-        // Visitors see who is on the floor, never the owner's income.
-        expect(visit.floor).toEqual({ visitors: mine.floor.visitors, seats: mine.floor.seats, turnedAway: mine.floor.turnedAway })
-        expect('house' in visit).toBe(false)
-        expect(visit.visitors).toBe(VISITOR_TIER_IDS.reduce((sum, id) => sum + mine.floor.visitors[id], 0))
-    })
-
-    it('writes the hour-by-hour history while the cage accrues and serves the last 24 hours or 3 days', async () => {
-        const id = builtPlayer()
-        giveChips(id, 1_000_000)
-        getTycoonState(id, S0)
-        await collectCage(id, S0)
-        // A build finishing mid-way splits the stretch; a collect writes the rest.
-        await startBuild(id, { kind: 'game', id: 'plinko' }, S0 + 2 * HOUR + 10 * MIN)
-        const collected = (await collectCage(id, S0 + 5 * HOUR + 30 * MIN)).collected
-        // Rows since S0 (the casino's first hours before it are there too).
-        const rows = db.select().from(casinoHistory).where(eq(casinoHistory.playerId, id)).all().filter(r => r.hour.getTime() >= S0)
-        expect(rows.map(r => r.hour.getTime()).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5].map(h => S0 + h * HOUR))
-        // Whole hours are fully covered, the last one half.
-        expect(rows.filter(r => r.hour.getTime() < S0 + 5 * HOUR).every(r => r.coveredMs === HOUR)).toBe(true)
-        expect(rows.find(r => r.hour.getTime() === S0 + 5 * HOUR)!.coveredMs).toBe(30 * MIN)
-
-        const now = S0 + 7 * HOUR + 20 * MIN
-        const made = Math.floor(Date.now() / HOUR) * HOUR
-        const day = getHistory(id, '24h', now)
-        expect(day.range).toBe('24h')
-        expect(day.hours).toHaveLength(24)
-        expect(day.hours.at(-1)!.at).toBe(S0 + 7 * HOUR)
-        for (let i = 1; i < day.hours.length; i++) expect(day.hours[i]!.at - day.hours[i - 1]!.at).toBe(HOUR)
-        // Before the casino: zeros. After: guests and income, also for the hours not written yet.
-        expect(day.hours[0]).toEqual({ at: S0 - 16 * HOUR, visitors: { tourist: 0, regular: 0, highroller: 0, whale: 0 }, income: 0, lost: 0 })
-        for (const hour of day.hours.filter(h => h.at < made)) expect(hour.income).toBe(0)
-        for (const hour of day.hours.filter(h => h.at >= S0)) {
-            expect(hour.income).toBeGreaterThan(0)
-            expect(hour.visitors.tourist + hour.visitors.regular).toBeGreaterThan(0)
-        }
-        expect(getHistory(id, '3d', now).hours).toHaveLength(72)
-        // What the cage took in is the written income less what a full cage lost.
-        const written = normalizeCoins(rows.reduce((sum, r) => sum + r.income, 0))
-        const lost = normalizeCoins(rows.reduce((sum, r) => sum + r.lost, 0))
-        const left = getTycoonState(id, S0 + 5 * HOUR + 30 * MIN).cage.stored
-        expect(written).toBeGreaterThan(0)
-        expect(normalizeCoins(written - lost)).toBe(normalizeCoins(collected + left))
-    })
-
-    it('prunes history older than four days when it writes', async () => {
-        const id = builtPlayer()
-        getTycoonState(id, S0)
-        db.insert(casinoHistory).values({ playerId: id, hour: new Date(S0 - HISTORY_KEEP_MS - 2 * HOUR), touristHours: 1, coveredMs: HOUR, income: 10, lost: 0 }).run()
-        await collectCage(id, S0 + HOUR)
-        const left = db.select().from(casinoHistory).where(and(eq(casinoHistory.playerId, id))).all()
-        expect(left.every(r => r.hour.getTime() >= S0 - HISTORY_KEEP_MS)).toBe(true)
-        expect(left.length).toBeGreaterThan(0)
     })
 })

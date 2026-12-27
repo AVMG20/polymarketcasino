@@ -17,6 +17,7 @@ import '@fontsource/chakra-petch/700.css'
 import { ArrowRightIcon, LoaderCircleIcon, OrbitIcon, TriangleAlertIcon, XIcon, ZapIcon } from 'lucide-vue-next'
 import type { Container, Graphics, Sprite, Text, Texture } from 'pixi.js'
 import { findGame } from '#shared/games/registry'
+import { costFor } from '#shared/money'
 import type { XenoSlotResult as XsResult } from '#shared/slots/xenoslot'
 import { XS_LINES as XENOSLOT_LINES, XS_MAX_WIN as XENOSLOT_MAX_WIN_MULT, XS_BUY_COST as XENOSLOT_BUY_BONUS_COST, XS_BONUS_SPINS as BONUS_FREE_SPINS, XS_BONUS_TRIGGER as BONUS_TRIGGER_COUNT } from '#shared/slots/xenoslot'
 import { xenoRound, type BonusWave, type Cell, type LineWin, type SlotSymbol, type XenoSlotResult } from '~/utils/slots/xenoslot-round'
@@ -97,11 +98,11 @@ function typeBet(v: number) {
     setBet(v, v > bet.value ? 'bet-up' : 'bet-down')
 }
 
-const buyBonusCost = computed(() => bet.value * XENOSLOT_BUY_BONUS_COST)
+const buyBonusCost = computed(() => costFor(bet.value, XENOSLOT_BUY_BONUS_COST))
 const buyOptions = computed<SlotBuyOption[]>(() => [{
     id: 'holdwin',
     title: 'Hold & Win',
-    description: `Start the bonus with ${BONUS_TRIGGER_COUNT} coins, ${XENOSLOT_BUY_BONUS_COST}× bet`,
+    description: `Start the bonus with ${BONUS_TRIGGER_COUNT} coins, ${formatNumber(XENOSLOT_BUY_BONUS_COST, false)}× bet`,
     cost: buyBonusCost.value,
     image: ufoArt.value
 }])

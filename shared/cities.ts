@@ -1,6 +1,6 @@
 /**
  * The World Tour: once everything in a casino is built, its owner can sell up
- * and reopen in another city (server/utils/legacy.ts). Every city plays by its
+ * and reopen in another city (backend/internal/app/legacy.go). Every city plays by its
  * own rules: which games come first, who walks in and what building costs.
  * This file only holds the names, so the floor's art can read it without the
  * economy (shared/legacy.ts has the rules).

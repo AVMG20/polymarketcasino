@@ -28,10 +28,9 @@ export const MH_MULTIPLIER_WEIGHTS = [0.296, 0.212, 0.131, 0.086, 0.068, 0.057, 
 
 /**
  * Per-slot odds; the rest is nothing. `multiplier` is the RTP knob
- * (scripts/magichands-rtp.ts computes the exact return). The old site ran
- * 0.50 for 97.9%; 0.4927 gives 96.0%.
+ * (scripts/magichands-rtp.ts computes the exact return): 97.9%.
  */
-export const MH_SLOT_ODDS = { multiplier: 0.4927, reroll: 0.08 } as const
+export const MH_SLOT_ODDS = { multiplier: 0.5, reroll: 0.08 } as const
 
 export const MH_TILES_PER_MULTIPLIER = [1, 4] as const
 export const MH_WINNERS = [2, 8] as const

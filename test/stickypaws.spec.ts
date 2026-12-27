@@ -6,7 +6,7 @@ import {
     SP_PAY_SYMBOLS, SP_PAYS, SP_ROWS, SP_SIRENS, SP_SIZES, SP_SPINS,
     type PawGrid, type PawLight, type PawSpin, type PawSymbol, type PawTier, type StickyPawsOutcome
 } from '../shared/slots/stickypaws'
-import { serverGame } from '../server/utils/games'
+import { serverGame } from '../shared/games/play'
 
 const NAMES: Record<string, PawSymbol> = { m: 'milk', s: 'sneaker', b: 'burger', w: 'wild', t: 'torch', a: 'siren' }
 

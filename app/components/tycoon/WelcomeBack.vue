@@ -6,7 +6,7 @@ import { findCampaign } from '#shared/tycoon'
 /**
  * "While you were away": the card the floor shows when the player comes back
  * after ten minutes or more (the server says what happened, see
- * server/utils/welcome.ts). The cage's coins come first, with a gentle
+ * backend/internal/app/welcome.go). The cage's coins come first, with a gentle
  * nudge when a full cage turned income away; then what got built, the
  * campaign that ran out and the visitors now. One big button walks to the
  * cage and collects. Coins other players' bets put in the cage (their 1%

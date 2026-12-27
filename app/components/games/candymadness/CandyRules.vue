@@ -128,13 +128,13 @@ const tab = ref<'rules' | 'pays'>('rules')
           <div class="cmr__grid">
             <div class="cmr__card">
               <h4>Buy Free Spins</h4>
-              <p>Costs <b>{{ CM_BUY_FREESPINS_COST }}× bet</b>. Skips the base game and starts {{ CM_FREE_SPINS }} free spins.</p>
+              <p>Costs <b>{{ formatNumber(CM_BUY_FREESPINS_COST, false) }}× bet</b>. Skips the base game and starts {{ CM_FREE_SPINS }} free spins.</p>
               <span class="cmr__price">{{ formatNumber(candyMadnessStake(bet, 'buyFreeSpins')) }}</span>
             </div>
             <div class="cmr__card">
               <h4>Bonus Hunter</h4>
               <p>
-                Each spin costs <b>{{ CM_BONUS_HUNT_COST }}× bet</b> and always drops at least one lollipop. Free spins
+                Each spin costs <b>{{ formatNumber(CM_BONUS_HUNT_COST, false) }}× bet</b> and always drops at least one lollipop. Free spins
                 land about 1 in {{ formatNumber(CANDY_HUNT_BONUS_ODDS, false) }} spins.
               </p>
               <span class="cmr__price">{{ formatNumber(candyMadnessStake(bet, 'bonusHunt')) }} / spin</span>

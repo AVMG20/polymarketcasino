@@ -258,13 +258,18 @@
 .lt-plate .nm { display: block; overflow: hidden; font-family: var(--font-round); font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .lt-plate .net { font-family: var(--font-game); font-size: 12px; color: rgb(255 247 234 / 0.55); white-space: nowrap; }
 .lt-plate .net.up { color: var(--lt-gold); }
+.lt-plate .net.down { color: #ffabb8; }
 .lt-plate.away { opacity: 0.55; }
 .lt-plate.turn { box-shadow: 0 0 0 3px var(--lt-gold), 0 0 22px rgb(255 214 90 / 0.6); }
 .lt-plate.small { flex-direction: column; gap: 1px; padding: 2px; background: none; box-shadow: none; }
 .lt-plate.small .av { border-radius: 50%; box-shadow: 0 0 0 2px rgb(10 5 24 / 0.7); }
 .lt-plate.small.turn .av { box-shadow: 0 0 0 3px var(--lt-gold), 0 0 14px rgb(255 214 90 / 0.8); }
 .lt-plate.small .who { max-width: 4.4rem; }
-.lt-plate.small .nm { font-size: 11px; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
+.lt-plate.small .who { text-align: center; }
+.lt-plate.small .nm { font-size: 11.5px; text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
+.lt-plate.small .net { display: block; font-size: 11px; color: rgb(255 247 234 / 0.8); text-shadow: 0 1px 2px rgb(0 0 0 / 0.8); }
+.lt-plate.small .net.up { color: var(--lt-gold); }
+.lt-plate.small .net.down { color: #ffabb8; }
 .lt-plate.small .bet { display: block; border-radius: 999px; padding: 0 7px; background: rgb(10 5 24 / 0.8); font-family: var(--font-game); font-size: 11.5px; text-align: center; color: var(--lt-gold); white-space: nowrap; }
 /* A phone has one place to look when your round is decided. */
 .lt-tall .lt-quiet { opacity: 0.12; }
@@ -503,6 +508,36 @@
 .lt-prompt.win .txt { color: #7df59a; }
 .lt-prompt.lose .txt { color: rgb(255 247 234 / 0.65); }
 
+/* You and your session, next to the prompt: in sight whatever you are doing. */
+.lt-prompt .you { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; }
+.lt-me {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    border-radius: 999px;
+    padding: 3px 14px 3px 3px;
+    background: rgb(10 5 24 / 0.5);
+}
+.lt-me:has(.medal) { padding-right: 5px; }
+.lt-me .who { line-height: 1.05; }
+.lt-me .nm { display: block; max-width: 8rem; overflow: hidden; font-family: var(--font-round); font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; opacity: 0.75; }
+.lt-me .net { display: block; font-family: var(--font-game); font-size: 16px; white-space: nowrap; color: rgb(255 247 234 / 0.7); animation: lt-me-in 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.lt-me .net.up { color: #7df59a; }
+.lt-me .net.down { color: #ff8fa3; }
+/* No room beside it on a phone: a line under the prompt. */
+@media (max-width: 760px), (max-height: 500px) {
+    .lt-prompt .you { flex-direction: column; align-items: stretch; gap: 1px; }
+    .lt-prompt .you .txt { flex: none; }
+    .lt-me { gap: 6px; padding: 0; background: none; }
+    .lt-me .av { display: none; }
+    .lt-me .who { display: flex; align-items: baseline; gap: 6px; }
+    .lt-me .nm { max-width: 7rem; font-size: 13px; }
+    .lt-me .net { font-size: 14px; }
+    .lt-me .medal { zoom: 0.65; margin: -6px 0; }
+}
+@keyframes lt-me-in { from { transform: translateY(6px); opacity: 0; } }
+
 .lt-purse { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; font-family: var(--font-game); font-size: 14px; }
 @media (min-width: 640px) { .lt-purse { display: none; } }
 
@@ -594,6 +629,13 @@
     .lt-actions.five { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .lt-actions.five .lb-tile { grid-column: span 2; order: 0; min-height: 48px; font-size: 1rem; }
     .lt-actions.five .lb-tile:nth-child(-n + 2) { grid-column: span 3; order: 1; min-height: 60px; font-size: 1.5rem; }
+}
+
+/* Room for both: the table and the dock move over for the chat. */
+@media (min-width: 1100px) {
+    .lt-view, .lt-dock, .lt-corner.right { transition: right 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+    .lt-room.chatting .lt-view, .lt-room.chatting .lt-dock { right: 22rem; }
+    .lt-room.chatting .lt-corner.right { right: calc(22rem + 12px); }
 }
 
 /* A phone on its side: the dock is a column at your right hand. */

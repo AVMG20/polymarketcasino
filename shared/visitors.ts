@@ -241,7 +241,7 @@ export function emptyCounts(): VisitorCounts {
 
 /**
  * The per-tick luck seed of a player: FNV-1a of `salt:playerId`. The server
- * salts it with a secret (`luckSeed` in server/utils/tycoon.ts), so nobody
+ * salts it with a secret (`luckSeed` in backend/internal/app/casino.go), so nobody
  * can work out the good hours ahead from a player id; scripts and tests pass
  * their own.
  */

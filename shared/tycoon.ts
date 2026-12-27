@@ -445,7 +445,7 @@ const HOSPITALITY_TUNING: readonly [number, number, ZoneId][] = [
 /**
  * What the Decor upgrade (removed) cost per level (index = level - 1), at its
  * last catalog prices: a casino that had built it gets these chips back once
- * (server/utils/tycoon.ts `refundDecor`).
+ * (`refundDecor` in backend/internal/app/tycoon.go).
  */
 export const DECOR_REFUND_CHIPS: readonly number[] = [150, 300, 500, 750, 1_000, 1_350, 1_700, 2_100, 2_500, 2_900, 3_300, 3_700].map(chips => roundChips(chips * CHIP_SCALE))
 

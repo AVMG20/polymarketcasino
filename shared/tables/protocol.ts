@@ -18,11 +18,13 @@ export interface SeatView<TSeat = unknown> {
     lastNet: number | null
     /** Total payout returned (stake included) for the round that just settled. */
     lastPayout?: number | null
-    /** Profit or loss since this player sat down. */
+    /** Profit or loss at this table. Standing up and coming back keeps it while someone else stays. */
     sessionNet: number
     /** Winning rounds in a row. A push holds the streak. */
     winStreak: number
     roundsPlayed: number
+    /** Had no bet on the last round: nobody waits for them. */
+    sittingOut: boolean
     game: TSeat
 }
 

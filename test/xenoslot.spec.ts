@@ -17,9 +17,7 @@ import {
     type Cell,
     type XsSymbol
 } from '../shared/slots/xenoslot'
-import { serverGame } from '../server/utils/games'
-import { playRound } from '../server/utils/rounds'
-import { coinsOf, seedPlayer } from './setup/players'
+import { serverGame } from '../shared/games/play'
 
 /** A grid from three rows of five symbols (top, middle, bottom). */
 function gridOf(rows: XsSymbol[][]): XsSymbol[][] {
@@ -206,7 +204,6 @@ describe('xenoslot buy and stakes', () => {
         }
         const buy = game.play({ bet: 150, options: { buy: true }, rng })
         expect(buy.stake).toBe(150 * XS_BUY_COST)
-        expect(Number.isSafeInteger(XS_BUY_COST)).toBe(true)
     })
 
     it('rejects bad options', () => {
@@ -215,21 +212,5 @@ describe('xenoslot buy and stakes', () => {
         expect(() => game.play({ bet: 100, options: { buy: 'yes' }, rng })).toThrow(RangeError)
         expect(() => game.play({ bet: 100, options: { buyBonus: true }, rng })).toThrow(RangeError)
         expect(parseXenoSlotOptions({ buy: false })).toEqual({ buy: false })
-    })
-
-    it('settles through playRound within the bet limits', async () => {
-        const id = seedPlayer(100_000)
-        await expect(playRound(id, 'xenoslot', { bet: 9.99 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'xenoslot', { bet: 1_000_001 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'xenoslot', { bet: 100, options: { buy: 1 } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(id).coins).toBe(100_000)
-        const buy = await playRound(id, 'xenoslot', { bet: 100, options: { buy: true } })
-        expect(buy.stake).toBe(100 * XS_BUY_COST)
-        expect(buy.balance).toBe(100_000 - buy.stake)
-        expect(buy.chips).toBe(buy.payout)
-        // A player who can't cover the buy is refused and keeps every coin.
-        const poor = seedPlayer(1_000)
-        await expect(playRound(poor, 'xenoslot', { bet: 100, options: { buy: true } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(poor).coins).toBe(1_000)
     })
 })

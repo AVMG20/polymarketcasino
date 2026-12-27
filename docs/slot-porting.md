@@ -53,8 +53,8 @@ port (`app/components/games/SpinataGame.vue`, `shared/slots/spinata/`).
 2. Pay `payout = payFor(bet, win)` (bet × win rounded down to 0.0001 coin, from `#shared/money`); price buys with
    `costFor(bet, cost)`; keep the old cap. Add `parse<Game>Options` (unknown keys
    and bad values throw `RangeError`) and `<game>Stake`.
-3. Add the entry in `server/utils/games.ts` (`stake`, `payout`, `result`, `summary`).
-4. `scripts/<game>-rtp.ts` runs the real module with `seededRng`. Target ≈96% for spins and buys; if the
-   old game sits higher, change one weight or one pay scale, record old → new next to the constant, and
-   put the measured paid-spin RTP in the registry.
-5. Tests: pays, features, cap, options validation, stake bounds and settling through `playRound`.
+3. Add the entry in `shared/games/play.ts` (`stake`, `payout`, `result`, `summary`), then write the same rules in Go
+   (`backend/internal/slots/<game>`, see "Two copies of the rules" in `CLAUDE.md`).
+4. `backend/cmd/rtp` measures it. Target 95-98.5% for spins and every buy; if the old game sits elsewhere,
+   change one weight, pay scale or price, and put the measured paid-spin RTP in the registry.
+5. Tests: pays, features, cap, options validation, stake bounds; the golden vectors hold the Go rules to these.

@@ -23,7 +23,7 @@ import {
     type AetherSequence,
     type AetherSymbol
 } from '../shared/slots/aethergates'
-import { serverGame } from '../server/utils/games'
+import { serverGame } from '../shared/games/play'
 
 /** A grid of `fill` with `cells` overridden, as [col][row]. */
 function grid(fill: AetherSymbol, cells: [number, number, AetherSymbol][] = []): AetherSymbol[][] {
@@ -162,8 +162,8 @@ describe('aethergates stakes and payouts', () => {
         expect(aetherStake(100, null)).toBe(100)
         expect(aetherStake(101, 'buyFreeSpins')).toBe(4292.5)
         expect(aetherStake(101, 'superBonus')).toBe(5908.5)
-        expect(aetherStake(101, 'bonusChance')).toBe(357.54)
-        expect(aetherStake(10.0001, 'bonusChance')).toBe(35.4004)
+        expect(aetherStake(101, 'bonusChance')).toBe(359.56)
+        expect(aetherStake(10.0001, 'bonusChance')).toBe(35.6004)
         for (const feature of [null, 'buyFreeSpins', 'superBonus', 'bonusChance'] as const) {
             for (const bet of [10, 12.3456, 333, 1_000_000]) expect(isCoinAmount(aetherStake(bet, feature))).toBe(true)
         }

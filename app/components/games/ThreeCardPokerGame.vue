@@ -279,7 +279,7 @@ const info = ref<TcpSpot | null>(null)
           <p v-for="row in anteBonusRows" :key="row.label" class="flex justify-between text-muted-foreground"><span>{{ row.label }}</span><span class="font-mono">{{ row.pays }}</span></p>
         </div>
       </div>
-      <p>Pair Plus pays on your own hand whatever the dealer has, even if you fold. The ante bonus pays when you play, win or lose. Play every hand of queen-six-four or better: return to player about 96.6% of the ante, Pair Plus 97.7%.</p>
+      <p>Pair Plus pays on your own hand whatever the dealer has, even if you fold. The ante bonus pays when you play, win or lose. Play every hand of queen-six-four or better: return to player about 97.5% of the ante, Pair Plus 97.7%.</p>
     </template>
   </LiveTableShell>
 </template>

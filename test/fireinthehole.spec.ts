@@ -6,7 +6,7 @@ import {
     FITH_MAX_WIN, FITH_PAYS, FITH_ROWS, FITH_SIZES, FITH_START_ROWS, parseFireInTheHoleOptions, playBonus, playFireInTheHole,
     type FireCell, type FireGrid, type FireInTheHoleOutcome, type FireSymbol
 } from '../shared/slots/fireinthehole'
-import { serverGame } from '../server/utils/games'
+import { serverGame } from '../shared/games/play'
 
 const NAMES: Record<string, FireSymbol> = { q: 'quartz', a: 'amethyst', s: 'sapphire', e: 'emerald', r: 'ruby', d: 'dynamite', l: 'lantern' }
 

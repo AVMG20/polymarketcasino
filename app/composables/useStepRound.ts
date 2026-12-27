@@ -2,7 +2,7 @@ import { toast } from 'vue-sonner'
 import type { StepStatus } from '#shared/games/steps'
 import type { StarChange } from './useWallet'
 
-/** A multi-step round as the server shows it (server/utils/steps.ts). */
+/** A multi-step round as the server shows it (backend/internal/app/steps.go). */
 export interface StepRound<V> {
     id: string
     game: string

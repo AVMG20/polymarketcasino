@@ -997,7 +997,7 @@ export function fitStage(width: number, height: number, covered: number): { view
     const view: ViewName = width / free < 1.02 ? 'tall' : 'wide'
     const c = cam(view)
     const tall = c.h - c.top
-    const scale = Math.min(width / (view === 'wide' ? 1480 : c.w), free / tall)
+    const scale = Math.min(width / (view === 'wide' ? 1680 : c.w), free / tall)
     // Spare height goes above the dealer first, so the table stands on the controls.
     const spare = free - tall * scale
     return { view, scale, x: width / 2 - c.cx * scale, y: -c.top * scale + spare * 0.55 }

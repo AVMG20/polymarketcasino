@@ -48,9 +48,9 @@ const AG_MAX_TUMBLES = 64
  *
  * Tuned with `bun scripts/aethergates-rtp.ts`.
  */
-export const AG_BUY_FREESPINS_COST = 42.5 // old site 43: buys read ~97.5% there
+export const AG_BUY_FREESPINS_COST = 42.5
 export const AG_BUY_SUPERBONUS_COST = 58.5
-export const AG_BONUS_CHANCE_COST = 3.54
+export const AG_BONUS_CHANCE_COST = 3.56
 
 export const AG_FEATURES = ['buyFreeSpins', 'superBonus', 'bonusChance'] as const
 export type AetherFeature = typeof AG_FEATURES[number]
@@ -178,7 +178,7 @@ const PAYTABLE: Record<AetherPaySymbol, number[]> = {
 }
 
 /** Scales every pay alike in the base game and the bonus. */
-const PAY_SCALE = 0.394 // old site 0.40 (~97.5% RTP), retuned to ~96%
+const PAY_SCALE = 0.401
 
 // --- helpers -----------------------------------------------------------------
 

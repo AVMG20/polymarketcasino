@@ -10,7 +10,7 @@ import { MAX_LEVEL, TYCOON_GAMES } from './tycoon'
  * played or sold, and goals reached before a casino was sold on the World Tour
  * stay reached (`kept`). A level the hub holds never goes down either
  * (`starLevel`): other goals in an update leave everyone the stars they have.
- * The level is reported to the hub whenever it rises (server/utils/stars.ts).
+ * The level is reported to the hub whenever it rises (backend/internal/app/stars.go).
  *
  * The hub sees a level track (`STAR_LEVELS`): the ten goals, listed as in the
  * Stars sheet. The hub lights the first n entries for level n, whichever goals

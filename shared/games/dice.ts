@@ -30,7 +30,8 @@ export function diceMultiplier(chance: number): number {
 }
 
 export function parseDiceOptions(input: Record<string, unknown> | undefined): DiceOptions {
-    const chance = Math.round(Number(input?.chance ?? 50) * 100) / 100
+    const value = input?.chance ?? 50
+    const chance = typeof value === 'number' ? Math.round(value * 100) / 100 : Number.NaN
     if (!Number.isFinite(chance) || chance < DICE_MIN_CHANCE || chance > DICE_MAX_CHANCE) {
         throw new RangeError(`Win chance must be between ${DICE_MIN_CHANCE}% and ${DICE_MAX_CHANCE}%`)
     }

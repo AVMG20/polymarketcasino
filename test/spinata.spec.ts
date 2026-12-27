@@ -23,8 +23,6 @@ import {
     spinataStake,
     type SpinSymbol
 } from '../shared/slots/spinata'
-import { playRound } from '../server/utils/rounds'
-import { chipsOf, coinsOf, ledgerSum, seedPlayer } from './setup/players'
 
 /** A grid from three rows of five symbols (top, middle, bottom). */
 function gridOf(rows: SpinSymbol[][]): SpinSymbol[][] {
@@ -162,45 +160,5 @@ describe('spinata payout', () => {
             expect(() => parseSpinataOptions(options)).toThrow(RangeError)
         }
         for (const bet of [0, -5, Number.NaN, Infinity]) expect(() => playSpinata(seededRng(1), bet)).toThrow(RangeError)
-    })
-})
-
-describe('spinata rounds', () => {
-    it('settles spins and bought free spins through playRound', async () => {
-        const id = seedPlayer(1_000_000)
-        let expected = 1_000_000
-        let chips = 0
-        for (let i = 0; i < 40; i++) {
-            const round = await playRound(id, 'spinata', { bet: 100 })
-            const result = round.result as ReturnType<typeof playSpinata>
-            expect(round.stake).toBe(100)
-            expect(round.payout).toBe(result.payout)
-            expected = normalizeCoins(expected - round.stake)
-            chips = normalizeCoins(chips + round.payout)
-            expect(round.balance).toBe(expected)
-        }
-        const buy = await playRound(id, 'spinata', { bet: 200, options: { feature: 'buyBonus' } })
-        expect(buy.stake).toBe(200 * SPN_BUY_BONUS_COST)
-        expect((buy.result as ReturnType<typeof playSpinata>).freeSpins).toHaveLength(SPN_FREE_SPINS)
-        expected = normalizeCoins(expected - buy.stake)
-            chips = normalizeCoins(chips + buy.payout)
-        expect(coinsOf(id).coins).toBe(expected)
-        expect(ledgerSum(id)).toBe(normalizeCoins(expected - 1_000_000))
-        // Every payout is chips.
-        expect(chipsOf(id)).toBe(chips)
-    })
-
-    it('rejects bad bets and options without charging', async () => {
-        const id = seedPlayer(100_000)
-        await expect(playRound(id, 'spinata', { bet: 9.99 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'spinata', { bet: 150.00001 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'spinata', { bet: 2_000_000 })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'spinata', { bet: '100' })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'spinata', { bet: 100, options: { feature: 'free' } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'spinata', { bet: 100, options: { buy: true } })).rejects.toMatchObject({ statusCode: 400 })
-        // A buy the balance can't cover is refused by the debit guard.
-        await expect(playRound(id, 'spinata', { bet: 10_000, options: { feature: 'buyBonus' } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(id).coins).toBe(100_000)
-        expect(ledgerSum(id)).toBe(0)
     })
 })

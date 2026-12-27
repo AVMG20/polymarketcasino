@@ -1,14 +1,9 @@
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { diceMultiplier, parseDiceOptions, playDice } from '../shared/games/dice'
 import { limboChance, parseLimboOptions, playLimbo, toCents } from '../shared/games/limbo'
 import { GAMES } from '../shared/games/registry'
 import { betReturn, coveredPockets, parseRouletteBets, playRoulette, pocketColor, WHEEL_ORDER } from '../shared/games/roulette'
 import { seededRng, type Rng } from '../shared/rng'
-import { casinoManifest } from '../server/utils/manifest'
-
-const PUBLIC = resolve(import.meta.dirname, '../public')
 
 const fixed = (value: number): Rng => ({ next: () => value })
 
@@ -102,11 +97,5 @@ describe('registry', () => {
         const slugs = GAMES.map(game => game.slug)
         expect(new Set(slugs).size).toBe(slugs.length)
         expect(slugs.every(slug => /^[a-z0-9-]{2,40}$/.test(slug))).toBe(true)
-    })
-
-    it('points every cover, and the hub manifest cover, at a file in public/', () => {
-        for (const game of GAMES) expect(existsSync(join(PUBLIC, game.cover)), game.cover).toBe(true)
-        const cover = casinoManifest().games[0]!.cover!
-        expect(existsSync(join(PUBLIC, new URL(cover).pathname)), cover).toBe(true)
     })
 })

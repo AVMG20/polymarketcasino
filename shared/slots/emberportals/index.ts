@@ -59,11 +59,9 @@ const PAYTABLE: Record<EpPaySymbol, number[]> = {
 
 /**
  * Every pay is scaled by this, in base game and free spins alike; tuned with
- * scripts/emberportals-rtp.ts (retune by ratio). Measured over 52M spins:
- * paid spins ~96.0%, ante ~95.9% (20M), buy ~96.9% (3M buys). The old site
- * paid the table unscaled (1 → 0.982, from ~97.5%).
+ * backend/cmd/rtp (retune by ratio): paid spins 97.8% (300M), ante 97.2%, buy 97.4%.
  */
-export const EP_PAY_SCALE = 0.982
+export const EP_PAY_SCALE = 1
 
 export function bracketIndex(size: number): number {
     let i = -1
@@ -95,8 +93,8 @@ export const FS_MAX_SPINS = 60
 
 /** Ante bet cost, × bet (the stake rounds up to 0.0001 coin). */
 export const EP_ANTE_COST = 1.25
-/** Free-spins buy cost, × bet. The old site charged 103 (103 → 102 with EP_PAY_SCALE). */
-export const EP_BUY_COST = 102
+/** Free-spins buy cost, × bet. Priced to return about what paid spins do. */
+export const EP_BUY_COST = 103
 
 export function fsAward(scatters: number): number {
     if (scatters < FS_TRIGGER) return 0

@@ -38,7 +38,7 @@ export interface WalletState {
  * works them out (the wallet and the owner's casino reads carry them, see
  * `followStars`). A confirmed star rise gets its celebration, and the hub
  * hears about it. The server hands each rise to exactly one response (the
- * seen level, server/utils/stars.ts), so every StarChange that arrives is
+ * seen level, backend/internal/app/stars.go), so every StarChange that arrives is
  * applied as it comes; one from a read may have a bounty of 0 or no known
  * goal, and the celebration then leaves those out.
  */

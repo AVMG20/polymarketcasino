@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isCoinAmount, normalizeCoins, payFor } from '../shared/money'
+import { isCoinAmount, payFor } from '../shared/money'
 import { seededRng } from '../shared/rng'
 import {
     applyKrakenMove,
@@ -23,7 +23,6 @@ import {
     KW_MIDNIGHT_SPINS,
     KW_PAY_SYMBOLS,
     KW_PAYS,
-    KW_SCATTER,
     KW_WILD,
     playKrakenDeep,
     playKrakenWays,
@@ -32,9 +31,7 @@ import {
     type KrakenSpin,
     type KrakenWaysResult
 } from '../shared/slots/krakenways'
-import { serverGame } from '../server/utils/games'
-import { playRound } from '../server/utils/rounds'
-import { coinsOf, ledgerSum, seedPlayer } from './setup/players'
+import { serverGame } from '../shared/games/play'
 
 const TEN = 0
 const JACK = 1
@@ -274,17 +271,6 @@ describe('kraken ways on the server', () => {
         for (const options of [{ buy: true }, { buy: 'trench' }, { buy: null }, { bet: 5 }, { buy: 'deep', extra: 1 }]) {
             expect(() => game.play({ bet: 100, options, rng: seededRng(1) })).toThrow(RangeError)
         }
-    })
-
-    it('settles spins and buys through playRound', async () => {
-        const id = seedPlayer(10_000_000)
-        expect((await playRound(id, 'krakenways', { bet: 100 })).stake).toBe(100)
-        const buy = await playRound(id, 'krakenways', { bet: 100, options: { buy: 'midnight' } })
-        expect(buy.stake).toBe(100 * KW_BUY_COSTS.midnight)
-        expect(buy.payout).toBe(payFor(100, (buy.result as KrakenWaysResult).win))
-        await expect(playRound(id, 'krakenways', { bet: 100, options: { buy: 'free' } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'krakenways', { bet: '100' })).rejects.toMatchObject({ statusCode: 400 })
-        expect(ledgerSum(id)).toBe(normalizeCoins(coinsOf(id).coins - 10_000_000))
     })
 
     it('keeps results small enough to send', () => {

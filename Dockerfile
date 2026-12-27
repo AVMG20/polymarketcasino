@@ -1,43 +1,42 @@
-# Bun for build and runtime (see CLAUDE.md, "Runtime").
-FROM oven/bun:1.4-alpine AS build
+# The client: a static single-page app, built with Bun.
+FROM oven/bun:1.4-alpine AS client
 WORKDIR /app
-
 COPY package.json bun.lock ./
-# --ignore-scripts skips the postinstall `nuxt prepare`; `nuxt build` redoes it.
+# --ignore-scripts skips the postinstall `nuxt prepare`; the build redoes it.
 RUN bun install --frozen-lockfile --ignore-scripts
-
 COPY . .
 # No network past the install: fonts are self-hosted (@fontsource), so a build
 # that tries to fetch anything fails here instead of depending on it.
-RUN --network=none bun --bun nuxt build
+RUN --network=none NODE_ENV=production bun run build:client
 
 
-FROM oven/bun:1.4-alpine
-WORKDIR /app
+# The backend: one static binary (SQLite is pure Go, so no C compiler).
+FROM golang:1.26-alpine AS backend
+WORKDIR /src
+COPY backend/go.mod backend/go.sum ./
+RUN go mod download
+COPY backend .
+RUN --network=none CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /casino ./cmd/casino \
+    && mkdir /data
 
-# Migrations run at container start against the mounted database, so the
-# runtime image keeps the migrator: drizzle-orm (the locked version from the
-# build stage; it has no dependencies), the schema, the coin-unit helpers the
-# schema imports (shared/money.ts has no imports of its own) and the SQL files.
-COPY --from=build /app/node_modules/drizzle-orm ./node_modules/drizzle-orm
-COPY --from=build /app/.output ./.output
-COPY drizzle ./drizzle
-COPY server/database ./server/database
-COPY shared/money.ts ./shared/money.ts
-COPY scripts/migrate.ts ./scripts/migrate.ts
-COPY --chmod=755 docker-entrypoint.sh ./
+
+FROM gcr.io/distroless/static-debian12
+COPY --from=backend /casino /casino
+COPY --from=client /app/.output/public /public
+# uid 1000 is the `bun` user of the image before this one: it owns the files on existing volumes.
+COPY --from=backend --chown=1000:1000 /data /data
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     DATABASE_PATH=/data/casino.sqlite \
-    MIGRATIONS_PATH=/app/drizzle
+    PUBLIC_DIR=/public
 
-RUN mkdir -p /data && chown bun:bun /data
 VOLUME /data
 EXPOSE 3000
-USER bun
+USER 1000:1000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO- "http://127.0.0.1:${PORT}/healthz" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/casino", "healthz"]
 
-ENTRYPOINT ["/app/docker-entrypoint.sh"]
+# Applies pending migrations, then serves.
+ENTRYPOINT ["/casino"]

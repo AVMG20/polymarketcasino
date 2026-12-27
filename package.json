@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --bun nuxt dev --port 3200",
-    "build": "bun --bun nuxt build",
-    "start": "bun .output/server/index.mjs",
+    "dev": "bun scripts/dev.ts",
+    "build": "bun run build:client && bun run build:server",
+    "build:client": "bun --bun nuxt generate",
+    "build:server": "cd backend && go build -trimpath -o ../.output/casino ./cmd/casino",
+    "start": ".output/casino",
     "postinstall": "bun --bun nuxt prepare",
-    "typecheck": "bun --bun nuxt prepare && vue-tsc -b --noEmit",
-    "test": "bun --bun vitest run",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "bun scripts/migrate.ts"
+    "typecheck": "bun --bun nuxt prepare && vue-tsc -b --noEmit && cd backend && go vet ./...",
+    "test": "bun run test:shared && bun run test:server",
+    "test:shared": "bun --bun vitest run",
+    "test:server": "cd backend && go test ./...",
+    "golden": "bun scripts/golden/all.ts"
   },
   "packageManager": "bun@1.4.0",
   "dependencies": {
@@ -35,12 +38,9 @@
     "@vueuse/nuxt": "^15.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "drizzle-orm": "0.45.1",
     "gsap": "3.15.0",
-    "jose": "^6.2.18",
     "lucide-vue-next": "^1.0.0",
     "nuxt": "4.5.1",
-    "ofetch": "^1.5.1",
     "pixi-reels": "1.1.0",
     "pixi.js": "8.19.0",
     "reka-ui": "^2.11.0",
@@ -54,7 +54,6 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
-    "drizzle-kit": "0.31.10",
     "typescript": "5.9.3",
     "vitest": "4.1.9",
     "vue-tsc": "3.2.5"

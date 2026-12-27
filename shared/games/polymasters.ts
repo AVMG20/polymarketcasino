@@ -23,11 +23,10 @@ import type { Rng } from '../rng'
 
 export const PM_MAX_WIN = 1000
 export const PM_SAFE_LANDING_COST = 50
-export const PM_TARGET_RTP = 0.96
-/** Safe Landing aims a little higher, like a feature buy. */
-export const PM_TARGET_SAFE_RTP = 0.965
+export const PM_TARGET_RTP = 0.978
+export const PM_TARGET_SAFE_RTP = 0.978
 /** RTP both modes must measure inside, checked by scripts/polymasters-rtp.ts. */
-export const PM_RTP_BAND = { min: 0.955, max: 0.97 } as const
+export const PM_RTP_BAND = { min: 0.97, max: 0.985 } as const
 
 /** Altitude levels (0 = skimming the waves). */
 export const PM_MAX_LEVEL = 7
@@ -99,7 +98,7 @@ export const PM_NORMAL: PmModeConfig = {
     maxEvents: 40,
     add: 46,
     mul: 3,
-    rocket: 64.627,
+    rocket: 63.48,
     booster: 6,
     addValues: [[1, 82], [2, 14], [5, 3], [10, 1]],
     mulValues: [[2, 88], [3, 9], [4, 2], [5, 1]],
@@ -115,7 +114,7 @@ export const PM_SAFE: PmModeConfig = {
     continueChance: 0.88,
     maxEvents: 60,
     add: 42,
-    mul: 7.662,
+    mul: 7.738,
     rocket: 26,
     booster: 9,
     addValues: [[1, 36], [2, 30], [5, 22], [10, 12]],

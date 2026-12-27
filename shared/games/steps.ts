@@ -8,7 +8,7 @@ import type { Rng } from '../rng'
  * The rules are pure state machines over a JSON state. The server keeps the
  * state (secrets included: mine positions) in step_rounds and only ever sends
  * `view(state)`, which hides what the player must not see until the round is
- * over. Every move is one guarded transaction (server/utils/steps.ts).
+ * over. Every move is one guarded transaction (backend/internal/app/steps.go).
  */
 export type StepStatus =
     /** Still running: the player moves or cashes out. */

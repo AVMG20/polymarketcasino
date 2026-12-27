@@ -1,5 +1,5 @@
 import type { Card } from '#shared/tables/cards'
-import type { TableState } from '#shared/tables/protocol'
+import type { SeatView } from '#shared/tables/protocol'
 import { HERO, inSlot, seatSlot, slotPlace, type TableSlug, type ViewName } from '~/utils/live-table/camera'
 import type { TableStage } from '~/utils/live-table/stage'
 import type { useLiveTable } from './useLiveTable'
@@ -45,11 +45,13 @@ export function useTableScene<TSeat, TShared, TAction>(slug: TableSlug, table: R
         const index = seats.value.findIndex(seat => !seat)
         return mine.value !== null || index === -1 ? null : index
     })
+    /** Whether the table waits for this seat's bet (not for one who sat the last round out, or dropped). */
+    const awaited = (seat: SeatView<TSeat>) => seat.connected && !seat.leaving && !seat.sittingOut
     const votes = computed(() => {
-        const seated = seats.value.filter(seat => seat && !seat.leaving)
+        const seated = seats.value.filter(seat => seat && (seat.votedStart || awaited(seat)))
         return seated.length > 1 ? `${seated.filter(seat => seat!.votedStart).length} of ${seated.length} ready` : ''
     })
-    const alone = computed(() => seats.value.filter(seat => seat && !seat.leaving).length <= 1)
+    const alone = computed(() => !seats.value.some((seat, index) => seat && index !== mine.value && awaited(seat)))
 
     // ─── the end of a round ───────────────────────────────────────────────────
 
@@ -82,6 +84,19 @@ export function useTableScene<TSeat, TShared, TAction>(slug: TableSlug, table: R
     }
     const outcomeShown = computed(() => shownRound.value === (table.state.value?.roundId ?? -2))
 
+    /**
+     * How everyone's session goes, by player. The server settles while the last card is still in the air, so new
+     * numbers wait until the outcome is on the table.
+     */
+    const standings = shallowRef<Record<string, { net: number, streak: number }>>({})
+    watch(() => [table.state.value, outcomeShown.value] as const, ([state, shown]) => {
+        if (!state) return
+        const wait = state.phase === 'payout' && !shown
+        standings.value = Object.fromEntries(state.seats.flatMap(seat => (seat
+            ? [[seat.playerId, (wait && standings.value[seat.playerId]) || { net: seat.sessionNet, streak: seat.winStreak }]]
+            : [])))
+    }, { immediate: true })
+
     /** A clock on the felt, in this machine's time. */
     function clockAt(at: { x: number, y: number }, r: number) {
         const { endsAt, duration, skew } = table.clock.value
@@ -101,6 +116,7 @@ export function useTableScene<TSeat, TShared, TAction>(slug: TableSlug, table: R
         players: seats.value.filter(Boolean).length,
         feed: table.feed.value,
         scoreboard: table.state.value?.scoreboard ?? [],
+        me: table.mySeat.value ? { name: table.mySeat.value.name, image: table.mySeat.value.image, net: 0, streak: 0, ...standings.value[table.mySeat.value.playerId] } : null,
         sendChat: table.chat
     }))
     const shellOn = {
@@ -115,10 +131,10 @@ export function useTableScene<TSeat, TShared, TAction>(slug: TableSlug, table: R
 
     return {
         shell, shellOn, sit, canSit: table.canSit,
-        stage, view, beat, seats, mine, slotOf, isHero, seatPlace, place, owner, up, allUp, openSeat, votes, alone, onOutcome, outcomeShown, clockAt
+        stage, view, beat, seats, mine, slotOf, isHero, seatPlace, place, owner, up, allUp, openSeat, votes, alone, onOutcome, outcomeShown, standings, clockAt
     }
 }
-export type TableScene = Pick<ReturnType<typeof useTableScene>, 'view' | 'mine' | 'canSit' | 'sit' | 'place' | 'isHero' | 'outcomeShown'>
+export type TableScene = Pick<ReturnType<typeof useTableScene>, 'view' | 'mine' | 'canSit' | 'sit' | 'place' | 'isHero' | 'outcomeShown' | 'standings'>
 
 /**
  * Your own chips, down the moment you tap: a chip counts from the tap and is folded into the server's number when the

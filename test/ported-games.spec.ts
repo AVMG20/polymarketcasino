@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isCoinAmount, normalizeCoins, payFor } from '../shared/money'
+import { isCoinAmount } from '../shared/money'
 import {
     candyMadnessStake,
     CM_BUY_FREESPINS_COST,
@@ -18,18 +18,16 @@ import { MH_COLS, MH_MAX_PASSES, MH_TILE_CAP, MH_TILES, parseMagicHandsOptions, 
 import { parsePolyMastersOptions, playPolyMasters, PM_MAX_WIN, PM_SAFE_LANDING_COST } from '../shared/games/polymasters'
 import { parseWheelOptions, playWheel, WHEEL_RISKS, WHEEL_TABLES, wheelLayout } from '../shared/games/wheel'
 import { seededRng, type Rng } from '../shared/rng'
-import { playRound } from '../server/utils/rounds'
-import { coinsOf, ledgerSum, seedPlayer } from './setup/players'
 
 const fixed = (value: number): Rng => ({ next: () => value })
 
 describe('wheel', () => {
-    it('lays out ten segments that match the table and add up to 9.6', () => {
+    it('lays out ten segments that match the table and add up to 9.8', () => {
         for (const risk of WHEEL_RISKS) {
             const layout = wheelLayout(risk)
             expect(layout).toHaveLength(10)
             for (const seg of WHEEL_TABLES[risk]) expect(layout.filter(s => s.multiplier === seg.multiplier)).toHaveLength(seg.count)
-            expect(layout.reduce((sum, s) => sum + s.multiplier, 0)).toBeCloseTo(9.6, 9)
+            expect(layout.reduce((sum, s) => sum + s.multiplier, 0)).toBeCloseTo(9.8, 9)
         }
     })
 
@@ -172,44 +170,5 @@ describe('candy madness', () => {
             // No lollipops drop during the free spins.
             for (const spin of result.bonus!.spins) expect(spin.sequence.steps.flatMap(s => s.grid.flat()).includes('scatter')).toBe(false)
         }
-    })
-})
-
-describe('ported games through playRound', () => {
-    it('stakes one hand per placed tile and bounds the stake', async () => {
-        const id = seedPlayer(10_000_000)
-        const round = await playRound(id, 'magichands', { bet: 100, options: { placements: [1, 2, 3] } })
-        expect(round.stake).toBe(300)
-        expect(round.payout).toBe(100 * (round.result as { win: number }).win)
-        const before = coinsOf(id).coins
-        await expect(playRound(id, 'magichands', { bet: 100_000, options: { placements: Array.from({ length: 11 }, (_, i) => i) } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'magichands', { bet: 100, options: { placements: [] } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'magichands', { bet: 100, options: { placements: [5, 5] } })).rejects.toMatchObject({ statusCode: 400 })
-        await expect(playRound(id, 'magichands', { bet: 5, options: { placements: [5] } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(id).coins).toBe(before)
-        expect(ledgerSum(id)).toBe(normalizeCoins(coinsOf(id).coins - 10_000_000))
-    })
-
-    it('charges Safe Landing and feature buys as multiples of the bet', async () => {
-        const id = seedPlayer(10_000_000)
-        expect((await playRound(id, 'polymasters', { bet: 100, options: { mode: 'safe' } })).stake).toBe(100 * PM_SAFE_LANDING_COST)
-        expect((await playRound(id, 'polymasters', { bet: 100 })).stake).toBe(100)
-        await expect(playRound(id, 'polymasters', { bet: 100, options: { mode: 'auto' } })).rejects.toMatchObject({ statusCode: 400 })
-        const buy = await playRound(id, 'candymadness', { bet: 100, options: { feature: 'buyFreeSpins' } })
-        expect(buy.stake).toBe(100 * CM_BUY_FREESPINS_COST)
-        expect((buy.result as CandyMadnessResult).bonus).not.toBeNull()
-        expect((await playRound(id, 'candymadness', { bet: 101, options: { feature: 'bonusHunt' } })).stake).toBe(363.6)
-        await expect(playRound(id, 'candymadness', { bet: 100, options: { feature: 'free' } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(ledgerSum(id)).toBe(normalizeCoins(coinsOf(id).coins - 10_000_000))
-    })
-
-    it('pays the wheel rounded down to 0.0001 coin', async () => {
-        const id = seedPlayer(1_000_000)
-        for (let i = 0; i < 20; i++) {
-            const round = await playRound(id, 'wheel', { bet: 10.1, options: { risk: 'easy' } })
-            expect(round.payout).toBe(payFor(10.1, (round.result as { multiplier: number }).multiplier))
-            expect(isCoinAmount(round.payout)).toBe(true)
-        }
-        await expect(playRound(id, 'wheel', { bet: 100, options: { risk: 'x' } })).rejects.toMatchObject({ statusCode: 400 })
     })
 })

@@ -236,9 +236,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div class="ag-pt-card">
             <h3>Feature buys</h3>
             <ul>
-              <li><b>Buy Free Spins</b> ({{ AG_BUY_FREESPINS_COST }}× bet): start {{ AG_FREE_SPINS }} free spins straight away.</li>
-              <li><b>Buy Super Bonus</b> ({{ AG_BUY_SUPERBONUS_COST }}× bet): start the {{ AG_FREE_SPINS_SUPER }}-spin Super Bonus.</li>
-              <li><b>Bonus Chance</b> ({{ AG_BONUS_CHANCE_COST }}× bet per spin): gates land about twice as often while it's on.</li>
+              <li><b>Buy Free Spins</b> ({{ formatNumber(AG_BUY_FREESPINS_COST, false) }}× bet): start {{ AG_FREE_SPINS }} free spins straight away.</li>
+              <li><b>Buy Super Bonus</b> ({{ formatNumber(AG_BUY_SUPERBONUS_COST, false) }}× bet): start the {{ AG_FREE_SPINS_SUPER }}-spin Super Bonus.</li>
+              <li><b>Bonus Chance</b> ({{ formatNumber(AG_BONUS_CHANCE_COST, false) }}× bet per spin): gates land about twice as often while it's on.</li>
             </ul>
           </div>
         </section>

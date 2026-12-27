@@ -30,9 +30,7 @@ import {
     type PigSymbol,
     type PiggyRiotResult
 } from '../shared/slots/piggyriot'
-import { serverGame } from '../server/utils/games'
-import { playRound } from '../server/utils/rounds'
-import { coinsOf, seedPlayer } from './setup/players'
+import { serverGame } from '../shared/games/play'
 
 const NAMES: Record<string, PigSymbol> = { W: 'wild', M: 'mallet', V: 'vault', S: 'sack', C: 'apple', A: 'ace', K: 'king', Q: 'queen', J: 'jack', r: 'red', b: 'blue', g: 'gold' }
 /** A grid from rows as written on screen, top row first. */
@@ -270,18 +268,6 @@ describe('piggy riot on the server', () => {
             expect(outcome.summary).toMatchObject({ bet: 12.5, win: result.win, feature: result.feature })
         }
         for (const cost of Object.values(PIG_BUY_COST)) expect(Number.isInteger(cost)).toBe(true)
-    })
-
-    it('settles a buy through playRound and refuses one the player cannot cover', async () => {
-        const id = seedPlayer(100 * PIG_BUY_COST.red)
-        const round = await playRound(id, 'piggyriot', { bet: 100, options: { buy: 'red' } })
-        expect(round.stake).toBe(100 * PIG_BUY_COST.red)
-        expect(round.balance).toBe(0)
-        expect(round.chips).toBe(round.payout)
-        const poor = seedPlayer(100 * PIG_BUY_COST.riot - 1)
-        await expect(playRound(poor, 'piggyriot', { bet: 100, options: { buy: 'riot' } })).rejects.toMatchObject({ statusCode: 400 })
-        expect(coinsOf(poor).coins).toBe(100 * PIG_BUY_COST.riot - 1)
-        await expect(playRound(id, 'piggyriot', { bet: 9.99 })).rejects.toMatchObject({ statusCode: 400 })
     })
 
     it('lists the measured return, inside the house band', () => {

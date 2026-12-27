@@ -46,6 +46,7 @@ const small = computed(() => scene.view.value === 'tall')
       :style="spot(i, -2.3)"
       :seat="seat"
       :small="small"
+      :standing="scene.standings.value[seat.playerId]"
       :stake="scene.outcomeShown.value ? 0 : stake(seat)"
       :turn="turn(seat, i)"
       :ready="betting && seat.votedStart"

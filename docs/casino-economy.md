@@ -22,7 +22,7 @@ daily missions and gem converts. Nothing else mints either currency.
   Payouts are `bet × multiple` rounded down to 0.0001 coin (`payFor`), so rounding never creates coins
   and costs no visible RTP at small bets; feature prices round up to 0.0001 (`costFor`). Bets may have
   decimals too. Slots, originals and roulette take 10 to 1,000,000 per bet. Gems stay whole.
-- Every change goes through `coinTransaction` in `server/utils/ledger.ts` (or `commitCoins`, the same
+- Every change goes through `App.Transact` in `backend/internal/app/ledger.go` (or `App.Commit`, the same
   transaction with the star report left in the background, used by the live tables) and writes a
   `coin_transactions` row (category = the game's plain lowercase name: `'spinata'`, `'dice'`,
   `'roulette'`, `'blackjack'`, `'convert'`, `'allowance'`, `'cage'`, `'mission'`). Nothing else writes `players.coins`.
@@ -35,11 +35,11 @@ daily missions and gem converts. Nothing else mints either currency.
   1,000,000 per betting spot. Stakes (split coins first, then chips) are held in escrow (`table_wagers`)
   from the moment betting closes (or a double, split, call or play is taken) until the hand settles, which
   pays once, in chips. Open escrow is refunded when the casino restarts, each part in its own currency
-  (coins with `refund: true`, chips as `refund:<slug>`). Sitting down needs 100 coins and chips together, and makes the player's casino profile if they never opened it (a visitor seated at a host's table; every payout is chips). RTP: blackjack 99.6% with basic strategy (Perfect
+  (coins as a refund, chips as `refund:<slug>`). Sitting down needs 100 coins and chips together, and makes the player's casino profile if they never opened it (a visitor seated at a host's table; every payout is chips). RTP: blackjack 99.6% with basic strategy (Perfect
   Pairs 93.9%, 21+3 95.4%, insurance 92.6%), baccarat banker 98.9% / player 98.8% / tie 85.6% / pairs 89.6%,
-  casino hold'em 97.8% of the ante with optimal play (AA bonus 93.7%), three card poker 96.6% of the ante
+  casino hold'em 97.8% of the ante with optimal play (AA bonus 93.7%), three card poker 97.5% of the ante
   with Q-6-4 play (pair plus 97.7%). `scripts/<table>-rtp.ts` simulates each.
-- **Multi-step rounds** (Gem Dig `mines`, Card Climb `hilo`; `server/utils/steps.ts`, table `step_rounds`):
+- **Multi-step rounds** (Gem Dig `mines`, Card Climb `hilo`; `backend/internal/app/steps.go`, table `step_rounds`):
   `POST /api/games/<slug>/start` stakes the bet (split coins first, then chips) in the transaction that
   inserts the `open` row; one open round per player and game (a partial unique index, so a second start is
   a 409 and rolls its debit back). The whole outcome lives on the server: Gem Dig places its bombs at the
@@ -51,7 +51,7 @@ daily missions and gem converts. Nothing else mints either currency.
   flip, so a round pays once. Clearing the board or reaching the 1,000,000× cap cashes out on the player's
   behalf. A cash-out (like any solo payout) pays at most `MAX_COINS` (~900 billion: the cap on the top bet
   would pass it, and the chip ledger refuses more). **Abandoned rounds** stay open: `GET …/round` hands the open round back, so the player plays on or
-  cashes out later. A round nobody moved for 24 hours is settled by the sweep (`server/plugins/step-rounds.ts`,
+  cashes out later. A round nobody moved for 24 hours is settled by the sweep (`backend/cmd/casino/jobs.go`,
   every ten minutes): with progress (a gem, a right call) it is cashed out at its current multiplier, exactly
   what the player could have taken; without any it is refunded, each part of the stake in its own currency.
   Each round settles in its own transaction; one that fails is logged and left open for the next sweep.
@@ -103,10 +103,10 @@ at level n, whichever goals were reached. The casino's own titles per level (`ST
 star, Local favourite, Talk of the town, High stakes, Big shot, Headliner, High society, Casino mogul, Casino
 legend) name the celebrations and the Stars sheet. The Stars sheet in My Casino (the ★ button) shows every goal with its progress.
 
-- The level is worked out from the database (`server/utils/stars.ts`): the build (a construction that is
+- The level is worked out from the database (`backend/internal/app/stars.go`): the build (a construction that is
   ready counts before a read applies it), `casino_decor` specials, the distinct games in `game_rounds` (an
   index skip scan) and `casino_cosmetics`. About 0.1 ms; a solo round takes ~0.5 ms.
-- After every `coinTransaction` / `commitCoins` unit, every player it touched (a coin or chip move, a stake,
+- After every coin unit (`Transact` / `Commit`), every player it touched (a coin or chip move, a stake,
   or `checkStars`: the owner's casino read, which applies finished builds) has the level worked out; when it
   differs from `players.stars_reported` it is reported before the response (rounds, builds, decorations,
   cosmetics, collects and mission claims return `stars`, so the client celebrates the goal just earned); other
@@ -146,7 +146,7 @@ the floor's luck) and is how the numbers were tuned.
 
 - **Chips** are stored like coins (units of 1/10,000) in `casino_profiles.chips`; every change writes a
   `chip_transactions` row (reason `bet:<slug>`, `win:<slug>`, `refund:<slug>`, `build:<kind>:<id>`,
-  `campaign:<id>`, `decor:<type>`) through `server/utils/chips.ts`, inside a coin unit (which checks the star level after). A debit is
+  `campaign:<id>`, `decor:<type>`) through `backend/internal/app/chips.go`, inside a coin unit (which checks the star level after). A debit is
   guarded (`chips >= amount`).
 - **A game must be built to play it.** A round of an unbuilt game is a 403 (`Build <name> in your casino
   first`). Live tables stay shared: anyone can watch, sitting down needs the game built.
@@ -277,7 +277,7 @@ twice.
 **The Decor upgrade is gone.** A casino that had built it gets the chips back once: what its levels cost at
 the last catalog prices (750 to 18,500 a level, 101,350 for all twelve; `DECOR_REFUND_CHIPS`, `decorRefund`),
 plus any Decor level still under construction, as one `refund:decor` chip credit. It happens on the owner's
-first read (`GET /api/tycoon`, and every action's response, a `commitCoins` unit): that read carries
+first read (`GET /api/tycoon`, and every action's response, a coin unit): that read carries
 `decorRefund` (the chips) so the page can say why income dipped until specials are placed, and GET carries a
 star change the read reported (`stars`). A gem skip can't finish a Decor level (the skip is handed back). The guards, in
 the same BEGIN IMMEDIATE transaction: a conditional update that drops `decor` from `casino_profiles.upgrades`
@@ -290,12 +290,12 @@ body or spot (`A game under construction can't be put away`), 404 `You have not 
 decoration is not yours`. Owner reads (`GET /api/tycoon`) carry `placements` (every game on the floor, home spots resolved),
 `storedGames` (put away) and `decor` (all owned); visits carry `games` and `placements` (on the floor only), `decorations` (placed only) and `building` (games under their
 first construction, which already take their tiles). The floor socket walks the same layout and reads it
-again as soon as something is built, placed or bought (`onFloorChange`).
+again as soon as something is built, placed or bought (`OnFloorChange`).
 
 ### Coins in: the cashier cage (visitor tiers)
 
-The cage fills with **coins** from the guests on the floor. The model is `shared/visitors.ts` (the same code on
-the server, the client and in the simulation); `server/utils/tycoon.ts` runs it.
+The cage fills with **coins** from the guests on the floor. The model is `shared/visitors.ts` (the client and
+the simulation) and `backend/internal/rules/visitors.go` (the server, tested to give the same floor).
 
 **Seats.** Every built game has seats (2-5 by kind, +1 per level). Guests spread over the seats; a guest at a
 game spends ×1 / 1.02 / 1.04 / 1.06 / 1.08 by its level. A game earns by its seats: Pegfall (3 seats) brings
@@ -437,7 +437,7 @@ against a 1.46 million catalog) would leave the chip economy.
   to hours late (level 4 at least an hour, level 5 at least three; at most 9 hours per construction). A
   construction applies when its timer runs out, on the next read or action.
 
-### Rakeback (`shared/rakeback.ts`, `server/utils/rakeback.ts`)
+### Rakeback (`shared/rakeback.ts`, `backend/internal/app/rakeback.go`)
 
 Every **settled** stake pays `RAKEBACK` = 1% of itself as **coins into a cage** (`rakebackOf`:
 `payFor(stake, 0.01)`, rounded down to 0.0001; a stake that rounds to 0 pays nothing). It goes into one of two
@@ -505,7 +505,7 @@ the multiplier. A spin pays 30% of the time and gives the bet back 1 in 7. A ful
 53× the bet; the bonus (3+ lanterns, the Glitterdeep) comes 1 in 157 and averages 53×. Buys: Full dig 57×, the Glitterdeep
 36×. Cap 5,000×. `bun scripts/fireinthehole-rtp.ts` prints all of it.
 
-### The World Tour (`shared/legacy.ts`, `server/utils/legacy.ts`)
+### The World Tour (`shared/legacy.ts`, `backend/internal/app/legacy.go`)
 
 Prestige. When **everything** is built (`progressOf` = 1, nothing under construction) the owner can sell the
 casino and open one in another city. The building starts over from the Backroom; every city deals other rules.
@@ -560,7 +560,7 @@ any order, so at most three (`MAX_BUILDERS`, `builderCount`):
 purchase checks the gem builder itself, never the total, so the Crew can't use it up and it can't be bought
 twice; a second purchase that settles anyway (left pending from before) is refunded.
 
-### Daily missions (`shared/missions.ts`, `server/utils/missions.ts`)
+### Daily missions (`shared/missions.ts`, `backend/internal/app/missions.go`)
 
 Three missions a player per Amsterdam day, drawn on the day's first read or event: one to play (20 rounds,
 3 slot wins, a 5× win, 5 live-table hands), one for the casino (collect the cage twice, start a build, run a
@@ -648,7 +648,7 @@ Laurel 750,000 (a maxed casino wins 100-200k chips a day, so the dearest are day
 4,800 / 7,200), Ice Palace 35,000 (mid game), Vegas Gold 150,000 and Cosmic 500,000 (late and end game);
 Royal, Midnight and Jade Temple gems (40 / 60 / 150). A chip buy is a chip sink. Owning every cosmetic sold
 for chips is a star goal (`all-cosmetics`; gem-only ones never count). Bought once, owned for good; equipping is free (a skin goes on any owned zone). Chip buys are one
-`coinTransaction`: the `casino_cosmetics` insert (primary key = the double-buy guard) and the chip debit;
+coin unit: the `casino_cosmetics` insert (primary key = the double-buy guard) and the chip debit;
 gem buys use the gem flow
 (item `cosmetic`). Visitors see the owner's look and zone skins; nobody sees what anyone owns.
 

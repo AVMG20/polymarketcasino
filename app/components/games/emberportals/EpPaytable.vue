@@ -170,7 +170,7 @@ const pct = (v: number) => `${(v * 100).toFixed(1)}%`
                     Extra chance
                   </p>
                   <p>
-                    Turn it on to bet {{ EP_ANTE_COST }}× ({{ formatNumber(bet * EP_ANTE_COST) }} a spin). Scatters land more often: free spins about 1 in {{ EP_STATS.anteFreeSpinsOdds }} spins. RTP {{ pct(EP_STATS.anteRtp) }}.
+                    Turn it on to bet {{ formatNumber(EP_ANTE_COST, false) }}× ({{ formatNumber(bet * EP_ANTE_COST) }} a spin). Scatters land more often: free spins about 1 in {{ EP_STATS.anteFreeSpinsOdds }} spins. RTP {{ pct(EP_STATS.anteRtp) }}.
                   </p>
                 </div>
               </div>

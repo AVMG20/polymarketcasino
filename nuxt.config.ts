@@ -39,15 +39,13 @@ export default defineNuxtConfig({
 
     compatibilityDate: '2025-01-15',
 
+    // Only the client: the backend is the Go server in backend/, which serves this
+    // build and hands pages to `nuxt dev` in development (scripts/dev.ts).
     nitro: {
-        preset: 'bun',
         logLevel: 2,
-        // The live tables talk over WebSockets (server/api/tables/[slug]/ws.ts).
-        experimental: { websocket: true },
-        // bun:sqlite is a Bun builtin; never try to bundle it.
-        externals: { external: ['bun:sqlite'] },
-        // Tests and scripts exercise server and shared code, so they typecheck
-        // with the server project (Nitro globals, bun types).
+        // .br and .gz next to every script and stylesheet: the Go server picks one.
+        compressPublicAssets: { brotli: true, gzip: true },
+        // Tests and scripts run on Bun; they typecheck with the server project.
         typescript: {
             tsConfig: {
                 include: ['../test/**/*', '../scripts/**/*'],

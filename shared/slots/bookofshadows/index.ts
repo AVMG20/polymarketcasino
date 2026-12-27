@@ -25,9 +25,9 @@ export const BOS_MAX_WIN = 20_000
 
 /**
  * A feature buy costs this many bets and starts the free spins for sure.
- * Old site 56.5; bespoke slots' buy costs are whole multiples of the bet.
+ * A whole multiple of the bet.
  */
-export const BOS_BUY_COST = 56
+export const BOS_BUY_COST = 58
 
 export const BONUS_TRIGGER_COUNT = 3
 export const BONUS_SPINS = 10
@@ -57,8 +57,7 @@ const NO_BOOK_WEIGHTS: Readonly<Record<Exclude<ReelSymbol, 'book'>, number>> = (
 
 /**
  * × bet for a connected run of [3, 4, 5] reels. One table for base and free spins.
- * RTP retune: bonuswild was [4.6, 14, 42] on the old site (paid spins ~96.8% → ~95.5%,
- * the buy ~98% → ~97%; scripts/bookofshadows-rtp.ts).
+ * bonuswild is the RTP knob: paid spins 97.7%, the buy 96.8%.
  */
 export const PAYTABLE: Readonly<Record<SlotSymbol, readonly [number, number, number]>> = {
     ten: [0.18, 0.45, 0.9],
@@ -71,7 +70,7 @@ export const PAYTABLE: Readonly<Record<SlotSymbol, readonly [number, number, num
     scythe: [0.9, 2.2, 5.3],
     hood: [1.1, 3, 8],
     book: [1.2, 3.6, 12],
-    bonuswild: [4.4, 13.4, 40]
+    bonuswild: [4.7, 14.3, 43]
 }
 
 export interface BonusTier {

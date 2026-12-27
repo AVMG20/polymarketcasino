@@ -40,9 +40,11 @@ const props = withDefaults(defineProps<{
     players?: number
     feed: TableFeedItem[]
     scoreboard: ScoreEntry[]
+    /** You in your seat, and how your session goes. */
+    me?: { name: string, image: string | null, net: number, streak: number } | null
     /** Sends a chat line; returns whether it went out. */
     sendChat: (text: string) => boolean
-}>(), { tone: '', focus: 'table', thud: 0, players: 0 })
+}>(), { tone: '', me: null, focus: 'table', thud: 0, players: 0 })
 const emit = defineEmits<{ leave: [], sit: [seat: number], build: [], stage: [stage: TableStage | null], change: [], view: [view: ViewName] }>()
 
 const sound = useTableSound()
@@ -144,7 +146,7 @@ function sit(seat: number) {
     </template>
 
     <div ref="anchor" class="-mt-3 h-0" />
-    <div class="lt-table lt-room" :class="[`lt-${slug}`, { beside }]" :style="{ top: `${top}px` }">
+    <div class="lt-table lt-room" :class="[`lt-${slug}`, { beside, chatting: drawer }]" :style="{ top: `${top}px` }">
       <div ref="lens" class="lt-view">
         <LiveTableScene v-slot="scene" :slug="slug" :covered="covered" :focus="focus" @stage="s => $emit('stage', s)" @change="$emit('change')" @view="v => $emit('view', v)">
           <Transition name="lt-say" mode="out-in">
@@ -183,9 +185,19 @@ function sit(seat: number) {
             </div>
           </template>
           <template v-else>
-            <div class="lt-prompt" :class="tone" aria-live="polite">
+            <div class="lt-prompt" :class="tone">
               <LiveTableRing :clock="clock" />
-              <p class="txt">{{ prompt }}</p>
+              <div class="you">
+                <p class="txt" aria-live="polite">{{ prompt }}</p>
+                <div v-if="me" class="lt-me" :title="`${me.name}: what this session won or lost`">
+                  <span class="av"><TableAvatar :name="me.name" :image="me.image" :size="30" /></span>
+                  <span class="who">
+                    <span class="nm">{{ me.name }}</span>
+                    <span :key="me.net" class="net" :class="me.net > 0 ? 'up' : me.net < 0 ? 'down' : ''">{{ me.net === 0 ? 'Even' : `${me.net > 0 ? '+' : '−'}${formatCoins(Math.abs(me.net))}` }}</span>
+                  </span>
+                  <LiveTableStreakMedal v-if="me.streak >= 2" :streak="me.streak" :size="34" class="medal" />
+                </div>
+              </div>
               <!-- The game bar has no room for it on a phone. -->
               <span v-if="embed && tone !== 'turn'" class="lt-purse" title="Your coins and chips"><CasinoCoinIcon class="size-4" />{{ formatCoins(session.coins.value, session.coins.value >= 100_000) }}<CasinoChipIcon class="ml-1 size-4" />{{ formatCoins(tycoon.chips.value, tycoon.chips.value >= 100_000) }}</span>
               <slot name="tools" />
@@ -224,7 +236,7 @@ function sit(seat: number) {
       <slot name="rules" />
       <p class="text-muted-foreground">
         A live table: up to five players share each round. Bets on the layout are taken when betting closes (from your coins first, then your chips) and held until the hand settles; every win pays chips.
-        If you drop out mid-hand, the clock plays for you (stand or fold) and the hand still settles; if the casino restarts mid-hand, every bet comes back.
+        The first bet starts the clock; skip a round and you keep your seat. If you drop out mid-hand, the clock plays for you (stand or fold) and the hand still settles; if the casino restarts mid-hand, every bet comes back.
       </p>
     </template>
   </GameFrame>
