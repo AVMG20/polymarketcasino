@@ -4,7 +4,7 @@
 import { LoaderCircleIcon } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
 import { costFor } from '#shared/money'
-import { FITH_BUY_COST, type FireBuy, type FireGrid, type FireInTheHoleOutcome } from '#shared/slots/fireinthehole'
+import { FITH_BUY_COST, type FireBonus, type FireBuy, type FireGrid, type FireInTheHoleOutcome } from '#shared/slots/fireinthehole'
 import FithBuy from '~/components/games/fireinthehole/FithBuy.vue'
 import FithConsole from '~/components/games/fireinthehole/FithConsole.vue'
 import FithInfo from '~/components/games/fireinthehole/FithInfo.vue'
@@ -17,6 +17,7 @@ import type { FithShow } from '~/utils/slots/fireinthehole-show'
 import type { FithStage } from '~/utils/slots/fireinthehole-stage'
 import type { SlotAutoSettings } from '~/utils/slots/slot-controls'
 import { FIRE_BAR_THEME } from '~/utils/slots/slot-themes'
+import { turboPace } from '~/utils/slots/turbo-pace'
 
 const info = findGame('fireinthehole')!
 useHead({ title: info.name })
@@ -104,7 +105,9 @@ let lastGrid: FireGrid = [['ruby', 'quartz', 'sapphire'], ['emerald', 'amethyst'
 const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const amount = (multiple: number) => formatNumber(multiple * bet.value < 1000 ? multiple * bet.value : Math.floor(multiple * bet.value))
-const pace = () => (turbo.value ? 1.9 : 1)
+const timing = turboPace(() => turbo.value, calm)
+/** The shaft goes off in chains: with turbo it needs a bit more time than the falling gems. */
+const pace = () => timing.rate(phase.value === 'showing' ? 1.45 : undefined)
 /** Back to normal speed after a hurried part. */
 function calm() {
     if (stage) stage.clock.rate = pace()
@@ -260,24 +263,26 @@ async function present(result: FireInTheHoleOutcome, payout: number) {
     phase.value = 'showing'
     calm()
     if (result.thrown) await dig!.shout(result)
-    await dig!.play(result, turbo.value || autoplay.active)
+    await dig!.play(result, autoplay.active && !turbo.value)
     calm()
     digWin = Math.min(payout, result.baseWin * bet.value)
     if (result.baseWin > 0) {
         s.clock.cancel(meter)
         win.value = digWin
     }
-    await show!.celebrate(digWin, result.baseWin, format, autoplay.active)
-    if (!result.bonus) return
+    await timing.moment(() => show!.celebrate(digWin, result.baseWin, format, autoplay.active))
+    if (result.bonus) await timing.moment(() => playDeep(result, result.bonus!, payout))
+}
 
-    calm()
+async function playDeep(result: FireInTheHoleOutcome, bonus: FireBonus, payout: number) {
+    const s = stage!
     autoplay.bonusHit()
     sound.duck(0.3)
-    await deep!.enter(result.bonus, result.lanterns)
+    await deep!.enter(bonus, result.lanterns)
     sound.setMusic('deep')
     sound.duck(1, 0.6)
     calm()
-    await deep!.play(result.bonus)
+    await deep!.play(bonus)
     calm()
     sound.duck(0.25)
     const won = payout - digWin

@@ -56,7 +56,7 @@ function itemLabel(item: TphDiveItem, ateDonut = false): string {
     }
 }
 
-const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms * (props.turbo ? 0.5 : 1) * (fast.value ? 0.4 : 1)))
+const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms * (props.turbo ? 0.75 : 1) * (fast.value ? 0.4 : 1)))
 
 function cashTier(value: number) {
     return value >= 50 ? 4 : value >= 25 ? 3 : value >= 10 ? 2 : value >= 5 ? 1 : 0
@@ -159,7 +159,7 @@ function scheduleAuto() {
         // Cosmetic: which can gets opened doesn't change what comes out.
         const i = closed[Math.floor(Math.random() * closed.length)]
         if (i !== undefined) void open(i)
-    }, (props.turbo ? 380 : 750) * (fast.value ? 0.4 : 1))
+    }, (props.turbo ? 560 : 750) * (fast.value ? 0.4 : 1))
 }
 
 function toggleAuto() {

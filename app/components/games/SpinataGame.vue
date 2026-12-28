@@ -20,6 +20,7 @@ import type { SlotAutoSettings } from '~/utils/slots/slot-controls'
 import { SPINATA_BAR_THEME } from '~/utils/slots/slot-themes'
 import type { SpinataShow } from '~/utils/slots/spinata-show'
 import type { SpinataStage } from '~/utils/slots/spinata-stage'
+import { turboPace } from '~/utils/slots/turbo-pace'
 
 const info = findGame('spinata')!
 useHead({ title: info.name })
@@ -136,7 +137,8 @@ let destroyed = false
 let lastGrid: SpinSymbol[][] = [['ace', 'sombrero', 'ten'], ['maracas', 'king', 'cactus'], ['flower', 'wild', 'queen'], ['jack', 'cactus', 'ace'], ['scatter', 'maracas', 'bonus']]
 const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const pace = () => (turbo.value ? 1.9 : 1)
+const timing = turboPace(() => turbo.value, calm)
+const pace = () => timing.rate()
 
 async function build() {
     try {
@@ -307,7 +309,7 @@ async function payLines(lines: LineWin[], grid: SpinSymbol[][], amount: number, 
 
 async function celebrate(amount: number, multiple: number) {
     message.value = ''
-    await show!.celebrate(amount, multiple, format, autoplay.active)
+    await timing.moment(() => show!.celebrate(amount, multiple, format, autoplay.active))
     stage?.candy.clear()
     calm()
 }
@@ -335,7 +337,7 @@ async function present(result: SpinataResult, payout: number) {
         const prize = Math.min(result.bonusPrizePayout, payout - paid)
         // The candy lies where the words were.
         message.value = ''
-        await show!.prize(prize, prize / betAmount, format, turbo.value || autoplay.active)
+        await timing.moment(() => show!.prize(prize, prize / betAmount, format, autoplay.active && !turbo.value))
         calm()
         await countTo(add(prize), 400)
     }
@@ -349,7 +351,7 @@ async function present(result: SpinataResult, payout: number) {
     message.value = `${result.scatterCount} stars · ${formatNumber(stars)}`
     void countTo(add(stars), 500)
     await wait(900)
-    await playFiesta(result, payout, paid)
+    await timing.moment(() => playFiesta(result, payout, paid))
 }
 
 async function playFiesta(result: SpinataResult, payout: number, paid: number) {
@@ -409,7 +411,7 @@ async function playFiesta(result: SpinataResult, payout: number, paid: number) {
                 void countTo(Math.min(payout, paid + sum), 300)
             })))
         }
-        await wait(turbo.value ? 120 : 340)
+        await wait(340)
     }
 
     calm()

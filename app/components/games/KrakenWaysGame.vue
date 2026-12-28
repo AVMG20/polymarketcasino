@@ -169,9 +169,13 @@ function rest() {
     stage?.say(IDLE_LINES[idleLine++ % IDLE_LINES.length]!)
 }
 
+/** In the deep turbo only runs the clock a little faster: these are the spins a player waited for. */
+let diving = false
+const brisk = () => turbo.value && !diving
+
 /** Base speed of the reveal; `hurry` is a press of the button mid-spin. */
 function pace(hurry = false) {
-    stage?.pace.setSpeed(hurry ? 5 : turbo.value ? 1.7 : 1)
+    stage?.pace.setSpeed(hurry ? 5 : !turbo.value ? 1 : diving ? 1.4 : 1.7)
 }
 
 function toggleTurbo() {
@@ -215,7 +219,7 @@ function addWin(value: number) {
 
 /** One spin on the board, from landing to the last tumble. */
 async function reveal(s: KwStage, spinResult: KrakenSpin, dive: KwDive | null, tumbles: number): Promise<number> {
-    const fast = turbo.value
+    const fast = brisk()
     const base = dive === null
     if (base) s.setMultiplier(spinResult.multiplier, false)
     await s.land(spinResult.board, { turbo: fast, tease: base })
@@ -278,8 +282,8 @@ async function playDeep(s: KwStage, deep: KrakenDeep, midnight: boolean) {
             waiting.value = false
         }
         dive.setSpins(Math.max(0, --left))
-        s.startSpin(turbo.value)
-        await s.pace.wait(turbo.value ? 0.2 : 0.4)
+        s.startSpin(false)
+        await s.pace.wait(0.4)
         tumbles = await reveal(s, spinResult, dive, tumbles)
         for (const index of spinResult.marks ?? []) {
             const mark = KW_MARKS[index]!
@@ -302,7 +306,7 @@ async function playDeep(s: KwStage, deep: KrakenDeep, midnight: boolean) {
             await kwBanner(s, mark.id, 1.7, `${formatNumber(mark.metres, false)} m\n${line}`)
         }
         if (spinResult.locks?.length) dive.lock(spinResult.locks)
-        await s.pace.wait(turbo.value ? 0.1 : 0.3)
+        await s.pace.wait(0.3)
     }
     waiting.value = true
     pace()
@@ -368,6 +372,8 @@ async function play(buy?: KrakenBuy) {
         await reveal(s, result.base, null, 0)
         if (result.deep) {
             autoplay.bonusHit()
+            diving = true
+            pace()
             await playDeep(s, result.deep, buy === 'midnight')
         }
         if (data.payout > 0) {
@@ -384,6 +390,7 @@ async function play(buy?: KrakenBuy) {
         s.view.alpha = 1
         s.setBoard(IDLE_BOARD)
     }
+    diving = false
     setBalance(data.balance)
     winMeter.value = data.payout
     playing.value = waiting.value = hurried.value = false

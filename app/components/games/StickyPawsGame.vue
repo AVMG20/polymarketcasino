@@ -4,7 +4,7 @@
 import { LoaderCircleIcon } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
 import { costFor } from '#shared/money'
-import { SP_BUY_COST, SP_SPINS, type PawBuy, type PawGrid, type StickyPawsOutcome } from '#shared/slots/stickypaws'
+import { SP_BUY_COST, SP_SPINS, type PawBuy, type PawFeature, type PawGrid, type StickyPawsOutcome } from '#shared/slots/stickypaws'
 import InkBuy from '~/components/games/ink/InkBuy.vue'
 import InkConsole from '~/components/games/ink/InkConsole.vue'
 import PawInfo from '~/components/games/stickypaws/PawInfo.vue'
@@ -15,6 +15,7 @@ import type { SlotAutoSettings } from '~/utils/slots/slot-controls'
 import { PAWS_BAR_THEME } from '~/utils/slots/slot-themes'
 import type { PawShow } from '~/utils/slots/stickypaws-show'
 import type { PawStage } from '~/utils/slots/stickypaws-stage'
+import { turboPace } from '~/utils/slots/turbo-pace'
 
 const info = findGame('stickypaws')!
 useHead({ title: info.name })
@@ -109,7 +110,8 @@ let lastGrid: PawGrid = [
 const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const amount = (multiple: number) => formatNumber(multiple * bet.value < 1000 ? multiple * bet.value : Math.floor(multiple * bet.value))
-const pace = () => (turbo.value ? 1.9 : 1)
+const timing = turboPace(() => turbo.value, calm)
+const pace = () => timing.rate()
 /** Back to normal speed after a hurried part. */
 function calm() {
     if (stage) stage.clock.rate = pace()
@@ -249,7 +251,6 @@ async function spin(buy?: PawBuy) {
 }
 
 async function present(result: StickyPawsOutcome, payout: number) {
-    const s = stage!
     const { spin: first, feature } = result
     lastGrid = first.steps.at(-1)?.grid ?? first.grid
     const fast = turbo.value || autoplay.active
@@ -259,13 +260,14 @@ async function present(result: StickyPawsOutcome, payout: number) {
     await show!.play(first, fast)
     calm()
     const base = Math.min(payout, result.baseWin * bet.value)
-    if (!feature) return show!.celebrate(payout, result.baseWin, format, autoplay.active)
+    await timing.moment(() => show!.celebrate(feature ? base : payout, result.baseWin, format, autoplay.active))
+    if (feature) await timing.moment(() => playFeature(feature, first.sirens, payout, base))
+}
 
-    await show!.celebrate(base, result.baseWin, format, autoplay.active)
-    calm()
+async function playFeature(feature: PawFeature, sirens: readonly number[], payout: number, base: number) {
     autoplay.bonusHit()
     sound.duck(0.25)
-    await show!.feature(feature, first.sirens, fast, () => {
+    await show!.feature(feature, sirens, autoplay.active && !turbo.value, () => {
         sound.setMusic(feature.kind)
         sound.duck(1, 0.6)
     })
@@ -273,7 +275,7 @@ async function present(result: StickyPawsOutcome, payout: number) {
     sound.duck(0.25)
     const won = payout - base
     await show!.celebrate(won, won / bet.value, format, autoplay.active)
-    s.clock.cancel(meter)
+    stage!.clock.cancel(meter)
     win.value = payout
     await show!.home(lastGrid, () => {
         sound.setMusic('street')

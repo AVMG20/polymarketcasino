@@ -18,6 +18,7 @@ import type { PigShow } from '~/utils/slots/piggyriot-show'
 import type { PigMemory, PigStage } from '~/utils/slots/piggyriot-stage'
 import { PIGGY_BAR_THEME } from '~/utils/slots/slot-themes'
 import type { SlotAutoSettings } from '~/utils/slots/slot-controls'
+import { turboPace } from '~/utils/slots/turbo-pace'
 
 const info = findGame('piggyriot')!
 useHead({ title: info.name })
@@ -156,7 +157,8 @@ let destroyed = false
 let lastGrid: PigSymbol[][] = [['king', 'red', 'apple'], ['vault', 'wild', 'queen'], ['mallet', 'blue', 'sack'], ['ace', 'apple', 'jack'], ['sack', 'gold', 'vault']]
 const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const pace = () => (turbo.value ? 1.9 : 1)
+const timing = turboPace(() => turbo.value, calm)
+const pace = () => timing.rate()
 
 async function build() {
     try {
@@ -355,7 +357,7 @@ async function present(result: PiggyRiotResult, payout: number, buy?: PigBuy) {
         void countTo(base, big ? 800 : 450)
         if (big) s.cheer(1100)
         await wait(big ? 1000 : autoplay.active || special ? 620 : 480)
-        if (isBigWin(result.baseWin)) await show!.celebrate(base, result.baseWin, format, autoplay.active)
+        if (isBigWin(result.baseWin)) await timing.moment(() => show!.celebrate(base, result.baseWin, format, autoplay.active))
     }
 
     if (scare) {
@@ -371,9 +373,14 @@ async function present(result: PiggyRiotResult, payout: number, buy?: PigBuy) {
     }
 
     await feeding
+    await timing.moment(() => playHold(result, result.bonus!, bursting, payout, buy))
+}
+
+async function playHold(result: PiggyRiotResult, bonus: NonNullable<PiggyRiotResult['bonus']>, bursting: PiggyRiotResult['coins'], payout: number, buy?: PigBuy) {
+    const s = stage!
     autoplay.bonusHit()
     broken = []
-    holdFrom = Math.min(amount(result.baseWin), payout)
+    holdFrom = Math.min(result.baseWin * bet.value, payout)
     sound.duck(0.3)
     message.value = ''
     for (const [i, coin] of bursting.entries()) {
@@ -399,7 +406,7 @@ async function present(result: PiggyRiotResult, payout: number, buy?: PigBuy) {
     sound.setMusic('riot')
     sound.duck(1, 0.6)
     calm()
-    await hold!.play(result.bonus, result.coins.map(({ col, row }) => ({ col, row: PIG_ROWS - 1 - row })))
+    await hold!.play(bonus, result.coins.map(({ col, row }) => ({ col, row: PIG_ROWS - 1 - row })))
     calm()
     sound.duck(0.25)
     const won = payout - holdFrom

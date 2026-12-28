@@ -680,7 +680,7 @@ export function kwBigWin(s: KwStage, amount: number, bet: number, max: boolean, 
         void setTier(top)
         gsap.fromTo(number.scale, { x: 1.35, y: 1.35 }, { x: 1, y: 1, duration: 0.6, ease: 'elastic.out(1,.45)' })
         s.hooks.sound('landed')
-        closing = gsap.delayedCall(turbo ? 1.4 : 2.6, close)
+        closing = gsap.delayedCall(turbo ? 1.9 : 2.6, close)
     }
     let closing: gsap.core.Tween | null = null
 
@@ -706,7 +706,7 @@ export function kwBigWin(s: KwStage, amount: number, bet: number, max: boolean, 
 
     gsap.to(layer, { alpha: 1, duration: 0.25 })
     void setTier(0)
-    const seconds = KW_WIN_TIERS[top]!.seconds * (turbo ? 0.6 : 1)
+    const seconds = KW_WIN_TIERS[top]!.seconds * (turbo ? 0.75 : 1)
     let beat = 0
     const tween = gsap.to(level, {
         v: 1, duration: seconds, ease: 'power1.inOut', onUpdate: () => {

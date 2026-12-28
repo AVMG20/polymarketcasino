@@ -99,7 +99,7 @@ function show(options: { amount: number, bet: number, title?: string, note?: str
     tier.value = -1
     done.value = false
     open.value = true
-    duration = (last < 0 ? 1500 : 2600 + last * 1700) * (options.fast ? 0.55 : 1)
+    duration = (last < 0 ? 1500 : 2600 + last * 1700) * (options.fast ? 0.75 : 1)
     from = performance.now() + 180
     raf = requestAnimationFrame(step)
     return new Promise(resolve => (finished = resolve))

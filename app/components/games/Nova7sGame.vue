@@ -91,12 +91,16 @@ const buys = computed<SlotBuyOption[]>(() => [
 
 // ── waiting, and hurrying ──────────────────────────────────────────────────
 let hurry = false
+/** The wheel and the Nova Spins: turbo only takes half of its hurry there, they are what a player waits for. */
+let moment = false
+/** A time or factor for now: `slow` normally, `fast` with turbo. */
+const pick = (slow: number, fast: number) => (!turbo.value ? slow : moment ? (slow + fast) / 2 : fast)
 const forever = new Promise<never>(() => {})
 let waiters: (() => void)[] = []
 
 function wait(ms: number): Promise<void> {
     if (gone) return forever
-    const time = hurry ? Math.min(ms, 40) : turbo.value ? ms * 0.55 : ms
+    const time = hurry ? Math.min(ms, 40) : ms * pick(1, 0.55)
     return new Promise((resolve) => {
         const timer = setTimeout(end, time)
         function end() {
@@ -123,7 +127,7 @@ function count(to: number, ms: number, sign?: (value: number) => void): Promise<
     cancelAnimationFrame(counting)
     const from = winShown.value
     const start = performance.now()
-    const time = hurry || turbo.value ? Math.min(ms, 260) : ms
+    const time = hurry ? Math.min(ms, 260) : pick(ms, Math.min(ms, 260))
     return new Promise((resolve) => {
         const step = (now: number) => {
             if (gone) return
@@ -222,13 +226,13 @@ function promising(line: readonly NovaSymbol[]): boolean {
 async function landReels(spin: NovaSpin, strips: readonly (readonly NovaSymbol[])[], welded = false) {
     const s = stage!
     phase.value = 'reels'
-    await wait(Math.max(0, (turbo.value ? 260 : 820) - (performance.now() - reelsAt)))
+    await wait(Math.max(0, pick(820, 260) - (performance.now() - reelsAt)))
     const seen = spin.stops.map((stop, reel) => stripAt(strips[reel]!, stop, spin.nudges[reel]!))
     // The BONUS comes past the window just before the stop.
     const bonusNear = strips === NOVA_STRIPS && [0, 1, 2, 3, 4].some(k => stripAt(strips[2]!, spin.stops[2]!, k) === 'bonus')
     for (let reel = 0; reel < 3; reel++) {
         if (welded && reel === 1) continue
-        const crawl = reel === 2 && !hurry && (promising(seen) || bonusNear) ? (turbo.value ? 0.9 : 2) : 0
+        const crawl = reel === 2 && !hurry && (promising(seen) || bonusNear) ? pick(2, 0.9) : 0
         if (crawl) {
             s.lean(1.12, crawl)
             s.setLights('dark')
@@ -255,7 +259,7 @@ async function landReels(spin: NovaSpin, strips: readonly (readonly NovaSymbol[]
             s.setLights(strips === NOVA_STRIPS ? 'spin' : 'feature')
             sound.duck(1)
         }
-        if (reel < 2) await wait(turbo.value ? 60 : reel === 1 && promising(seen) ? 420 : 250)
+        if (reel < 2) await wait(pick(reel === 1 && promising(seen) ? 420 : 250, 60))
     }
     sound.setReels(0)
     for (let reel = 0; reel < 3; reel++) if (spin.nudges[reel]) await nudge(reel, spin.stops[reel]! + spin.nudges[reel]!)
@@ -298,8 +302,8 @@ async function presentLine(line: readonly NovaSymbol[], pay: NovaLinePay, total:
         if (novas.length > 1 || pay.pay * scale >= 2) {
             sound.play('multiply', { power: novas.length - 1 })
             const slam = novas.length > 1
-            if (slam) setTimeout(() => !gone && sound.play('slam'), hurry ? 200 : turbo.value ? 440 : 660)
-            await s.fuse(novas, hurry ? 0.3 : turbo.value ? 0.6 : 0.9)
+            if (slam) setTimeout(() => !gone && sound.play('slam'), hurry ? 200 : pick(660, 440))
+            await s.fuse(novas, hurry ? 0.3 : pick(0.9, 0.6))
         }
     }
     sound.play(size >= 10 ? 'win-high' : size >= 3 ? 'win-mid' : 'win-low')
@@ -355,7 +359,7 @@ async function presentSpin(spin: NovaSpin, before: number, scale: number, strips
     const arcs = setInterval(() => sound.play('arc', { gain: 0.6 }), 170)
     await wait(560)
     phase.value = 'reels'
-    const crawl = hurry ? 0 : turbo.value ? 0.6 : 1.35
+    const crawl = hurry ? 0 : pick(1.35, 0.6)
     if (crawl) sound.play('crawl', { power: crawl })
     await new Promise<void>((resolve) => {
         s.drums[after.reel]!.land(after.stop, crawl, () => {
@@ -425,7 +429,7 @@ async function playWheel(wheel: NovaWheel, before: number): Promise<number> {
     s.shock(REEL_XS[2]!, 0, 40, 0.9)
     await wait(1100)
     // The lift.
-    const ride = turbo.value ? 1.1 : 2.3
+    const ride = pick(2.3, 1.1)
     sound.play('lift', { power: ride })
     sound.setTrack('wheel')
     s.setLights('wheel')
@@ -449,7 +453,7 @@ async function playWheel(wheel: NovaWheel, before: number): Promise<number> {
         else announce(['Outer ring', 'Middle ring', 'Inner ring'][spin.ring]!)
         const wedges = NOVA_WHEEL[spin.ring]!
         const landed = wedges[spin.wedge]!
-        await s.wheel.spin(spin.wedge, turbo.value ? 2.6 : spin.ring === 2 ? 7.6 : i ? 5.2 : 6.4, turbo.value ? 2 : spin.ring === 2 ? 5 : 4)
+        await s.wheel.spin(spin.wedge, pick(spin.ring === 2 ? 7.6 : i ? 5.2 : 6.4, 2.6), Math.round(pick(spin.ring === 2 ? 5 : 4, 2)))
         sound.setWheel(0)
         s.lean(1, 0.6)
         s.wheel.showWin()
@@ -497,7 +501,7 @@ async function playWheel(wheel: NovaWheel, before: number): Promise<number> {
             await wait(800)
             sound.play('collapse')
             s.rumble(3)
-            const time = turbo.value ? 0.9 : 1.6
+            const time = pick(1.6, 0.9)
             setTimeout(() => {
                 if (gone) return
                 sound.play('expand')
@@ -563,7 +567,7 @@ async function playNovaSpins(feature: NovaFeature, before: number, fromWheel: bo
     const sign = (value: number) => s.setSign({ kind: 'feature', text: formatCoins(value), spin: `${Math.min(at, count)}/${count}`, heat: Math.min(heat, NOVA_MELTDOWN), need: NOVA_MELTDOWN })
     if (fromWheel) {
         sound.play('lift', { power: 1.6 })
-        await s.travel('reels', turbo.value ? 0.9 : 1.7)
+        await s.travel('reels', pick(1.7, 0.9))
     }
     s.clearReels()
     // The room goes dark, the drums run and come back as night.
@@ -712,11 +716,12 @@ async function play(buy?: NovaBuy, byHand = false) {
             s.clearReels()
             await celebrate(data.payout)
         }
+        moment = !!(result.wheel || result.nova)
         if (result.wheel) total += await playWheel(result.wheel, total)
         if (result.nova) total += await playNovaSpins(result.nova, total, !!result.wheel)
         else if (result.wheel) {
             sound.play('lift', { power: 1.5 })
-            await s.travel('reels', turbo.value ? 0.9 : 1.6)
+            await s.travel('reels', pick(1.6, 0.9))
         }
         winShown.value = data.payout
         if (result.capped) announce('Maximum win')
@@ -725,6 +730,7 @@ async function play(buy?: NovaBuy, byHand = false) {
         console.error('[nova7s]', error)
         autoplay.stop()
     } finally {
+        moment = false
         if (!gone) {
             winShown.value = data.payout
             setBalance(data.balance)

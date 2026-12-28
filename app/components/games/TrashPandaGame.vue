@@ -384,8 +384,9 @@ function toggleTurbo() {
 let skipping = false
 const waiters = new Set<() => void>()
 
+/** Turbo halves the waits, but a bonus is what a player waited for: there it only takes a quarter off. */
 function speed() {
-    return turbo.value ? 0.5 : 1
+    return !turbo.value ? 1 : phase.value === 'bonus' ? 0.75 : 0.5
 }
 
 function delay(ms: number): Promise<void> {
@@ -569,7 +570,7 @@ function anticipationReels(grid: TphSymbol[][], diveAllowed: boolean): number[] 
 
 /** Stop-delay timing for the current speed; turbo is faster but still teases. */
 function teaseTiming() {
-    return turbo.value ? { step: 0, tease: 750 } : { step: 150, tease: 1300 }
+    return turbo.value ? phase.value === 'bonus' ? { step: 75, tease: 1000 } : { step: 0, tease: 750 } : { step: 150, tease: 1300 }
 }
 
 /** Queue the landing order: plain reels together, each teased reel on its own beat. */
@@ -801,7 +802,7 @@ async function showBigWin(amount: number, multiple: number, base = 0) {
     sound.play('tier-up', 0)
     fx.ring(APP_W / 2, APP_H / 2, 0xffc531, 380, 0.8, 10)
 
-    const seconds = (2.2 + top * 1.4) * (turbo.value ? 0.6 : 1)
+    const seconds = (2.2 + top * 1.4) * (turbo.value ? 0.75 : 1)
     // The meter may already show the feature's running total; never let the
     // count-up drag it back down.
     const meterFloor = winMeter.value
@@ -889,7 +890,8 @@ async function spinTo(grid: TphSymbol[][], display: string[][], diveAllowed: boo
     roundGrid = grid
     reelsMoving = true
     sound.startWhir()
-    reelSet.setSpeed(turbo.value ? 'turbo' : 'normal')
+    // Free spins turn at their own pace, turbo or not.
+    reelSet.setSpeed('normal')
     reelSpin = reelSet.spin()
     armSuspense(grid, diveAllowed)
     await delay(120)
