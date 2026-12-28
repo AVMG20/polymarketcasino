@@ -470,11 +470,10 @@ def gatekeeper():
     bolt(.0, .06, 14, .2, mat('#9fe0ff', .3, emit=1.0))
     box(-.42, -.13, 25, .84, .3, 3, stone, .012)
     box(-.45, -.15, 27.6, .9, .34, 1.2, au, .008)
-    # Wings, three rows of feathers a side, open over the gate.
+    # Wings of plain marble, open over the gate.
     for s in (-1, 1):
         for i in range(5):
             taper([(s * .16, -.06, 36 - i * 1.4), (s * (.36 + .05 * (2 - abs(i - 1.4))), -.08, 41 - i * 4.6), (s * (.56 - .035 * i), -.07, 41 - i * 6.4)], [.06, .062, .03], stone)
-        tube([(s * .14, -.02, 38), (s * .34, -.03, 43.4), (s * .57, -.05, 41.4)], .028, au)
     # The head: two great eyes, a frown and a beak of gold.
     blob([(0, .02, 37, .2), (-.09, .06, 38, .17), (.09, .06, 38, .17), (0, .02, 42, .15)], stone, .022)
     for s in (-1, 1):

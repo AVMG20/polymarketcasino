@@ -141,8 +141,6 @@ async function build() {
         if (!made) return art.destroy()
         app = made
         const place = stage = new Stage(app, art, { sound: (name, k, pan) => sound.play(name, k, pan) }, quiet)
-        await place.fetch('day', size.width, size.height - deckHeight())
-        if (destroyed) return
         canvasEl.value.appendChild(app.canvas)
         calm()
         show = new Show(place, { total: total => countTo(total * bet.value), amount, calm, heat: sound.setHeat })
@@ -161,8 +159,6 @@ async function build() {
         tipTimer = setInterval(() => {
             if (phase.value === 'idle' && !autoplay.active && win.value === 0) idleTip()
         }, 6000)
-        // The storm is ready before anyone needs it.
-        void place.fetch('storm').catch(() => {})
     } catch (error) {
         console.error(error)
         failed.value = true

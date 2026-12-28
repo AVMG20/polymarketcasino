@@ -1,10 +1,10 @@
 """
-Aether Gates: the Gatekeeper (a colossal owl of marble and gold), its gate, the symbols, the storm eggs and the sky, modelled in code.
+Aether Gates: the Gatekeeper (a colossal owl of marble and gold), its gate, the symbols, the storm eggs and the clouds, modelled in code.
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P art/blender/slots/aethergates.py -- <job…>
 
-Jobs: `sym[:lyre,scatter…]`, `eggs`, `chick`, `feathers`, `owl[:head,brow]`, `eye`, `arm`, `medallion`, `frame[:wide,slim,lit]`,
-`clouds`, `glyphs`, `titles[:big…]`, `logo` (pieces: run `pack` after them), `parts`, `bg[:day-wide,storm-tall…]`, `cover`, or `all`.
+Jobs: `sym[:crown,scatter…]`, `eggs`, `chick`, `feathers`, `owl[:head,brow]`, `eye`, `arm`, `medallion`, `frame`,
+`shells`, `clouds`, `glyphs`, `titles[:big…]`, `logo` (pieces: run `pack` after them), `parts`, `cover`, or `all`.
 PNG frames go to $AG_TMP (default /tmp/aethergates), finished files to public/slots/aethergates (WebP through cwebp) and the cover to
 public/images/games/aethergates.jpg. Add `quick` for a fast, noisy preview that is not published.
 
@@ -412,9 +412,6 @@ def marble(base='#fbf3e6', vein='#a99a9c', gilt=True, scale=1.0, rough=0.26):
 
 
 def gold(rough=0.2): return mat('#ffb63e', rough, 1.0, bump=0.04, scale=4)
-def old_gold(): return mat('#d98a2a', 0.34, 1.0, bump=0.12, scale=7)
-def silver(): return mat('#dfe8f5', 0.2, 1.0, bump=0.04, scale=4)
-def night(): return mat('#0d1238', 0.22, 0.0, coat=0.6)
 def glow(color='#59c8ff', strength=4.0): return mat(color, 0.4, emit=strength)
 
 
@@ -433,31 +430,6 @@ def enamel(color, deep, rough=0.16):
         b.inputs['Coat Roughness'].default_value = 0.03
         return m
     return cached(('enamel', color, deep, rough), make)
-
-
-def gem(color, deep, light='#ffffff', strength=0.5):
-    """A cut stone: every facet catches its own share of the light inside it."""
-    def make():
-        m, nt, b = principled('gem')
-        geo = nt.nodes.new('ShaderNodeNewGeometry')
-        dot = nt.nodes.new('ShaderNodeVectorMath')
-        dot.operation = 'DOT_PRODUCT'
-        dot.inputs[1].default_value = Vector((-0.55, -0.35, 0.76)).normalized()
-        nt.links.new(geo.outputs['True Normal'], dot.inputs[0])
-        turn = nt.nodes.new('ShaderNodeMath')
-        turn.operation = 'MULTIPLY_ADD'
-        turn.inputs[1].default_value = 0.5
-        turn.inputs[2].default_value = 0.5
-        nt.links.new(dot.outputs['Value'], turn.inputs[0])
-        col = ramp(nt, turn.outputs[0], [(0.2, deep), (0.5, color), (0.66, color), (0.86, light)])
-        nt.links.new(mix(nt, 0.35, col, '#000000'), b.inputs['Base Color'])
-        nt.links.new(col, b.inputs['Emission Color'])
-        b.inputs['Emission Strength'].default_value = strength
-        b.inputs['Roughness'].default_value = 0.05
-        b.inputs['Coat Weight'].default_value = 1
-        b.inputs['Coat Roughness'].default_value = 0.02
-        return m
-    return cached(('gem', color, deep, light, strength), make)
 
 
 def world(stops, strength=1.0):
@@ -519,19 +491,6 @@ def sunlight(k=1.0, s=1.0):
     light(v(0.8, 3.8, 3.4), (0, 0, 0.2), 420 * e, 2.4 * s, (1, 0.86, 0.62))
     light(v(-0.4, -3.4, -3.8), (0, 0, 0), 60 * e, 3 * s, (0.62, 0.66, 1))
     light(v(0.8, -7, 1.6), (0, 0, 0), 240 * e, 6 * s, (1, 0.95, 0.88))
-
-
-def sheet(paths, cols, name, quality=84):
-    cells = [pixels(p) for p in paths]
-    h, w = cells[0].shape[:2]
-    rows = math.ceil(len(cells) / cols)
-    a = np.zeros((rows * h, cols * w, 4), dtype=np.float32)
-    for i, c in enumerate(cells):
-        a[i // cols * h:(i // cols + 1) * h, i % cols * w:(i % cols + 1) * w] = c
-    path = os.path.join(TMP, name + '-sheet.png')
-    write_png(a, path)
-    publish(path, name, quality)
-    return path
 
 
 # ---------------------------------------------------------------- the owl
@@ -663,18 +622,12 @@ EYE = (0.9, -1.3, 0.0)
 SKULL = (1.95, 1.25, 1.42)
 
 
-def dressed(o, m):
-    o.data.materials.clear()
-    o.data.materials.append(m)
-    return o
-
-
 def owl_face():
     """The Gatekeeper's head without what moves: no brows, no irises, no lids."""
     stone = marble()
     ball((0, 0, 0.2), 1, stone, None, (SKULL[0], SKULL[1], 1.2), 96)
     rnd = random.Random(4)
-    small = plume(0.13, root='#7a80b0', barbs=8)
+    small = plume(0.0, root='#a9b0d4', barbs=8)
     base = feather(0.86, 0.66, small, -0.6, cup=0.5, thick=0.04, quill=False)
     kids = list(base.children)
 
@@ -709,8 +662,8 @@ def owl_face():
     for side in (-1, 1):
         ex, ey, ez = EYE[0] * side, EYE[1], EYE[2]
         # The facial disc: three rings of feathers round a gold socket.
-        for r, n, length, width, gild, lift in ((1.0, 26, 0.42, 0.34, 0.3, 0.0), (0.86, 24, 0.36, 0.3, 0.0, -0.1), (0.7, 22, 0.34, 0.26, 0.0, -0.17)):
-            leaf = feather(length, width, plume(gild, root='#6f7ab8', body='#fff4e2', barbs=6) if gild else plume(0.02, root='#8b8fc4', body='#ffe7c2', barbs=6), -0.5, cup=0.5, thick=0.03, quill=gild > 0.3)
+        for r, n, length, width, _gild, lift in ((1.0, 26, 0.42, 0.34, 0.0, 0.0), (0.86, 24, 0.36, 0.3, 0.0, -0.1), (0.7, 22, 0.34, 0.26, 0.0, -0.17)):
+            leaf = feather(length, width, plume(0.0, root='#a4aad6', body='#fff2dc', barbs=6), -0.5, cup=0.5, thick=0.03, quill=False)
             for i in range(n):
                 t = (i + 0.5) / n * math.tau
                 d = Vector((math.cos(t), 0, math.sin(t)))
@@ -719,9 +672,6 @@ def owl_face():
             leaf.location = (0, 60, 0)
         lathe([(0.77, -0.1), (0.79, 0.05), (0.74, 0.13), (0.68, 0.1), (0.655, 0.0), (0.655, -0.3)], gold(), None, (ex, ey - 0.16, ez), FRONT)
         lathe([(0.66, 0.0), (0.4, -0.02), (0.0, -0.03)], mat('#070b2a', 0.4), None, (ex, ey - 0.1, ez), FRONT)
-        for i in range(24):
-            t = i / 24 * math.tau
-            ball((ex + math.cos(t) * 0.73, ey - 0.285, ez + math.sin(t) * 0.73), 0.028, gold(0.12), None, (1, 1, 1), 12)
 
     # The beak: a hooked blade of gold.
     verts, faces, n = [], [], 28
@@ -758,7 +708,7 @@ def owl_face():
             q.location = (side * 0.05, 0.04 + 0.03 * k, 0.24)
             q.rotation_euler = (0, math.pi - side * (0.35 + k * 0.5), 0)
     # A short ruff under the chin: the rest of the owl is behind the gate.
-    ruff = feather(0.62, 0.56, plume(0.14, barbs=7), -0.5, cup=0.5, thick=0.04)
+    ruff = feather(0.62, 0.56, plume(0.0, barbs=7), -0.5, cup=0.5, thick=0.04, quill=False)
     for i in range(7):
         t = i / 3 - 1
         plate_on(copy(ruff), (t * 1.2, -0.85 - 0.35 * (1 - t * t), -0.72 + 0.14 * t * t), (t * 0.6, -0.06, -1), (t * 0.4, -1, 0.15))
@@ -771,7 +721,7 @@ def owl_brow():
     for k in range(7):
         u = k / 6
         length = 1.5 - 0.13 * k
-        q = feather(length, 0.46 - 0.03 * k, plume(0.3 if k % 2 else 0.2, root='#8f94c0', barbs=9), 0.6, curl=-0.1, cup=0.6, thick=0.05)
+        q = feather(length, 0.46 - 0.03 * k, plume(0.0, root='#a4aad6', barbs=9), 0.6, curl=-0.1, cup=0.6, thick=0.05, quill=False)
         q.parent = e
         a = 0.62 + 0.13 * k
         plate_on(q, (0.16 + 0.17 * k, -1.72 + 0.02 * k, 0.40 + 0.035 * k), (math.cos(a) * 0.98, 0.12, math.sin(a)), (0.1, -1, 0.35))
@@ -892,30 +842,13 @@ def job_eye(_):
 
 
 def job_medallion(_):
-    """The seal on the gate that counts the storm: twelve sockets for lamps round a well of night."""
+    """The seal that counts the storm: a gold ring with a groove for its light, round a well of night."""
     K = 170
     reset(130)
     sunlight(0.85, 1.6)
-    lathe([(0.0, -0.04), (0.7, -0.02), (0.72, 0.02)], mat('#0a1040', 0.7, emit=0.25, emit_color='#1a2a8c'), None, (0, 0, 0), FRONT)
-    lathe([(0.70, -0.05), (0.72, 0.14), (0.76, 0.17), (0.8, 0.12), (0.82, 0.04)], gold(), None, (0, 0, 0), FRONT)
-    lathe([(0.81, 0.05), (0.9, 0.075), (0.99, 0.05)], enamel('#2a45d8', '#0b1660'), None, (0, 0, 0), FRONT)
-    lathe([(0.98, 0.04), (1.0, 0.13), (1.06, 0.15), (1.1, 0.08), (1.1, -0.2)], gold(), None, (0, 0, 0), FRONT)
-    for i in range(12):
-        a = (i + 0.5) / 12 * math.tau
-        x, z = math.sin(a) * 0.9, math.cos(a) * 0.9
-        lathe([(0.0, 0.0), (0.055, 0.01), (0.065, 0.04), (0.09, 0.03), (0.1, 0.0)], gold(0.14), None, (x, -0.07, z), FRONT)
-        ball((x, -0.08, z), 0.058, mat('#10204a', 0.1, coat=1), None, (1, 0.6, 1), 20)
-    # Laurel round the rim, open at the top where the chain takes it.
-    leaf = petal(0.36, 0.17, gold(0.24), 0.03, 0.9, curl=0.12)
-    for i in range(22):
-        side = 1 if i % 2 else -1
-        a = math.pi + side * (0.12 + (i // 2) * 0.24)
-        q = leaf.copy()
-        bpy.context.scene.collection.objects.link(q)
-        d = Vector((math.sin(a), 0, math.cos(a)))
-        along_rim = Vector((math.cos(a) * -side, 0, math.sin(a) * side))
-        plate_on(q, d * 1.09 + Vector((0, 0.02, 0)), along_rim * -1 * -1 + d * 0.55, Vector((d.x * 0.3, -1, d.z * 0.3)))
-    leaf.location = (0, 60, 0)
+    lathe([(0.0, -0.04), (0.8, -0.02), (0.82, 0.02)], mat('#0a1040', 0.7, emit=0.2, emit_color='#1a2a8c'), None, (0, 0, 0), FRONT, 160)
+    lathe([(0.80, -0.05), (0.82, 0.10), (0.85, 0.12), (0.88, 0.06), (0.885, 0.0), (0.955, 0.0), (0.96, 0.06), (1.0, 0.13), (1.06, 0.13), (1.1, 0.06), (1.1, -0.2)], gold(), None, (0, 0, 0), FRONT, 160)
+    lathe([(0.88, 0.0), (0.96, 0.0)], mat('#0a1040', 0.6), None, (0, -0.012, 0), FRONT, 160)
     shot('medallion', 3.0, 3.0, K, 'owl', dist=20)
 
 
@@ -940,512 +873,490 @@ def job_arm(_):
         across = Vector((-on.z, 0, on.x))
         size = 0.62 - 0.2 * u
         for v in (0.55, 0.0, -0.55):
-            leaf = petal(size, size * 0.72, gold(0.2) if v > 0 else marble(gilt=False), 0.04, -0.2, curl=0.1, cup=0.5)
+            leaf = petal(size, size * 0.72, marble(gilt=False), 0.04, -0.2, curl=0.1, cup=0.5)
             plate_on(leaf, at + across * v * size * 0.5 + Vector((0, -0.24 + 0.1 * abs(v) - 0.004 * (n - i), 0)), -on * -1 + across * v * 0.7, Vector((across.x * v * 0.8, -1, across.z * v * 0.8)))
-    rail = pipe([(p.x, p.y - 0.2, p.z + 0.2 - 0.06 * (i / 39)) for i, p in enumerate(pts)], 0.075, gold())
-    lathe([(0.0, 0.05), (0.24, 0.04), (0.27, 0.1), (0.34, 0.12), (0.38, 0.05), (0.4, -0.2)], gold(), None, tuple(pts[-1] + Vector((0, -0.2, 0))), FRONT)
-    ball(tuple(pts[-1] + Vector((0, -0.24, 0))), 0.23, enamel('#4db4ff', '#0b2f9c'), None, (1, 0.6, 1))
     shot('arm', 5.2, 3.2, K, 'owl', (1.7, 0.5), dist=24)
-
-
-RUNES = [
-    [[(-1, 1), (0, -1), (1, 1)], [(-0.5, 0), (0.5, 0)]],
-    [[(0, 1), (0, -1)], [(-1, 0.4), (0, 1), (1, 0.4)]],
-    [[(-1, -1), (-1, 1), (1, 0), (-1, 0)]],
-    [[(-1, 1), (1, 1), (-1, -1), (1, -1)]],
-    [[(0, 1), (1, 0), (0, -1), (-1, 0), (0, 1)], [(0, 0.3), (0, -0.3)]]
-]
-#: The gate, in cells round the middle of the board: the hole and where the pillars stand.
-HOLE = (3.06, 2.56)
-PILLAR = 3.44
 
 
 def slab(x0, x1, z0, z1, y0, y1, m, bev=0.04):
     return box(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (x1 - x0, y1 - y0, z1 - z0), m, None, bev)
 
 
-def gate(rune, slim=False):
-    """Two fluted pillars, a lintel and a step round a hole of 6 × 5 cells. `slim` is the one for a phone: thin pillars, no wide step."""
-    stone, gilt = marble(scale=0.8), gold()
-    w, h = HOLE
-    q = 0.56 if slim else 1
-    X = lambda v: math.copysign(3.06 + (abs(v) - 3.06) * q, v)
-    for side in (-1, 1):
-        x = X(PILLAR) * side
-        # Fluted shaft.
-        verts, faces, n, rows = [], [], 96, 24
-        for r in range(rows + 1):
-            u = r / rows
-            rad = 0.335 + 0.02 * math.sin(math.pi * u)
-            for i in range(n):
-                t = i / n * math.tau
-                d = rad - 0.035 * abs(math.sin(t * 8)) ** 0.6
-                verts.append((math.cos(t) * d * q, math.sin(t) * d, -h - 0.02 + u * (2 * h + 0.04)))
-        faces = [(r * n + i, r * n + (i + 1) % n, (r + 1) * n + (i + 1) % n, (r + 1) * n + i) for r in range(rows) for i in range(n)]
-        mesh(verts, faces, stone, True, None, (x, 0, 0))
-        for z, flip in ((-h, 1), (h, -1)):
-            lathe([(0.0, 0.0), (0.46, 0.0), (0.47, 0.07 * flip), (0.4, 0.11 * flip), (0.42, 0.17 * flip), (0.36, 0.22 * flip), (0.355, 0.3 * flip)], gilt, None, (x, 0, z)).scale = (q, 1, 1)
-        # Leaves round the capital.
-        for k in range(9):
-            t = math.pi + (k + 0.5) / 9 * math.pi
-            leaf = petal(0.42, 0.24 * q, gilt, 0.03, 0.4, curl=-0.35)
-            plate_on(leaf, (x + math.cos(t) * 0.36 * q, math.sin(t) * 0.36, h - 0.5), (math.cos(t) * 0.1, math.sin(t) * 0.1, 1), (math.cos(t), math.sin(t), 0.1))
-        # The tablets with the runes, let into the shaft.
-        for k in range(5):
-            z = -h + 0.62 + k * 0.9
-            slab(x - 0.21 * q, x + 0.21 * q, z - 0.29, z + 0.29, -0.44, -0.2, gilt, 0.05)
-            slab(x - 0.17 * q, x + 0.17 * q, z - 0.25, z + 0.25, -0.46, -0.3, night(), 0.03)
-            for line in RUNES[(k + (side > 0) * 2) % 5]:
-                pipe([(x + px * 0.09 * (0.7 if slim else 1), -0.47, z + pz * 0.15) for px, pz in line], 0.018, rune, None, False, False)
-    # The lintel, with a bed in its middle for the medallion.
-    slab(-X(3.98), X(3.98), h, h + 0.13, -0.5, 0.4, gilt, 0.04)
-    slab(-X(3.9), X(3.9), h + 0.13, h + 0.5, -0.42, 0.4, stone, 0.04)
-    for i in range(38):
-        x = -3.7 + i * 0.2
-        if abs(x) > 1.2:
-            slab(x - 0.06, x + 0.06, h + 0.36, h + 0.5, -0.5, -0.3, gilt, 0.02)
-    slab(-X(4.06), X(4.06), h + 0.5, h + 0.62, -0.56, 0.4, gilt, 0.04)
-    for side in (-1, 1):
-        for k in range(3):
-            x = side * (1.75 + k * 0.72)
-            pipe([(x - 0.24, -0.44, h + 0.25), (x + 0.24, -0.44, h + 0.25)], 0.018, rune, None, False, False)
-            ball((x, -0.44, h + 0.25), 0.055, rune, None, (1, 0.5, 1), 16)
-    # The step.
-    slab(-X(3.98), X(3.98), -h - 0.13, -h, -0.52, 0.4, gilt, 0.04)
-    slab(-X(4.12), X(4.12), -h - 0.42, -h - 0.13, -0.6, 0.4, stone, 0.05)
-    slab(-X(4.3), X(4.3), -h - 0.7, -h - 0.42, -0.72, 0.4, stone, 0.05)
-    slab(-X(4.12), X(4.12), -h - 0.2, -h - 0.15, -0.63, 0.0, gilt, 0.02)
-    # A beaded gold line round the hole.
-    for i in range(61):
-        for z in (-h, h):
-            ball((-3 + i * 0.1, -0.5, z), 0.034, gilt, None, (1, 1, 1), 12)
-    for i in range(51):
-        for x in (-w, w):
-            ball((x, -0.34, -2.5 + i * 0.1), 0.03, gilt, None, (1, 1, 1), 12)
+#: How wide a cell is, in heights: roomy on a wide screen, square on a phone (`AG_CELL_W` in aethergates-stage.ts).
+CELL_W = {'wide': 1.18, 'slim': 1.0}
 
 
-def job_frame(names):
-    K, W, H, center = 150, 9.0, 7.3, (0, -0.05)
-    if not names or 'day' in names:
-        reset(140)
-        sunlight(0.5, 3.4)
-        light((0, -9, 1), (0, 0, 0), 500, 9, (1, 0.96, 0.9))
-        gate(glow('#0f2f66', 0.2))
-        shot('wide', W, H, K, 'frame', center, dist=34)
-    if not names or 'slim' in names:
-        reset(140)
-        sunlight(0.5, 3.4)
-        light((0, -9, 1), (0, 0, 0), 500, 9, (1, 0.96, 0.9))
-        gate(glow('#0f2f66', 0.2), True)
-        shot('slim', W, H, K, 'frame', center, dist=34)
-    for slim in (False, True):
-        if names and 'lit' not in names:
-            break
-        # Only what the runes throw on the stone, on black: laid over the gate as light.
-        reset(180, [(-1, '#000000'), (1, '#000000')], 0)
-        gate(glow('#ffffff', 26), slim)
-        stone = mat('#8f8f95', 0.4)
-        for o in bpy.data.objects:
-            if o.type in ('MESH', 'CURVE') and not any(m and m.name.startswith('m') and m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value > 5 for m in o.data.materials):
-                dressed(o, stone)
-        bpy.context.scene.render.film_transparent = False
-        camera(W, H, dist=34, center=center)
-        crop(shoot('frame-lit', round(W * K * 0.5), round(H * K * 0.5)), 'slim-lit' if slim else 'wide-lit', K * 0.5, center, 'frame')
+def job_frame(_):
+    for name, cell in CELL_W.items():
+        gate(name, 3 * cell + 0.04, 2.54)
+
+
+def gate(name, w, h):
+    """Two plain posts, a lintel and a step round a hole of 6 × 5 cells. A groove in each post is where the light of the storm climbs."""
+    reset(140)
+    sunlight(0.5, 3.0)
+    light((0, -9, 1), (0, 0, 0), 420, 9, (1, 0.97, 0.94))
+    stone, gilt = marble('#fbf5ec', '#cfc6d2', False, 0.5), gold()
+    pillar = w + 0.19
+    for side in (-1, 1):
+        x = pillar * side
+        slab(x - 0.17, x + 0.17, -h, h, -0.22, 0.2, stone, 0.07)
+        slab(x - 0.055, x + 0.055, -h + 0.32, h - 0.32, -0.236, -0.1, mat('#c9c0d2', 0.6), 0.02)
+        for z in (-h + 0.09, h - 0.09):
+            slab(x - 0.21, x + 0.21, z - 0.07, z + 0.07, -0.29, 0.2, gilt, 0.045)
+    r = pillar + 0.27
+    slab(-r, r, h, h + 0.28, -0.32, 0.3, stone, 0.09)
+    slab(-r - 0.04, r + 0.04, h + 0.25, h + 0.34, -0.36, 0.3, gilt, 0.04)
+    slab(-r, r, -h - 0.34, -h, -0.34, 0.3, stone, 0.09)
+    slab(-r + 0.04, r - 0.04, -h - 0.02, -h + 0.03, -0.31, 0.0, gilt, 0.02)
+    shot(name, 2 * r + 0.4, 6.3, 220, 'frame', dist=34)
 
 
 # ---------------------------------------------------------------- the symbols
-
-
-def spin_y(e, amount=0.5, lift=0.0, tilt=0.0):
-    """A turn left and right with a small bow: where it starts is where it ends."""
-    def pose(t):
-        a = math.sin(t * math.tau)
-        e.rotation_euler = (tilt + 0.1 * math.sin(t * math.tau * 2), 0, a * amount)
-        e.location = (0, 0, lift * math.sin(t * math.pi) ** 2)
-    return pose
+# Four cut gems, each its own shape and colour, and four regal objects that each own a colour next to the gold. Few, big shapes: they
+# are read at 50 px on a phone. A symbol fills about ±0.84 of its cell.
 
 
 def inlay(points, r, m, parent, closed=False):
     return pipe([tuple(p) for p in points], r, m, parent, closed, False)
 
 
-def sym_coin():
-    """A copper drachma with the owl's face on it."""
-    e = empty()
-    red, edge = mat('#ff7a38', 0.22, 1.0, bump=0.05, scale=5), mat('#ffa45c', 0.18, 1.0)
-    lathe([(0.0, 0.06), (0.62, 0.05), (0.68, 0.12), (0.76, 0.17), (0.86, 0.17), (0.92, 0.12), (0.93, 0.0), (0.92, -0.12), (0.86, -0.17), (0.0, -0.17)], red, e, (0, 0, 0), FRONT)
-    for i in range(32):
-        a = i / 32 * math.tau
-        ball((math.cos(a) * 0.81, -0.175, math.sin(a) * 0.81), 0.034, edge, e, (1, 0.7, 1), 14)
-    ball((0, -0.03, -0.02), 1, red, e, (0.52, 0.16, 0.5), 48)
-    for side in (-1, 1):
-        x = 0.22 * side
-        lathe([(0.21, 0.0), (0.215, 0.09), (0.18, 0.11), (0.14, 0.05)], edge, e, (x, -0.13, 0.05), FRONT)
-        ball((x, -0.17, 0.05), 0.12, mat('#3a0e04', 0.2, coat=1), e, (1, 0.6, 1), 24)
-        ball((x - 0.04, -0.25, 0.1), 0.032, glow('#fff2d8', 2), e, (1, 0.5, 1), 12)
-        q = petal(0.46, 0.2, edge, 0.05, 0.9, curl=0.1)
-        q.parent = e
-        plate_on(q, (0.05 * side, -0.24, 0.17), (side, 0.1, 0.62), (0, -1, 0.25))
-    q = petal(0.27, 0.17, edge, 0.06, 1.4, curl=-0.15)
-    q.parent = e
-    q.location = (0, -0.26, 0.06)
-    # Three rows of chest feathers, as chevrons: small, they must not read as teeth.
-    for row in range(3):
-        z, half = -0.22 - 0.11 * row, 0.24 - 0.06 * row
-        inlay([(-half, -0.19, z + 0.05), (-half / 2, -0.21, z - 0.03), (0, -0.21, z + 0.03), (half / 2, -0.21, z - 0.03), (half, -0.19, z + 0.05)], 0.02, edge, e)
-    return spin_y(e, 0.62), 2.1
+def toned(stops):
+    """What a facet or a shape shines with: its own tone (attribute `tone`) on a ramp of one colour, under a hard polish."""
+    def make():
+        m, nt, b = principled('toned')
+        at = nt.nodes.new('ShaderNodeAttribute')
+        at.attribute_name = 'tone'
+        col = ramp(nt, at.outputs['Fac'], stops)
+        b.inputs['Base Color'].default_value = (0.0, 0.0, 0.0, 1)
+        nt.links.new(col, b.inputs['Emission Color'])
+        b.inputs['Emission Strength'].default_value = 1
+        b.inputs['Roughness'].default_value = 0.12
+        b.inputs['Specular IOR Level'].default_value = 0.12
+        return m
+    return cached(('toned', *stops), make)
 
 
-def brilliant(r, m, parent, loc=(0, 0, 0), sides=8, crown=0.32, table=0.56, squash=(1, 1)):
-    """A cut stone seen from above, facing the viewer."""
-    verts, faces = [], []
-    n = sides
-    def ring(rad, y, off):
-        k = len(verts)
-        verts.extend((math.cos((i + off) / n * math.tau) * rad * squash[0], y, math.sin((i + off) / n * math.tau) * rad * squash[1]) for i in range(n))
-        return k
-    a, b, c, d = ring(r * table, -crown * r, 0), ring(r * 0.8, -crown * r * 0.62, 0.5), ring(r, 0, 0), ring(r, 0.08, 0)
-    faces.append(tuple(range(a, a + n)))
+#: From the deepest facet to the edge that catches the light.
+GEMS = {
+    'blue': [(0.0, '#02148a'), (0.28, '#0838dc'), (0.55, '#0f78ff'), (0.80, '#46b8ff'), (1.0, '#e6f8ff')],
+    'green': [(0.0, '#014a1e'), (0.28, '#058a30'), (0.55, '#12c843'), (0.80, '#5cf070'), (1.0, '#eaffe8')],
+    'purple': [(0.0, '#38008c'), (0.28, '#6a0cd8'), (0.55, '#9a30ff'), (0.80, '#cc84ff'), (1.0, '#f8ecff')],
+    'red': [(0.0, '#7c0016'), (0.28, '#c80020'), (0.55, '#ff1c30'), (0.80, '#ff7a70'), (1.0, '#ffece8')]
+}
+
+
+#: Drawing the moment it pays: the light has moved to the other side, so every facet changes.
+LIT = False
+
+
+def cut_stone(outline, stops, parent, table=0.56, girdle=0.9, high=0.34, step=False, lift=0.0, y=0.0):
+    """A stone seen from above: a bright bevelled edge, crown facets, and the pavilion glowing through the table.
+    `outline` is its shape as [(x, z), …] round the origin; `step` cuts it in terraces, like an emerald."""
+    n = len(outline)
+    P = [Vector((x, 0, z)) for x, z in outline]
+    ring = lambda k, h: [Vector((p.x * k, y - h, p.z * k)) for p in P]
+    mids = lambda k, h: [Vector(((P[i].x + P[(i + 1) % n].x) / 2 * k, y - h, (P[i].z + P[(i + 1) % n].z) / 2 * k)) for i in range(n)]
+    sun = Vector((0.7 if LIT else -0.55, 0, 0.83))
+    if LIT:
+        lift += 0.12
+    faces, tones = [], []
+
+    def add(points, base, spread=0.0):
+        """`spread`: how much lighter the end towards the sun is."""
+        faces.append(points)
+        c = sum(points, Vector()) / len(points)
+        tones.append([min(1, max(0, base + lift + spread * (p - c).dot(sun))) for p in points])
+
+    def facing(points):
+        c = sum(points, Vector()) / len(points)
+        c.y = 0
+        return c.normalized().dot(sun) if c.length > 1e-4 else 0
+
+    a, b = ring(1, 0.02), ring(girdle, 0.12)
     for i in range(n):
         j = (i + 1) % n
-        faces += [(a + i, a + j, b + i), (b + i, a + j, b + j), (b + i, b + j, c + j), (b + (i - 1) % n, b + i, c + i, ), (b + i, c + j, c + i), (c + i, c + j, d + j, d + i)]
-    o = mesh(verts, faces, m, False, parent, loc)
+        q = [a[i], a[j], b[j], b[i]]
+        add(q, 0.70 + 0.24 * facing(q), 0.15)
+    if step:
+        m, t = ring((girdle + table) / 2, high * 0.62), ring(table, high)
+        for i in range(n):
+            j = (i + 1) % n
+            q = [b[i], b[j], m[j], m[i]]
+            add(q, 0.42 + 0.3 * facing(q) + (0.32 if facing(q) > 0.95 else 0), 0.2)
+            q = [m[i], m[j], t[j], t[i]]
+            add(q, 0.52 + 0.34 * facing(q), 0.2)
+    else:
+        t = mids(table, high)
+        for i in range(n):
+            j = (i + 1) % n
+            q = [b[i], b[j], t[i]]
+            add(q, 0.44 + 0.36 * facing(q) + (0.05 if i % 2 else -0.05), 0.3)
+            q = [b[j], t[j], t[i]]
+            # The one facet that looks straight into the sun is white.
+            add(q, 0.56 + 0.32 * facing(q) + (0.3 if facing(q) > 0.95 else 0), 0.3)
+    # Through the table: light that came in at the top left leaves at the bottom right.
+    # A few big wedges, light beside dark: more than that is noise at the size it is played at.
+    k = len(t)
+    heart = Vector((0, y - high, 0))
+    for i in range(k):
+        q = [t[i], t[(i + 1) % k], heart]
+        add(q, 0.50 - 0.26 * facing(q) + (0.13 if i % 2 else -0.13), 0.22)
+    verts = [p for f in faces for p in f]
+    index, at = [], 0
+    for f in faces:
+        index.append(tuple(range(at, at + len(f))))
+        at += len(f)
+    me = bpy.data.meshes.new('stone')
+    me.from_pydata([tuple(v) for v in verts], [], index)
+    layer = me.attributes.new('tone', 'FLOAT', 'POINT')
+    layer.data.foreach_set('value', [v for f in tones for v in f])
+    o = bpy.data.objects.new('stone', me)
+    link(o, toned(stops), False, parent)
+    # Face the viewer, whatever way round a facet was listed.
+    for p in me.polygons:
+        if p.normal.y > 0:
+            p.flip()
+    edge = toned([(0.0, stops[3][1]), (1.0, '#ffffff')])
+    lines = [(t[i], t[(i + 1) % k]) for i in range(k)] + [(b[i], b[(i + 1) % n]) for i in range(n)]
+    for p, q in lines:
+        c = pipe([tuple(p + Vector((0, -0.004, 0))), tuple(q + Vector((0, -0.004, 0)))], 0.009, mat(stops[3][1], 0.4, emit=1.15), parent, False, False)
     return o
 
 
-def sym_ring():
+def sym_drop():
+    e = empty((0, 0, 0))
+    c = empty((0, 0, -0.18), e)
+    half = [(0.30, 0.50), (0.56, 0.14), (0.68, -0.24), (0.56, -0.60), (0.28, -0.80)]
+    cut_stone([(x, z + 0.18) for x, z in [(0, 0.90), *half, (0, -0.86), *[(-x, z) for x, z in half[::-1]]]], GEMS['blue'], c, 0.54, 0.89)
+    return e
+
+
+def sym_emerald():
     e = empty()
-    torus((0, 0.02, -0.34), 0.54, 0.1, gold(), e)
-    torus((0, 0.02, -0.34), 0.54, 0.055, old_gold(), e, arc=1.0).scale = (1.08, 1, 1.08)
-    lathe([(0.5, 0.0), (0.62, 0.02), (0.64, 0.12), (0.58, 0.16), (0.52, 0.12)], gold(), e, (0, -0.12, 0.3), FRONT)
-    brilliant(0.55, gem('#ff2f74', '#8a0634', '#ffd3e2', 0.62), e, (0, -0.24, 0.3), 9, 0.34, 0.54)
-    for i in range(9):
-        a = (i + 0.5) / 9 * math.tau
-        ball((math.cos(a) * 0.585, -0.27, 0.3 + math.sin(a) * 0.585), 0.066, gold(), e, (1, 1, 1), 16)
-    for side in (-1, 1):
-        brilliant(0.13, gem('#ffd3e2', '#ff6f9f', '#ffffff', 0.7), e, (side * 0.5, -0.1, -0.12), 6, 0.4, 0.5)
-    return spin_y(e, 0.55), 2.1
+    w, h, c = 0.66, 0.82, 0.27
+    cut_stone([(-w + c, h), (w - c, h), (w, h - c), (w, -h + c), (w - c, -h), (-w + c, -h), (-w, -h + c), (-w, h - c)], GEMS['green'], e, 0.5, 0.88, 0.34, True)
+    return e
+
+
+def sym_trillion():
+    e = empty((0, 0, 0.06))
+    n = 12
+    outline = []
+    for i in range(n):
+        a = math.pi + i / n * math.tau
+        r = 0.83 * (1 + 0.115 * math.cos(3 * (a - math.pi)))
+        outline.append((math.sin(a) * r, math.cos(a) * r))
+    cut_stone(outline, GEMS['purple'], e, 0.55, 0.89)
+    return e
+
+
+def sym_round():
+    e = empty()
+    n = 12
+    cut_stone([(math.sin((i + 0.5) / n * math.tau) * 0.80, math.cos((i + 0.5) / n * math.tau) * 0.80) for i in range(n)], GEMS['red'], e, 0.56, 0.9)
+    return e
+
+
+def rich(): return mat('#ffc23e', 0.2, 1.0, emit=0.10, emit_color='#ff9a10')
+
+
+def lacquer(color, deep, light_='#ffffff'):
+    """Polished colour with a body: light on the side of the sun, deep at the turn of the edge."""
+    def make():
+        m, nt, b = principled('lacquer')
+        geo = nt.nodes.new('ShaderNodeNewGeometry')
+        dot = nt.nodes.new('ShaderNodeVectorMath')
+        dot.operation = 'DOT_PRODUCT'
+        dot.inputs[1].default_value = Vector((-0.45, -0.55, 0.6)).normalized()
+        nt.links.new(geo.outputs['Normal'], dot.inputs[0])
+        half = nt.nodes.new('ShaderNodeMath')
+        half.operation = 'MULTIPLY_ADD'
+        half.inputs[1].default_value = half.inputs[2].default_value = 0.5
+        nt.links.new(dot.outputs['Value'], half.inputs[0])
+        col = ramp(nt, half.outputs[0], [(0.3, deep), (0.72, color), (0.93, color), (1.0, light_)])
+        nt.links.new(mix(nt, 0.55, col, '#000000'), b.inputs['Base Color'])
+        nt.links.new(col, b.inputs['Emission Color'])
+        b.inputs['Emission Strength'].default_value = 0.62
+        b.inputs['Roughness'].default_value = 0.22
+        b.inputs['Specular IOR Level'].default_value = 0.2
+        b.inputs['Coat Weight'].default_value = 0.7
+        b.inputs['Coat Roughness'].default_value = 0.04
+        return m
+    return cached(('lacquer', color, deep, light_), make)
+
+
+def smooth(profile, n=80):
+    return [(max(0, p.x), p.y) for p in spline([(r, h, 0) for r, h in profile], n)]
+
+
+def sym_hourglass():
+    e = empty()
+    teal = lacquer('#0fe0d2', '#02708a', '#e4fffc')
+    for s in (-1, 1):
+        lathe([(0.0, 0.10), (0.62, 0.10), (0.68, 0.06), (0.69, 0.0), (0.68, -0.06), (0.62, -0.10), (0.0, -0.10)], rich(), e, (0, 0, 0.76 * s), steps=128)
+        lathe(smooth([(0.10, 0.0), (0.22, 0.09), (0.44, 0.24), (0.55, 0.42), (0.52, 0.60), (0.46, 0.70)], 60)[::s], teal, e, (0, 0, 0), (0 if s > 0 else math.pi, 0, 0), steps=128)
+        pipe([(0.61 * s, 0.1, -0.68), (0.61 * s, 0.1, 0.68)], 0.07, rich(), e, False, False)
+    torus((0, 0, 0), 0.13, 0.07, rich(), e, (0, 0, 0))
+    e.rotation_euler = (0.14, 0, 0)
+    return e
 
 
 def sym_chalice():
     e = empty()
-    glass = enamel('#1fe0dc', '#046a86')
-    lathe([(0.0, -0.05), (0.13, -0.02), (0.36, 0.1), (0.54, 0.36), (0.58, 0.72), (0.56, 0.78), (0.5, 0.72), (0.0, 0.6)], glass, e)
-    lathe([(0.555, 0.68), (0.62, 0.7), (0.635, 0.77), (0.62, 0.84), (0.55, 0.84), (0.5, 0.78)], gold(), e)
-    lathe([(0.35, 0.02), (0.41, 0.06), (0.5, 0.2), (0.47, 0.22), (0.36, 0.12)], gold(), e)
-    lathe([(0.0, -0.94), (0.46, -0.94), (0.5, -0.88), (0.44, -0.8), (0.2, -0.7), (0.1, -0.52), (0.09, -0.4), (0.17, -0.34), (0.17, -0.27), (0.09, -0.2), (0.1, -0.1), (0.2, -0.02), (0.2, 0.02)], gold(), e)
-    lathe([(0.42, -0.86), (0.34, -0.76), (0.27, -0.72)], glass, e)
-    for i in range(10):
-        a = i / 10 * math.tau
-        ball((math.cos(a) * 0.61, math.sin(a) * 0.61, 0.77), 0.036, gold(), e, (1, 1, 1), 12)
-    for i in range(6):
-        a = -math.pi / 2 + i / 6 * math.tau
-        ball((math.cos(a) * 0.55, math.sin(a) * 0.55, 0.44), 0.095, gem('#ffe27a', '#e08a10', '#ffffff', 0.7), e, (1, 1, 1.3), 24)
-    for side in (-1, 1):
-        inlay(spline([(side * 0.55, 0, 0.62), (side * 0.86, 0, 0.66), (side * 0.93, 0, 0.36), (side * 0.7, 0, 0.12), (side * 0.42, 0, 0.1)], 24), 0.05, gold(), e)
-        ball((side * 0.9, 0, 0.62), 0.075, gold(), e, (1, 1, 1), 16)
-    ball((0, 0, 0.72), 0.5, mat('#d8fffb', 0.05, coat=1, emit=0.6), e, (1, 1, 0.24))
-    e.rotation_euler = (0.12, 0, 0)
-    return spin_y(e, 0.6, tilt=0.14), 2.1
-
-
-def sym_laurel():
-    e = empty()
-    greens = [enamel('#37e26a', '#046a35'), enamel('#1fc455', '#034f2b')]
-    for side in (-1, 1):
-        pts = [Vector((math.sin(a) * 0.7 * side, 0, math.cos(a) * 0.72)) for a in [math.pi - k / 30 * 2.62 for k in range(31)]]
-        inlay(pts, 0.035, old_gold(), e)
-        for k in range(9):
-            i = 2 + round(k / 8 * 27)
-            at = pts[i]
-            on = (pts[min(30, i + 1)] - pts[max(0, i - 1)]).normalized()
-            out = Vector((at.x, 0, at.z)).normalized()
-            for v, w in ((1, 0.62), (-1, 0.62)):
-                size = 0.5 - 0.013 * k
-                q = petal(size, size * 0.5, greens[(k + (v > 0)) % 2], 0.045, 0.7, curl=0.12, cup=0.6)
-                q.parent = e
-                plate_on(q, at + Vector((0, -0.03 * v - 0.05, 0)), on * 1.0 + out * v * w, (out.x * v * 0.3, -1, out.z * v * 0.3))
-        for k in range(4):
-            at = pts[5 + k * 7]
-            ball((at.x * 1.02, -0.17, at.z * 1.02), 0.066, mat('#ffcf5a', 0.15, 1.0), e, (1, 1, 1), 18)
-    # The bow.
-    for side in (-1, 1):
-        inlay(spline([(0, -0.18, -0.74), (side * 0.22, -0.24, -0.56), (side * 0.36, -0.2, -0.72), (side * 0.16, -0.2, -0.84), (0, -0.18, -0.74)], 24), 0.045, gold(), e)
-        q = petal(0.36, 0.15, gold(), 0.03, 0.2)
-        q.parent = e
-        plate_on(q, (side * 0.03, -0.16, -0.74), (side * 0.6, 0, -1), (0, -1, 0.1))
-    ball((0, -0.22, -0.74), 0.1, gold(), e)
-    return spin_y(e, 0.6), 2.14
-
-
-def sym_lyre():
-    e = empty()
-    body = enamel('#b45cff', '#4a0d9c')
-    for side in (-1, 1):
-        pts = spline([(side * 0.1, 0, -0.66), (side * 0.56, 0, -0.5), (side * 0.7, 0, -0.02), (side * 0.46, 0, 0.36), (side * 0.52, 0, 0.7), (side * 0.78, 0, 0.8), (side * 0.8, 0, 0.6)], 40)
-        for m, r, y in ((gold(), 0.155, 0.05), (body, 0.125, -0.07)):
-            q = pipe([(p.x, y, p.z) for p in pts], r, m, e)
-            for i, point in enumerate(q.data.splines[0].points):
-                point.radius = 1.12 - 0.62 * (i / 39) ** 1.5
-        ball((side * 0.79, -0.03, 0.6), 0.1, gold(), e, (1, 1, 1), 24)
-    o = lathe([(0.0, -0.17), (0.2, -0.16), (0.38, -0.08), (0.42, 0.0), (0.38, 0.08), (0.2, 0.18), (0.0, 0.19)], body, e, (0, 0, -0.62), FRONT)
-    o.scale = (1.15, 0.8, 1)
-    torus((0, 0, -0.62), 0.42, 0.05, gold(), e).scale = (1.15, 0.8, 1)
-    ball((0, -0.17, -0.6), 0.14, gem('#ffe27a', '#e08a10', '#ffffff', 0.8), e, (1, 0.6, 1), 30)
-    pipe([(-0.62, -0.02, 0.44), (0.62, -0.02, 0.44)], 0.065, gold(), e, False, False)
-    for side in (-1, 1):
-        ball((side * 0.64, -0.02, 0.44), 0.1, gold(), e, (1, 1, 1), 20)
-    for i in range(5):
-        x = (i - 2) * 0.115
-        pipe([(x, -0.06, 0.44), (x * 0.8, -0.12, -0.4)], 0.018, mat('#fff0c0', 0.2, 1.0, emit=0.35), e, False, False)
-    return spin_y(e, 0.6), 2.1
+    rose = lacquer('#ff3f9e', '#a00a58', '#ffe3f1')
+    lathe(smooth([(0.02, -0.12), (0.22, -0.08), (0.48, 0.08), (0.62, 0.32), (0.66, 0.62)]), rose, e, steps=160)
+    lathe([(0.64, 0.54), (0.72, 0.57), (0.75, 0.66), (0.72, 0.75), (0.64, 0.77), (0.58, 0.7), (0.58, 0.6)], rich(), e, steps=128)
+    ball((0, 0, 0.6), 0.6, mat('#6a0838', 0.4), e, (1, 1, 0.1))
+    lathe([(0.0, -0.84), (0.50, -0.84)] + smooth([(0.50, -0.84), (0.56, -0.78), (0.50, -0.69), (0.28, -0.60), (0.14, -0.45), (0.13, -0.37), (0.21, -0.32), (0.235, -0.26), (0.20, -0.20), (0.14, -0.15), (0.20, -0.08), (0.34, 0.0)], 90), rich(), e, steps=160)
+    e.rotation_euler = (0.17, 0, 0)
+    e.scale = (1.0,) * 3
+    return e
 
 
 def sym_helm():
     e = empty()
-    steel, crest = silver(), enamel('#2f6bff', '#0a1c94')
-    # The dome and cheeks, cut open for the face.
-    seg, rows = 72, 40
+    steel, dark = mat('#f2f6ff', 0.28, 0.7, emit=0.16), mat('#0a1030', 0.6)
+    seg, rows = 360, 220
     verts, faces = [], []
+
+    def radius(z):
+        return 0.54 * math.sqrt(max(0.0, 1 - max(0, (z - 0.05) / 0.72) ** 2.2)) if z > 0.05 else 0.54 - 0.07 * max(0, -z - 0.2)
+
     def gone(t, z):
-        x = math.sin(t)
-        if math.cos(t) < 0.2:
+        if math.cos(t) < 0.1:
             return False
-        eye = ((abs(x) - 0.4) / 0.3) ** 2 + ((z - 0.0) / 0.17) ** 2 < 1
-        slit = abs(x) < 0.13 + max(0, -z - 0.3) * 0.18 and z < -0.12
+        x = abs(math.sin(t)) * radius(z)
+        eye = x < 0.38 and abs(z + 0.04 - 0.16 * x) < 0.085 * (1 - (x / 0.39) ** 4)
+        slit = x < 0.07 + max(0, -z - 0.35) * 0.1 and z < -0.02
         return eye or slit
+    top, low = 0.77, -0.74
     for r in range(rows + 1):
-        u = r / rows
-        z = 0.72 - 1.5 * u
-        rad = 0.62 * math.sqrt(max(0.0, 1 - max(0, (z - 0.05) / 0.68) ** 2)) if z > 0.05 else 0.62 + 0.05 * math.sin((0.05 - z) * 3) - 0.1 * max(0, -z - 0.45)
+        z = top + (low - top) * r / rows
         for i in range(seg):
             t = i / seg * math.tau
-            verts.append((math.sin(t) * rad * 0.98, -math.cos(t) * rad * 1.1, z - 0.12 * max(0, math.cos(t)) * u))
+            verts.append((math.sin(t) * radius(z), -math.cos(t) * radius(z) * 1.1, z - 0.06 * max(0, math.cos(t)) * max(0, -z)))
     for r in range(rows):
         for i in range(seg):
-            t = (i + 0.5) / seg * math.tau
-            if not gone(t, 0.72 - 1.5 * (r + 0.5) / rows):
+            if not gone((i + 0.5) / seg * math.tau, top + (low - top) * (r + 0.5) / rows):
                 faces.append((r * seg + i, r * seg + (i + 1) % seg, (r + 1) * seg + (i + 1) % seg, (r + 1) * seg + i))
     o = mesh(verts, faces, steel, True, e)
     sm = o.modifiers.new('sm', 'SMOOTH')
-    sm.factor, sm.iterations = 0.6, 6
+    sm.factor, sm.iterations = 0.5, 12
     so = o.modifiers.new('so', 'SOLIDIFY')
-    so.thickness = 0.06
-    ball((0, 0.04, -0.12), 0.56, mat('#070b24', 0.5), e, (1, 1, 1.15))
+    so.thickness = 0.07
+    ball((0, 0.06, -0.1), 0.46, dark, e, (1, 1, 1.3))
+    # One gold band over the brow and one over the crown.
+    ring = [(math.sin(t) * (radius(0.24) + 0.02), -math.cos(t) * (radius(0.24) + 0.02) * 1.1, 0.24) for t in [k / 64 * math.tau for k in range(64)]]
+    pipe(ring, 0.085, rich(), e, True, False)
+    inlay([(0, -math.cos(a) * (0.54 * 1.1 + 0.02), 0.05 + math.sin(a) * 0.745) for a in [0.28 + k / 40 * 2.5 for k in range(41)]], 0.085, rich(), e)
     for side in (-1, 1):
-        inlay(spline([(side * 0.12, -0.7, -0.1), (side * 0.36, -0.66, 0.2), (side * 0.6, -0.36, 0.1), (side * 0.52, -0.5, -0.13), (side * 0.2, -0.68, -0.2)], 26), 0.034, gold(), e)
-        ball((side * 0.25, -0.56, -0.02), 0.055, glow('#8ad8ff', 5), e, (1.3, 0.5, 0.8), 16)
-    q = petal(0.62, 0.2, gold(), 0.06, 0.6, curl=-0.05)
-    q.parent = e
-    q.location = (0, -0.68, 0.42)
-    # The crest: a fan of blue plumes on a gold comb.
-    inlay([(0, -math.cos(a) * 0.66, 0.06 + math.sin(a) * 0.74) for a in [0.75 + k / 20 * 2.3 for k in range(21)]], 0.06, gold(), e)
-    for k in range(17):
-        a = 0.62 + k / 16 * 2.5
-        for side in (-1, 1):
-            q = petal(0.52, 0.24, crest, 0.05, -0.2, curl=0.05 * side, cup=0.4)
-            q.parent = e
-            d = Vector((side * 0.1, -math.cos(a), math.sin(a)))
-            plate_on(q, (0.03 * side, -math.cos(a) * 0.68, 0.06 + math.sin(a) * 0.76), d, (side, -0.2, 0))
-    e2 = empty()
-    e.parent = e2
-    e.rotation_euler = (0, 0, 0.5)
-    e.scale = (0.94,) * 3
-    e.location = (-0.02, 0, -0.2)
-    return spin_y(e2, 0.5), 2.2
+        # Three plain blades a side, the longest at the back.
+        for k, (length, wide, a) in enumerate(((1.06, 0.40, 1.12), (0.84, 0.36, 0.74), (0.60, 0.32, 0.36))):
+            d, x = Vector((side * math.cos(a), math.sin(a))), Vector((-side * math.sin(a), math.cos(a)))
+            blade = []
+            for i in range(48):
+                t = i / 48 * math.tau
+                u = 0.5 - 0.5 * math.cos(t)
+                blade.append(d * (length * u) + x * (math.copysign(1, math.sin(t)) * wide / 2 * abs(math.sin(t)) ** 0.7 * (0.72 + 0.28 * u)))
+            at = Vector((side * 0.44, 0.10 - 0.07 * k))
+            cast([tuple(at + q) for q in blade], [], lacquer(('#cfdcff', '#e4ecff', '#ffffff')[k], ('#5a74c8', '#7088d0', '#8a9edc')[k]), -0.06 - 0.09 * k, 0.16, 0.075, e)
+        ball((side * 0.56, -0.26, 0.10), 0.15, rich(), e, (1, 0.7, 1), 40)
+    e.location = (0, 0, -0.1)
+    o = empty()
+    e.parent = o
+    o.rotation_euler = (0.08, 0, 0)
+    o.scale = (0.86,) * 3
+    return o
 
 
-def point(e, a, start, long, wide, high, y, m, base=0.0):
-    """One ray of a star: two facets meeting in a ridge, from `start` to `long` along the angle `a`."""
-    d, p = Vector((math.sin(a), 0, math.cos(a))), Vector((math.cos(a), 0, -math.sin(a)))
-    at = lambda u, v, h: d * u + p * v + Vector((0, y - h, 0))
-    waist = start + (long - start) * 0.18
-    verts = [at(start, 0, high), at(long, 0, 0.02), at(waist, wide / 2, 0), at(waist, -wide / 2, 0), at(start, 0, -0.1), at(start, wide * 0.3, 0), at(start, -wide * 0.3, 0)]
-    return mesh(verts, [(0, 1, 2), (0, 3, 1), (4, 2, 1), (4, 1, 3), (0, 2, 5), (0, 6, 3)], m, False, e)
-
-
-def sym_sun():
+def sym_crown():
     e = empty()
-    hot = mat('#ffc21f', 0.18, 0.75, emit=0.3, emit_color='#ff9a00', coat=0.6)
-    for i in range(12):
-        point(e, i / 12 * math.tau, 0.45, 1.0, 0.36, 0.16, 0.0, mat('#ffc629', 0.2, 0.8, emit=0.28, emit_color='#ffa000', coat=0.5))
-        point(e, (i + 0.5) / 12 * math.tau, 0.45, 0.86, 0.3, 0.12, 0.08, mat('#ff7a14', 0.24, 0.7, emit=0.3, emit_color='#ff5000', coat=0.5))
-    lathe([(0.5, -0.1), (0.62, 0.02), (0.6, 0.12), (0.52, 0.14), (0.48, 0.08)], gold(), e, (0, -0.02, 0), FRONT)
-    ball((0, -0.02, 0), 0.52, hot, e, (1, 0.42, 1), 64)
-    dark = mat('#7a2a00', 0.4)
-    for side in (-1, 1):
-        # Sleepy lids, brows and cheeks.
-        inlay(spline([(side * 0.09, -0.245, 0.07), (side * 0.18, -0.235, 0.025), (side * 0.28, -0.2, 0.07)], 14), 0.021, dark, e)
-        inlay(spline([(side * 0.05, -0.25, 0.17), (side * 0.18, -0.235, 0.24), (side * 0.33, -0.175, 0.18)], 14), 0.026, hot, e)
-        ball((side * 0.26, -0.18, -0.1), 0.085, mat('#ff7a2a', 0.3, emit=0.4), e, (1, 0.4, 1), 20)
-    inlay(spline([(0, -0.27, 0.16), (0.0, -0.31, -0.02), (0.045, -0.29, -0.05)], 12), 0.032, hot, e)
-    inlay(spline([(-0.16, -0.225, -0.16), (0, -0.235, -0.235), (0.16, -0.225, -0.16)], 14), 0.024, dark, e)
-    def pose(t):
-        a = math.sin(t * math.tau)
-        e.rotation_euler = (0.08 * math.sin(t * math.tau * 2), t * math.tau / 12, a * 0.5)
-    return pose, 2.1
+    seg, rows, peaks = 400, 30, 5
+    verts, faces = [], []
+
+    def height(t):
+        """Five points; one of them faces you."""
+        u = abs(((t / math.tau * peaks) + 0.5) % 1 - 0.5) * 2
+        return 0.10 + 0.72 * (1 - u) ** 1.35
+    for r in range(rows + 1):
+        u = r / rows
+        for i in range(seg):
+            t = i / seg * math.tau
+            z = -0.36 + (height(t) + 0.10) * u
+            rad = 0.64 + 0.16 * max(0, (z + 0.36)) ** 1.1
+            verts.append((math.sin(t) * rad, -math.cos(t) * rad, z))
+    faces = [(r * seg + i, r * seg + (i + 1) % seg, (r + 1) * seg + (i + 1) % seg, (r + 1) * seg + i) for r in range(rows) for i in range(seg)]
+    o = mesh(verts, faces, rich(), True, e)
+    so = o.modifiers.new('so', 'SOLIDIFY')
+    so.thickness, so.offset = 0.08, 0
+    lathe([(0.60, -0.70), (0.70, -0.70), (0.74, -0.64), (0.74, -0.42), (0.70, -0.36), (0.60, -0.36)], rich(), e, steps=160)
+    ball((0, 0, -0.36), 0.60, mat('#b0082a', 0.8, emit=0.35), e, (1, 1, 0.75))
+    for i in range(peaks):
+        t = i / peaks * math.tau
+        rad = 0.64 + 0.16 * 0.82 ** 1.1
+        ball((math.sin(t) * rad, -math.cos(t) * rad, 0.52), 0.115, rich(), e, (1, 1, 1), 40)
+    # One great stone in the middle.
+    for t, r in ((0, 0.18),):
+        s = empty((math.sin(t) * 0.76, -math.cos(t) * 0.76, -0.49), e)
+        s.rotation_euler = (0, 0, t)
+        cut_stone([(math.sin((i + 0.5) / 8 * math.tau) * r, math.cos((i + 0.5) / 8 * math.tau) * r) for i in range(8)], GEMS['red'], s, 0.55, 0.84, 0.05)
+    o = empty()
+    e.parent = o
+    e.location = (0, 0, 0.12)
+    e.scale = (1.06,) * 3
+    o.rotation_euler = (0.24, 0, 0)
+    return o
 
 
-def sym_star():
-    e = empty()
-    for i in range(4):
-        point(e, (i + 0.5) / 4 * math.tau, 0.1, 0.8, 0.44, 0.24, 0.08, mat('#ffc23a', 0.16, 1.0, emit=0.12, emit_color='#ff9a00'))
-        ball((math.sin((i + 0.5) / 4 * math.tau) * 0.84, 0.05, math.cos((i + 0.5) / 4 * math.tau) * 0.84), 0.07, gold(), e, (1, 1, 1), 16)
-    for i in range(4):
-        point(e, i / 4 * math.tau, 0.1, 1.02, 0.52, 0.3, -0.02, gem('#a9d2ff', '#4a64e8', '#ffffff', 0.6))
-    lathe([(0.3, -0.05), (0.42, 0.0), (0.42, 0.1), (0.37, 0.13), (0.32, 0.08)], gold(), e, (0, -0.24, 0), FRONT)
-    brilliant(0.34, gem('#6fc3ff', '#1c3fd0', '#ffffff', 0.7), e, (0, -0.3, 0), 8, 0.34, 0.5)
-    return spin_y(e, 0.6), 2.1
+def arch(w, foot, spring, steps=40):
+    """The outline of a doorway: [(x, z), …] from the left foot over the top to the right one."""
+    return [(-w, foot)] + [(math.cos(a) * w, spring + math.sin(a) * w) for a in [math.pi - k / steps * math.pi for k in range(steps + 1)]] + [(w, foot)]
+
+
+def cast(outline, holes, m, front, thick, bev, parent):
+    """A plate cut to an outline of (x, z), facing the viewer, its face at y = front."""
+    cu = bpy.data.curves.new('plate', 'CURVE')
+    cu.dimensions, cu.fill_mode = '2D', 'BOTH'
+    cu.extrude, cu.bevel_depth, cu.bevel_resolution = max(0.001, thick / 2 - bev), bev, 6
+    for pts in (outline, *holes):
+        sp = cu.splines.new('POLY')
+        sp.points.add(len(pts) - 1)
+        for q, (x, z) in zip(sp.points, pts):
+            q.co = (x, z, 0, 1)
+        sp.use_cyclic_u = True
+    cu.materials.append(m)
+    o = bpy.data.objects.new('plate', cu)
+    bpy.context.scene.collection.objects.link(o)
+    o.rotation_euler = FRONT
+    o.location = (0, front + thick / 2, 0)
+    o.parent = parent
+    return o
 
 
 def sym_scatter():
-    """The gate itself: doors open on the storm, wings on either side."""
+    """The gate itself: a heavy gold arch, and all the light of the storm behind it."""
     e = empty()
-    stone, gilt = marble(gilt=False), gold()
-    slab_ = lambda *a: setattr(slab(*a), 'parent', e)
-    for side in (-1, 1):
-        slab_(side * 0.5 - 0.1, side * 0.5 + 0.1, -0.62, 0.2, -0.16, 0.12, stone, 0.03)
-        slab_(side * 0.5 - 0.14, side * 0.5 + 0.14, -0.72, -0.6, -0.2, 0.14, gilt, 0.02)
-        slab_(side * 0.5 - 0.14, side * 0.5 + 0.14, 0.18, 0.28, -0.2, 0.14, gilt, 0.02)
-        for k in range(5):
-            q = petal(0.74 - 0.09 * k, 0.24, gilt if k == 0 else mat('#fff3dc', 0.3, coat=0.4), 0.04, 0.0, curl=0.04, cup=0.5)
-            q.parent = e
-            a = 0.95 - k * 0.4
-            plate_on(q, (side * 0.52, 0.1 - 0.03 * k, 0.16 - k * 0.1), (side * math.cos(a), 0, math.sin(a)), (0, -1, 0.1))
-        # A leaf of the door, swung open.
-        d = box((side * 0.36, -0.2, -0.17), (0.05, 0.34, 0.78), gilt, e, 0.02)
-    inlay([(math.cos(a) * 0.5, -0.04, 0.26 + math.sin(a) * 0.5) for a in [k / 24 * math.pi for k in range(25)]], 0.12, stone, e)
-    inlay([(math.cos(a) * 0.38, -0.12, 0.26 + math.sin(a) * 0.38) for a in [k / 24 * math.pi for k in range(25)]], 0.035, gilt, e)
-    inlay([(math.cos(a) * 0.63, -0.08, 0.26 + math.sin(a) * 0.63) for a in [k / 24 * math.pi for k in range(25)]], 0.04, gilt, e)
-    # The storm in the opening.
-    m, nt, b = principled('storm')
+    way = arch(0.66, -0.66, 0.14)
+    inlay([(x, -0.1, z) for x, z in way], 0.145, rich(), e)
+    inlay([(x * 0.79, -0.18, z if z < 0 else 0.14 + (z - 0.14) * 0.79) for x, z in way], 0.03, glow('#ffe9ff', 2.2), e)
+    slab(-0.84, 0.84, -0.88, -0.66, -0.34, 0.12, rich(), 0.06).parent = e
+    m, nt, b = principled('portal')
     co = nt.nodes.new('ShaderNodeTexCoord')
-    n = node(nt, 'ShaderNodeTexNoise', Scale=2.6, Detail=6.0, Distortion=2.4)
-    nt.links.new(co.outputs['Object'], n.inputs['Vector'])
-    col = ramp(nt, n.outputs[0], [(0.3, '#5a18d8'), (0.46, '#b13cff'), (0.54, '#ff8af0'), (0.62, '#ffffff')])
+    ln = nt.nodes.new('ShaderNodeVectorMath')
+    ln.operation = 'LENGTH'
+    nt.links.new(co.outputs['Object'], ln.inputs[0])
     b.inputs['Base Color'].default_value = (0, 0, 0, 1)
-    nt.links.new(col, b.inputs['Emission Color'])
-    b.inputs['Emission Strength'].default_value = 1.5
-    pts = [(-0.42, 0.06, -0.66)] + [(math.cos(a) * 0.42, 0.06, 0.26 + math.sin(a) * 0.42) for a in [math.pi - k / 20 * math.pi for k in range(21)]] + [(0.42, 0.06, -0.66)]
-    mesh(pts, [tuple(range(len(pts)))], m, False, e)
-    inlay([(0.1, -0.1, 0.52), (-0.14, -0.14, 0.12), (0.06, -0.14, 0.1), (-0.1, -0.1, -0.34)], 0.045, glow('#ffffff', 5), e)
-    # The keystone looks at you.
-    ball((0, -0.18, 0.76), 0.17, gilt, e, (1, 0.6, 1.1), 32)
-    ball((0, -0.29, 0.77), 0.09, glow('#6fe0ff', 3), e, (1, 0.5, 1), 24)
-    # Its name.
-    slab_(-0.74, 0.74, -0.96, -0.58, -0.36, -0.16, gilt, 0.05)
-    slab_(-0.69, 0.69, -0.91, -0.63, -0.4, -0.2, mat('#5a16c8', 0.25, coat=1, emit=0.2), 0.03)
-    text('BONUS', 0.3, mat('#fff0c0', 0.25, 0.3, emit=0.5), 0.03, 0.01, 0.004, FACE, e, (0, -0.43, -0.77), 1.04)
-    return spin_y(e, 0.42), 2.24
+    nt.links.new(ramp(nt, ln.outputs['Value'], [(0.05, '#fff4ff'), (0.24, '#ff9df6'), (0.48, '#c23cff'), (0.78, '#5a10d8')]), b.inputs['Emission Color'])
+    b.inputs['Emission Strength'].default_value = 1.1
+    pts = [(x, 0, z) for x, z in arch(0.62, -0.70, 0.14)]
+    mesh(pts, [tuple(range(len(pts)))], m, False, e, (0, 0.02, 0))
+    bolt = [(0.13, 0.50), (-0.27, -0.06), (-0.05, -0.06), (-0.17, -0.52), (0.27, 0.10), (0.05, 0.10)]
+    bolt = [(x * 1.35, z * 1.12 + 0.03) for x, z in bolt]
+    cast(bolt, [], glow('#ffffff', 1.6), -0.2, 0.08, 0.02, e)
+    return e
 
 
-SYMBOLS = {'coin': sym_coin, 'ring': sym_ring, 'chalice': sym_chalice, 'laurel': sym_laurel, 'lyre': sym_lyre, 'helm': sym_helm, 'sun': sym_sun, 'star': sym_star, 'scatter': sym_scatter}
-FRAMES = 12
-
-
-def job_sym(names):
-    """Twelve frames of a turn per symbol, 4 × 3 on a sheet; the first one is the symbol at rest."""
-    for name in names or SYMBOLS:
-        reset(96)
-        sunlight(0.8)
-        pose, size = SYMBOLS[name]()
-        camera(size)
-        paths = []
-        for i in range(1 if QUICK else FRAMES):
-            pose(i / FRAMES)
-            bpy.context.view_layer.update()
-            paths.append(shoot(f'sym-{name}-{i:02d}', 224, 224))
-        if not QUICK:
-            sheet(paths, 4, f'sym-{name}', 82)
-
-
+SYMBOLS = {'drop': sym_drop, 'emerald': sym_emerald, 'trillion': sym_trillion, 'round': sym_round, 'hourglass': sym_hourglass, 'chalice': sym_chalice, 'helm': sym_helm, 'crown': sym_crown, 'scatter': sym_scatter}
 #: The storm in an egg, by what it multiplies with: ×2, ×5, ×10, ×25, ×100 and up.
-EGGS = [('#5cc8ff', '#0a49c8', '#d8f4ff'), ('#b27bff', '#4a14c8', '#efdcff'), ('#ffc23a', '#c8600a', '#fff2c0'), ('#ff5a4a', '#a80a2a', '#ffd8c0'), ('#ffffff', '#ff7ad8', '#ffffff')]
+EGGS = [('#2fa4ff', '#0a2fa8', '#e2f6ff'), ('#a24dff', '#3c0a9c', '#f2e4ff'), ('#ffb01c', '#b84a00', '#fff3cc'), ('#ff3b30', '#8c0418', '#ffe0d4'), ('#ffc4f2', '#d23cb4', '#ffffff')]
 
 
 def egg_point(u, t, size=0.8):
     """On the shell: `u` 0 at the top to 1 at the bottom, `t` round it."""
     a = u * math.pi
     z = math.cos(a)
-    r = math.sin(a) * (0.79 - 0.13 * z)
-    return Vector((math.cos(t) * r * size, math.sin(t) * r * size, z * 1.02 * size))
+    r = math.sin(a) * (0.80 - 0.10 * z)
+    return Vector((math.cos(t) * r * size, math.sin(t) * r * size, z * size))
 
 
 def egg_shell(m, parent, keep=None, seg=64, rows=48):
-    verts = [egg_point(r / rows, i / seg * math.tau) for r in range(rows + 1) for i in range(seg)]
+    verts = [egg_point(r / rows, i / seg * math.tau, 0.9) for r in range(rows + 1) for i in range(seg)]
     faces = [(r * seg + i, r * seg + (i + 1) % seg, (r + 1) * seg + (i + 1) % seg, (r + 1) * seg + i) for r in range(rows) for i in range(seg)
              if keep is None or keep(r / rows, i / seg)]
     return mesh(verts, faces, m, True, parent)
 
 
-def storm_glass(color, deep, light_, seed):
-    m, nt, b = principled('stormglass')
-    co = nt.nodes.new('ShaderNodeTexCoord')
-    at = nt.nodes.new('ShaderNodeVectorMath')
-    at.operation = 'ADD'
-    at.inputs[1].default_value = (seed * 3.7, seed * 1.9, 0)
-    nt.links.new(co.outputs['Object'], at.inputs[0])
-    n = node(nt, 'ShaderNodeTexNoise', Scale=1.7, Detail=7.0, Roughness=0.6, Distortion=2.2)
-    nt.links.new(at.outputs[0], n.inputs['Vector'])
-    col = ramp(nt, n.outputs[0], [(0.3, deep), (0.5, color), (0.62, color), (0.72, light_)])
-    lw = nt.nodes.new('ShaderNodeLayerWeight')
-    lw.inputs['Blend'].default_value = 0.35
-    col = mix(nt, ramp(nt, lw.outputs['Facing'], [(0.35, 0.0), (1.0, 0.9)]), col, deep)
-    b.inputs['Base Color'].default_value = (0.01, 0.01, 0.03, 1)
-    nt.links.new(col, b.inputs['Emission Color'])
-    b.inputs['Emission Strength'].default_value = 1.0
-    b.inputs['Roughness'].default_value = 0.08
-    b.inputs['Coat Weight'].default_value = 1
-    b.inputs['Coat Roughness'].default_value = 0.02
-    return m
+def storm_egg(tier, parent=None):
+    """Polished stone in a gold cup. The stage writes the number on it."""
+    e = empty(parent=parent)
+    egg_shell(lacquer(*EGGS[tier]), e, seg=128, rows=96)
+    lathe([(0.0, -0.93)] + smooth([(0.34, -0.93), (0.42, -0.90), (0.42, -0.83), (0.47, -0.72), (0.60, -0.55), (0.65, -0.47), (0.61, -0.43), (0.55, -0.46)], 60), rich(), e, steps=128)
+    return e
 
 
-def nest(e):
-    """Four gold claws hold the egg from below, on a ring."""
-    torus((0, 0, -0.77), 0.3, 0.06, gold(), e, (0, 0, 0))
-    for k in range(6):
-        t = -math.pi / 2 + (k + 0.5) / 6 * math.tau
-        pts = [egg_point(1 - u * 0.36, t) * 1.05 + Vector((0, 0, -0.02)) for u in [i / 12 for i in range(3, 13)]]
-        q = pipe([tuple(p) for p in pts], 0.075, gold(), e)
-        for i, pt in enumerate(q.data.splines[0].points):
-            pt.radius = 1.15 - 0.85 * i / 9
+def jewel_light():
+    """One big window from the upper left, a cool strip on the right, a rim from behind."""
+    light((-2.8, -4.6, 4.6), (0, 0, 0), 330, 2.6, (1, 0.97, 0.92))
+    light((4.4, -2.2, 0.4), (0, 0, 0), 120, 0.9, (0.72, 0.84, 1), 5)
+    light((0.6, 3.4, 3.4), (0, 0, 0.2), 260, 2.4, (1, 0.94, 0.84))
+    light((0.4, -6, -3.4), (0, 0, 0), 60, 3, (0.7, 0.74, 1)).visible_glossy = False
+
+
+def soft(a, r):
+    """A blur, for shadows."""
+    x = np.arange(-int(r * 3), int(r * 3) + 1)
+    g = np.exp(-(x / r) ** 2 / 2)
+    g /= g.sum()
+    for axis in (0, 1):
+        a = np.apply_along_axis(lambda v: np.convolve(v, g, 'same'), axis, a)
+    return a
+
+
+def ground(path, k):
+    """Set it off from the board: a thin dark line round it and a soft shadow under it."""
+    a = pixels(path)
+    alpha = a[:, :, 3]
+    line = np.clip(soft(alpha, 0.014 * k) * 3.2, 0, 1) * 0.85
+    drop = np.roll(soft(alpha, 0.05 * k), (round(0.07 * k), round(0.03 * k)), (0, 1)) * 0.55
+    under = 1 - (1 - line) * (1 - drop)
+    out = alpha + under * (1 - alpha)
+    dark = np.array([0.015, 0.02, 0.10], dtype=np.float32)
+    rgb = (a[:, :, :3] * alpha[..., None] + dark * (under * (1 - alpha))[..., None]) / np.maximum(out, 1e-4)[..., None]
+    write_png(np.dstack([rgb, out]).astype(np.float32), path)
+
+
+#: What the gold and the polish reflect: light in front, a dark band above and below it.
+JEWEL_SKY = [(-1, '#7a5a50'), (-0.78, '#3a2430'), (-0.5, '#ffd9a0'), (-0.2, '#ffe6c0'), (0.2, '#fff2dc'), (0.5, '#c79a6a'), (0.64, '#4a4668'), (0.8, '#dfe8ff'), (1, '#ffffff')]
+
+
+def jewel(name, build, lit=False, k=200, size=2.2):
+    global LIT
+    LIT = lit
+    reset(96, JEWEL_SKY, 0.8)
+    jewel_light()
+    build()
+    LIT = False
+    camera(size, size, dist=16)
+    key = name + ('-lit' if lit else '')
+    path = shoot(f'symbols-{key}', round(size * k), round(size * k))
+    ground(path, k)
+    crop(path, key, k, (0, 0), 'symbols')
+
+
+def job_sym(names):
+    """Every symbol at rest, and the stones once more in the light of a win."""
+    for name in names or SYMBOLS:
+        for lit in (False, True) if name in ('drop', 'emerald', 'trillion', 'round') else (False,):
+            jewel(name, SYMBOLS[name], lit)
 
 
 def job_eggs(_):
-    """The five storm eggs, and the two halves of a white shell the stage tints when one hatches."""
-    K = 124
-    for i, (color, deep, light_) in enumerate(EGGS):
-        reset(110)
-        sunlight(0.62)
-        e = empty((0, 0, 0.04))
-        egg_shell(storm_glass(color, deep, light_, i + 1), e)
-        rnd = random.Random(i * 7 + 3)
-        def bolt(u, t, steps, down, r):
-            pts = []
-            for k in range(steps):
-                pts.append(egg_point(u, t) * 1.004)
-                if k and r > 0.009 and rnd.random() < 0.6:
-                    bolt(u, t, 3, down * 0.8, r * 0.6)
-                u += down * rnd.uniform(0.4, 1.3)
-                t += rnd.uniform(0.12, 0.42) * (1 if k % 2 else -1)
-            inlay(pts, r, glow('#ffffff', 4), e)
-        for side in (-1, 1):
-            bolt(0.2, -math.pi / 2 + side * 0.62, 7, 0.075, 0.013)
-        nest(e)
-        e.rotation_euler = (0.1, 0.0, 0.0)
-        shot(f'egg-{i}', 2.2, 2.2, K, 'symbols', dist=14)
+    """The five storm eggs."""
+    for i in range(len(EGGS)):
+        jewel(f'egg-{i}', lambda: storm_egg(i))
+
+
+def job_shells(_):
+    """The two halves of a white shell, which the stage tints when an egg hatches."""
     zig = lambda v: 0.5 + 0.17 * (abs((v * 9) % 1 - 0.5) - 0.25) * (1.4 + math.sin(v * 21)) + 0.03 * math.sin(v * 13)
     for name, keep in (('shell-top', lambda u, v: u < zig(v)), ('shell-bottom', lambda u, v: u > zig(v))):
-        reset(110)
-        sunlight(0.8)
-        e = empty((0, 0, 0.04))
-        o = egg_shell(mat('#f4f2ff', 0.12, coat=1, emit=0.25), e, keep, 220, 130)
+        reset(90, JEWEL_SKY, 0.8)
+        jewel_light()
+        o = egg_shell(mat('#f4f2ff', 0.2, coat=0.6, emit=0.3), None, keep, 220, 130)
         so = o.modifiers.new('so', 'SOLIDIFY')
         so.thickness = 0.05
-        if name == 'shell-bottom':
-            nest(e)
-        e.rotation_euler = (0.16, 0, 0)
-        shot(name, 2.2, 2.2, K, 'symbols', dist=14)
+        shot(name, 2.2, 2.2, 200, 'symbols', dist=16)
 
 
 def job_chick(_):
@@ -1519,7 +1430,7 @@ GLYPHS = '0123456789.,×KmBT+/'
 
 def job_glyphs(_):
     """Every character the game counts with, in two metals: `g` gold for money, `i` ivory for multipliers. Origin on the baseline, middle."""
-    K = 104
+    K = 180
     for key, face in (('g', face_gold), ('i', face_ivory)):
         for i, ch in enumerate(GLYPHS):
             reset(80)
@@ -1546,7 +1457,7 @@ def job_titles(names):
         lettering_light()
         lettering(body, 1.3, mat(color, 0.22, 0.25, coat=1, emit=0.22), grow=0.03)
         a, b = extent()
-        shot(f'title-{key}', b - a + 0.5, 2.0, 124, 'letters', ((a + b) / 2 * 0, 0), dist=20)
+        shot(f'title-{key}', b - a + 0.5, 2.0, 180, 'letters', ((a + b) / 2 * 0, 0), dist=20)
 
 
 def logo(parent=None):
@@ -1567,7 +1478,7 @@ def job_logo(_):
     lettering_light()
     light((0, 5, 4), (0, 0, 0), 500, 4, (1, 0.86, 0.62))
     logo()
-    shot('logo', 8.0, 4.0, 110, 'letters', dist=22)
+    shot('logo', 8.0, 4.0, 150, 'letters', dist=22)
 
 
 def job_feathers(_):
@@ -1575,12 +1486,11 @@ def job_feathers(_):
     for name, length, width, tip in (('primary', 4.6, 0.98, 0.2), ('secondary', 3.0, 1.0, 0.0), ('covert', 1.7, 0.95, -0.4), ('scale', 1.0, 0.86, -0.7)):
         reset(120)
         sunlight(0.85, 1.0 if length < 2 else 1.7)
-        feather(length, width, plume(0.17 if length > 2 else 0.2, barbs=length * 8), tip, lean=0.16 if length > 2 else 0, cup=0.62,
-                splits=(0.52, -0.7, 0.83) if length > 4 else (-0.6, 0.76) if length > 2 else ())
+        feather(length, width, plume(0.0, root='#e4e9f6', body='#ffffff', barbs=length * 5), tip, cup=0.62, quill=False)
         shot(f'feather-{name}', 1.4, length + 0.3, 150, 'owl', (0, -length / 2), dist=20)
 
 
-# ---------------------------------------------------------------- the sky
+# ---------------------------------------------------------------- the clouds
 
 
 def vapour(density=9.0, glow_=0.0, color='#ffffff', glow_color='#9fb4ff', height=2.0):
@@ -1668,187 +1578,6 @@ def job_clouds(names):
         shot(f'cloud-{i}', w + 1.6, h + 1.2, K, 'clouds', dist=24)
 
 
-def far(m, tint, amount):
-    """The same material, further off: the air in between tints it."""
-    def make():
-        q = m.copy()
-        nt = q.node_tree
-        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
-        src = out.inputs['Surface'].links[0].from_socket
-        em = nt.nodes.new('ShaderNodeEmission')
-        em.inputs[0].default_value = lin(tint)
-        mx = nt.nodes.new('ShaderNodeMixShader')
-        mx.inputs[0].default_value = amount
-        nt.links.new(src, mx.inputs[1])
-        nt.links.new(em.outputs[0], mx.inputs[2])
-        nt.links.new(mx.outputs[0], out.inputs['Surface'])
-        return q
-    return cached(('far', m.name, tint, amount), make)
-
-
-def island(loc, r, m, green, seed):
-    """A floating rock, flat on top, and what grows over its edge."""
-    bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=6, radius=1)
-    for v in bm.verts:
-        c = v.co
-        flat = math.hypot(c.x, c.y)
-        if c.z > 0:
-            c.z = 0.05 * (1 - flat)
-        else:
-            c.z = c.z * 1.35 * (1 - 0.25 * flat)
-            c.x *= 1 + 0.35 * c.z * 0.4
-            c.y *= 1 + 0.35 * c.z * 0.4
-        d = Vector((c.x * 1.7 + seed, c.y * 1.7, c.z * 1.1))
-        n1 = noise.ridged_multi_fractal(d * 1.6, 1.0, 2.1, 6, 1.0, 2.0) - 1.2
-        k = 0.13 if c.z < -0.02 else 0.02
-        c += c.normalized() * n1 * k
-    me = bpy.data.meshes.new('rock')
-    bm.to_mesh(me)
-    bm.free()
-    o = bpy.data.objects.new('rock', me)
-    o.location = loc
-    o.scale = (r, r, r * 0.9)
-    link(o, m)
-    rnd = random.Random(seed)
-    for i in range(46):
-        a = rnd.uniform(0, math.tau)
-        d = rnd.uniform(0.72, 1.0)
-        q = ball((loc[0] + math.cos(a) * r * d, loc[1] + math.sin(a) * r * d, loc[2] + 0.02 * r), r * rnd.uniform(0.05, 0.13), green, None, (1, 1, 0.8), 12)
-    return o
-
-
-def column(x, y, z, h, r, stone, gilt, seg=48):
-    verts, faces, rows = [], [], 10
-    for k in range(rows + 1):
-        u = k / rows
-        rad = r * (1 - 0.14 * u ** 1.6)
-        for i in range(seg):
-            t = i / seg * math.tau
-            d = rad * (1 - 0.09 * abs(math.sin(t * 8)) ** 0.6)
-            verts.append((math.cos(t) * d, math.sin(t) * d, h * u))
-    faces = [(k * seg + i, k * seg + (i + 1) % seg, (k + 1) * seg + (i + 1) % seg, (k + 1) * seg + i) for k in range(rows) for i in range(seg)]
-    mesh(verts, faces, stone, True, None, (x, y, z))
-    lathe([(0, 0), (r * 1.35, 0), (r * 1.35, r * 0.25), (r * 1.1, r * 0.5), (r, r * 0.55)], gilt, None, (x, y, z), steps=40)
-    lathe([(r * 0.86, -r * 0.7), (r * 1.0, -r * 0.55), (r * 1.3, -r * 0.1), (r * 1.4, 0), (0, 0)], gilt, None, (x, y, z + h), steps=40)
-
-
-def rotunda(x, y, z, k, stone, gilt, glass=None):
-    for i, rr in enumerate((1.5, 1.38, 1.26)):
-        lathe([(0, 0.14 * k), (rr * k, 0.14 * k), (rr * k, 0)], stone, None, (x, y, z + i * 0.14 * k))
-    base = z + 0.42 * k
-    for i in range(10):
-        a = (i + 0.5) / 10 * math.tau
-        column(x + math.cos(a) * 1.05 * k, y + math.sin(a) * 1.05 * k, base, 1.7 * k, 0.11 * k, stone, gilt, 24)
-    if glass:
-        ball((x, y, base + 0.8 * k), 0.42 * k, glass, None, (1, 1, 1.2), 32)
-    top = base + 1.7 * k
-    lathe([(0, 0), (1.22 * k, 0), (1.25 * k, 0.1 * k), (1.2 * k, 0.26 * k), (0, 0.26 * k)], stone, None, (x, y, top))
-    torus((x, y, top + 0.27 * k), 1.2 * k, 0.045 * k, gilt, None, (0, 0, 0))
-    lathe([(1.08 * k * math.cos(a), 0.27 * k + 0.95 * k * math.sin(a)) for a in [j / 16 * math.pi / 2 for j in range(17)]], gilt, None, (x, y, top))
-    lathe([(0, 0.62 * k), (0.03 * k, 0.4 * k), (0.12 * k, 0.24 * k), (0.05 * k, 0.12 * k), (0.12 * k, 0)], gilt, None, (x, y, top + 1.2 * k))
-
-
-def temple(x, y, z, k, stone, gilt, turn=0.0, n=6, glass=None):
-    e = empty((x, y, z))
-    before = set(bpy.data.objects)
-    w = n * 0.5 * k
-    for i in range(3):
-        slab(-w / 2 - (0.4 - 0.1 * i) * k, w / 2 + (0.4 - 0.1 * i) * k, i * 0.13 * k, (i + 1) * 0.13 * k, -1.5 * k + 0.1 * i, 1.5 * k, stone, 0.01 * k)
-    for i in range(n):
-        for row in (-1.1, 0.9):
-            column(-w / 2 + (i + 0.5) * w / n, row * k, 0.39 * k, 1.6 * k, 0.125 * k, stone, gilt, 24)
-    if glass:
-        slab(-w * 0.42, w * 0.42, 0.4 * k, 1.9 * k, -0.2 * k, 0, glass, 0)
-    slab(-w / 2 - 0.1 * k, w / 2 + 0.1 * k, 1.99 * k, 2.3 * k, -1.35 * k, 1.35 * k, stone, 0.02 * k)
-    slab(-w / 2 - 0.2 * k, w / 2 + 0.2 * k, 2.3 * k, 2.38 * k, -1.45 * k, 1.45 * k, gilt, 0.01 * k)
-    a, b, h = w / 2 + 0.2 * k, 1.42 * k, 0.72 * k
-    mesh([(-a, -b, 2.38 * k), (a, -b, 2.38 * k), (0, -b, 2.38 * k + h), (-a, b, 2.38 * k), (a, b, 2.38 * k), (0, b, 2.38 * k + h)], [(0, 1, 2), (3, 5, 4), (0, 2, 5, 3), (1, 4, 5, 2)], stone, False)
-    pipe([(-a, -b - 0.02 * k, 2.4 * k), (0, -b - 0.02 * k, 2.4 * k + h), (a, -b - 0.02 * k, 2.4 * k)], 0.05 * k, gilt, None, False, False)
-    ball((0, -b - 0.05 * k, 2.6 * k), 0.17 * k, gilt, None, (1, 0.4, 1), 24)
-    for o in set(bpy.data.objects) - before:
-        o.parent = e
-    e.rotation_euler = (0, 0, turn)
-
-
-def sky_plate(storm, tall):
-    """The world the gate stands in. By day a gilded city on a sea of cloud; in the storm the same city under the eye of the storm."""
-    air = '#1a1650' if storm else '#cfe0fb'
-    stone = marble(scale=0.6)
-    if storm:
-        stone = marble('#b9bbe8', '#6a68a8', scale=0.6)
-    gilt, rock = gold(), mat('#6b6a9a' if storm else '#cdbfc6', 0.8, bump=0.6, scale=3)
-    green = mat('#1c4a56' if storm else '#7fb56a', 0.8)
-    window = glow('#ffb347', 5.0) if storm else None
-    near = lambda m, k: far(m, air, k)
-    spread = 0.52 if tall else 1
-
-    def set_piece(kind, x, y, z, k, haze, seed, **more):
-        st, gi, ro, gr = near(stone, haze), near(gilt, haze * 0.8), near(rock, haze), near(green, haze)
-        island((x, y, z), 2.0 * k, ro, gr, seed)
-        if kind == 'round':
-            rotunda(x, y, z, k, st, gi, window)
-        else:
-            temple(x, y, z, k * 0.86, st, gi, glass=window, **more)
-
-    set_piece('round', -13.6 * spread, 6, -3.4, 1.75, 0.1, 3)
-    set_piece('long', 14.0 * spread, 9, -3.2, 1.8, 0.14, 11, turn=-0.42)
-    set_piece('long', -24 * spread, 34, 3.4, 2.0, 0.4, 7, turn=0.3, n=4)
-    set_piece('round', 27 * spread, 40, 4.6, 2.2, 0.45, 5)
-    set_piece('round', 11 * spread, 60, 12, 2.4, 0.62, 9)
-    set_piece('long', -13 * spread, 66, 13, 2.4, 0.62, 13, turn=0.5)
-    # The sea of cloud, thicker towards the eye.
-    body = '#8f8fe0' if storm else '#ffffff'
-    rnd = random.Random(5)
-    rows = ((-6, -8.0, 5, 10, 2.8), (2, -7.8, 6, 12, 3.4), (12, -7.2, 7, 14, 4.0), (24, -6.6, 7, 18, 5.0), (42, -5.6, 7, 26, 6.4), (66, -4.0, 7, 36, 8.0), (96, -1.6, 7, 52, 10))
-    for depth_, z, count, width, height in rows:
-        room = (44 + depth_) * (0.62 if tall else 1.15)
-        for i in range(count):
-            x = ((i + 0.5) / count - 0.5) * 2 * room * 0.6 + rnd.uniform(-1.5, 1.5)
-            cloud((x, depth_ + rnd.uniform(-2, 2), z + rnd.uniform(-0.5, 0.5)), width * rnd.uniform(0.85, 1.25), height * rnd.uniform(0.8, 1.2), vapour(height=height, color=body), rnd.randrange(9999), puffs=30, voxels=110)
-    if storm:
-        # The eye: heaps of cloud in a ring round a light, over the middle of the picture.
-        for ring, (r, n, w, h) in enumerate(((15, 11, 13, 5.5), (24, 13, 18, 7.5), (35, 14, 24, 9))):
-            for i in range(n):
-                a = (i + 0.37 * ring) / n * math.tau
-                q = cloud((math.cos(a) * r, 64 - ring * 9, 15 + math.sin(a) * r * 0.82), w, h, vapour(height=h, color='#8c86e8'), 100 + ring * 20 + i, puffs=24, voxels=90)
-                src = q.modifiers['mv'].object
-                src.rotation_euler = q.rotation_euler = (0, -a + math.pi / 2 + 0.5, 0)
-        light((0, 74, 15), (0, 0, 13), 260000, 9, (0.62, 0.5, 1))
-        light((0, 50, 15), (0, 100, 15), 60000, 14, (0.8, 0.7, 1))
-        light((-26, -10, 16), (0, 20, 0), 26000, 8, (0.4, 0.55, 1))
-        light((24, -6, 8), (0, 20, 0), 16000, 8, (0.9, 0.42, 0.9))
-        light((0, -30, 6), (0, 20, 0), 9000, 16, (0.5, 0.55, 1))
-    else:
-        sun = bpy.data.lights.new('sun', 'SUN')
-        sun.energy, sun.angle, sun.color = 7.5, 0.06, (1, 0.88, 0.7)
-        o = bpy.data.objects.new('sun', sun)
-        bpy.context.scene.collection.objects.link(o)
-        o.rotation_euler = (math.radians(58), 0, math.radians(-50))
-        for x in (-1, 1):
-            cloud((x * 20 * spread, 66, 17 + 4 * x), 26, 7, vapour(5, height=7), 40 + x, puffs=34, voxels=110)
-        cloud((-3, 90, 27), 30, 6, vapour(4, height=6), 77, puffs=30, voxels=110)
-
-
-def job_bg(names):
-    """`day-wide`, `day-tall`, `storm-wide`, `storm-tall`: the picture behind everything."""
-    for storm in (False, True):
-        for tall in (False, True):
-            name = ('storm' if storm else 'day') + ('-tall' if tall else '-wide')
-            if names and name not in names:
-                continue
-            sky = [(-1, '#141238'), (-0.05, '#4a3f9c'), (0.06, '#5b4cc0'), (0.22, '#2a2370'), (0.6, '#0f0d38'), (1, '#0a0828')] if storm else [(-1, '#c9d6f2'), (-0.05, '#f6e4ea'), (0.02, '#ffdfba'), (0.06, '#ffeed8'), (0.16, '#bfdcff'), (0.42, '#6aa8f5'), (1, '#3b78dd')]
-            sc = reset(36 if storm else 110, sky, 0.9)
-            sc.render.film_transparent = False
-            sc.cycles.volume_bounces = 2 if storm else 5
-            sc.cycles.volume_step_rate = 3 if storm else 2
-            sky_plate(storm, tall)
-            w, h = (1100, 1900) if tall else (2400, 1200)
-            cam = camera(20 if tall else 36, 34.5 if tall else 18, dist=36, center=(0, 2.4 if tall else 1.6))
-            cam.rotation_euler = (math.pi / 2 + 0.07, 0, 0)
-            publish(shoot(name, w, h), name, 80)
-
-
 # ---------------------------------------------------------------- the console
 
 
@@ -1928,7 +1657,7 @@ def job_parts(_):
 def job_pack(_):
     """Lay the pieces on their sheets and write down where: [x, y, w, h, px a unit, where the piece's own 0 0 is, in px]."""
     book = {}
-    for name, quality in (('owl', 84), ('frame', 84), ('symbols', 86), ('letters', 84), ('clouds', 78)):
+    for name, quality in (('owl', 84), ('frame', 82), ('symbols', 86), ('letters', 84), ('clouds', 78)):
         files = sorted(f for f in os.listdir(TMP) if f.startswith(f'piece-{name}-') and f.endswith('.png'))
         cells = sorted(((f[len(f'piece-{name}-'):-4], pixels(os.path.join(TMP, f)), json.load(open(os.path.join(TMP, f[:-4] + '.json')))) for f in files), key=lambda c: -c[1].shape[0])
         wide = 2040
@@ -1961,37 +1690,26 @@ def wing(side):
     """A spread wing in the round, for the cover: the same rows the stage lays with sprites."""
     pts = [p * 1.0 for p in arm_curve()]
     e = empty()
-    for name, count, length, width, lo, hi, a0, a1, y in (('primary', 10, 4.4, 0.95, 0.6, 1.0, 0.25, 1.45, 0.3), ('secondary', 9, 3.0, 0.95, 0.08, 0.85, 0.0, 0.7, 0.16), ('covert', 11, 1.7, 0.85, 0.02, 1.0, 0.0, 1.0, 0.04), ('scale', 13, 1.0, 0.75, 0.0, 0.98, 0.0, 0.95, -0.08)):
-        leaf = feather(length, width, plume(0.17 if length > 2 else 0.2, barbs=length * 8), 0.0, cup=0.5)
+    for count, length, width, lo, hi, a0, a1, y in ((10, 4.4, 0.95, 0.6, 1.0, 0.25, 1.45, 0.3), (9, 3.0, 0.95, 0.08, 0.85, 0.0, 0.7, 0.16), (11, 1.7, 0.85, 0.02, 1.0, 0.0, 1.0, 0.04), (13, 1.0, 0.75, 0.0, 0.98, 0.0, 0.95, -0.08)):
+        leaf = feather(length, width, plume(0.0, root='#a9b8e0', body='#ffffff', barbs=length * 2), 0.0, cup=0.5, quill=False)
         for i in range(count):
             k = i / (count - 1)
-            u = lo + (hi - lo) * k
-            at = pts[min(39, round(u * 39))]
+            at = pts[min(39, round((lo + (hi - lo) * k) * 39))]
             a = a0 + (a1 - a0) * k
             q = leaf.copy()
             bpy.context.scene.collection.objects.link(q)
-            for c in leaf.children:
-                c2 = c.copy()
-                c2.parent = q
-                bpy.context.scene.collection.objects.link(c2)
             q.parent = e
             plate_on(q, (at.x, y + 0.012 * i, at.z), (math.sin(a), 0, -math.cos(a)), (0, -1, 0.1))
         leaf.location = (0, 90, 0)
-    rail = pipe([(p.x, p.y - 0.25, p.z + 0.1) for p in pts], 0.13, gold(), e)
-    lathe([(0.0, 0.05), (0.24, 0.04), (0.27, 0.1), (0.34, 0.12), (0.38, 0.05), (0.4, -0.2)], gold(), e, tuple(pts[-1] + Vector((0, -0.25, 0))), FRONT)
-    ball(tuple(pts[-1] + Vector((0, -0.3, 0))), 0.23, enamel('#4db4ff', '#0b2f9c'), e, (1, 0.6, 1))
     e.scale = (side, 1, 1)
     return e
 
 
 def job_cover(_):
-    """Key art for the lobby, 960 × 540: the Gatekeeper over the storm it keeps."""
-    sc = reset(56, [(-1, '#141238'), (-0.05, '#4a3f9c'), (0.05, '#7a63e0'), (0.2, '#2a2370'), (1, '#0a0828')], 0.7)
+    """Key art for the lobby, 960 × 540: the Gatekeeper, its name, and what lies in its gate."""
+    sc = reset(90, [(-1, '#0a0e34'), (-0.12, '#141f66'), (0.04, '#3b62c4'), (0.2, '#20398c'), (1, '#0d1650')], 0.9)
     sc.render.film_transparent = False
-    sc.cycles.volume_bounces = 2
-    sc.cycles.volume_step_rate = 3
     sunlight(0.8, 2.6)
-    light((0, 9, 3), (0, 0, 1), 9000, 5, (0.72, 0.6, 1))
     owl_face()
     owl_brow()
     owl_brow().scale = (-1, 1, 1)
@@ -2002,22 +1720,11 @@ def job_cover(_):
         w = wing(side)
         w.location = (side * 1.3, 1.2, 0.15)
         w.rotation_euler = (0, -side * 0.12, 0)
-    # Clouds take the rest of it.
-    rnd = random.Random(12)
-    for i in range(9):
-        cloud(((i - 4) * 1.75 + rnd.uniform(-0.4, 0.4), 0.6 + rnd.uniform(-0.6, 0.4), -3.5 + rnd.uniform(-0.3, 0.2)), 4.2, 1.9, vapour(height=1.9, color='#b9b2ff'), 30 + i, puffs=24, voxels=100)
-    for i in range(12):
-        a = (i + 0.3) / 12 * math.tau
-        q = cloud((math.cos(a) * 10, 22, 2 + math.sin(a) * 7), 8, 3.4, vapour(height=3.4, color='#8c86e8'), 60 + i, puffs=22, voxels=80)
-        q.modifiers['mv'].object.rotation_euler = q.rotation_euler = (0, -a + math.pi / 2 + 0.5, 0)
-    light((0, 26, 2), (0, 0, 2), 30000, 5, (0.62, 0.5, 1))
-    for x, z, k, turn in ((-3.7, -1.9, 0, 0.2), (3.65, -1.95, 2, -0.2), (4.85, -2.15, 1, 0.12)):
-        color, deep, light_ = EGGS[k]
-        e = empty((x, -2.2, z))
-        egg_shell(storm_glass(color, deep, light_, k + 1), e)
-        nest(e)
-        e.scale = (0.78,) * 3
-        e.rotation_euler = (0.1, turn, 0)
+    for x, z, size, turn, build in ((-4.72, -1.78, 0.70, 0.12, sym_round), (-3.68, -2.36, 0.62, -0.1, sym_drop), (3.70, -2.34, 0.62, 0.1, sym_emerald), (4.66, -1.70, 0.78, -0.1, sym_crown)):
+        e = empty((x, -3.0, z))
+        build().parent = e
+        e.scale = (size,) * 3
+        e.rotation_euler = (0, turn, 0)
     e = empty((0, -3.6, -2.05))
     e.scale = (0.62,) * 3
     lettering('Aether Gates', 1.9, face_ivory(), e, (0, 0, 0), 1.0, 0.05, 0.2)
@@ -2028,8 +1735,8 @@ def job_cover(_):
         subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '82', png, '--out', os.path.join(ROOT, 'public', 'images', 'games', 'aethergates.jpg')], check=True, stdout=subprocess.DEVNULL)
 
 
-JOBS = {'feathers': job_feathers, 'owl': job_owl, 'eye': job_eye, 'medallion': job_medallion, 'arm': job_arm, 'frame': job_frame, 'sym': job_sym, 'eggs': job_eggs, 'chick': job_chick,
-        'glyphs': job_glyphs, 'titles': job_titles, 'logo': job_logo, 'clouds': job_clouds, 'bg': job_bg, 'parts': job_parts, 'pack': job_pack, 'cover': job_cover}
+JOBS = {'feathers': job_feathers, 'owl': job_owl, 'eye': job_eye, 'medallion': job_medallion, 'arm': job_arm, 'frame': job_frame, 'sym': job_sym, 'eggs': job_eggs, 'shells': job_shells, 'chick': job_chick,
+        'glyphs': job_glyphs, 'titles': job_titles, 'logo': job_logo, 'clouds': job_clouds, 'parts': job_parts, 'pack': job_pack, 'cover': job_cover}
 
 if __name__ == '__main__':
     wanted = [a for a in ARGS if a != 'quick'] or ['all']

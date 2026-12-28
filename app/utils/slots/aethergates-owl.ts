@@ -40,7 +40,7 @@ function arm(at: number) {
 }
 
 const EYE = { x: 90, r: 66 }
-const SHADE = [0xc2caee, 0xd6dcf5, 0xe9ecfa, 0xffffff]
+const SHADE = [0xdde4f6, 0xe6ebf9, 0xf0f3fc, 0xfbfcff]
 
 export class AgOwl {
     /** Behind the gate: wings and chest. */
@@ -93,7 +93,7 @@ export class AgOwl {
                 const s = art.piece('owl', row > 4 ? 'feather-secondary' : 'feather-covert', this.chest, row > 4 ? 0.8 : 0.95)
                 s.position.set(t * (168 - row * 4), 30 + row * 62 - 30 * t * t)
                 s.rotation = -t * 0.22
-                s.tint = row > 5 ? 0xb9c0e2 : row > 2 ? 0xd4d8ec : 0xe8eaf5
+                s.tint = row > 5 ? 0xd3d9ee : row > 2 ? 0xe2e6f5 : 0xf0f2fb
             }
         }
 

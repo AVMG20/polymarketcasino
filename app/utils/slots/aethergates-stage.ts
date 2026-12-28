@@ -1,19 +1,21 @@
 // Aether Gates' stage: one full-bleed Pixi scene. The sky at the back, the Gatekeeper behind its gate, the board in the gate and
 // the seal that counts the storm. The show (aethergates-show.ts) decides what happens, the stage does it.
-import type { Application, Container, Graphics, NineSliceSprite, Sprite, Text, Texture } from 'pixi.js'
-import { AETHER_PAY_SYMBOLS, AG_COLS, AG_ROWS, type AetherSymbol, type Cell, type MultDrop } from '#shared/slots/aethergates'
-import { type AgArt, type AgCut, AG_FONT, AG_FRAMES, AG_SCENES, AG_STORM, AG_TINTS, AgNumber, type AgPlace, agStorm } from './aethergates-art'
+import type { Application, Container, Graphics, Sprite, Text } from 'pixi.js'
+import { AG_COLS, AG_ROWS, type AetherSymbol, type Cell, type MultDrop } from '#shared/slots/aethergates'
+import { type AgArt, type AgCut, AG_FONT, AG_LOOKS, AG_STORM, AG_TINTS, AgNumber, type AgPlace, agStorm } from './aethergates-art'
 import { AgBolts, type Spot } from './aethergates-bolts'
 import { AgOwl } from './aethergates-owl'
 import type { AgSound } from './aethergates-synth'
 import { backOut, clamp, Clock, easeIn, easeInOut, easeOut, elastic, lerp, linear, rand } from './piggyriot-clock'
 import { PigFx } from './piggyriot-fx'
 
-/** Units: a cell is 100 × 100, x 0 is the middle of the board, y 0 its top edge. */
+/** Units: a cell is 100 high, x 0 is the middle of the board, y 0 its top edge. */
 const CELL = 100
+/** How wide a cell is: roomy where there is room, square on a phone. The two gates are made to measure (`CELL_W` in aethergates.py). */
+const AG_CELL_W = { wide: 118, slim: 100 } as const
 export const BOARD_H = AG_ROWS * CELL
-const HALF = AG_COLS * CELL / 2
-export const cellX = (cell: Cell) => (cell.col - (AG_COLS - 1) / 2) * CELL
+/** What a piece of 2 units shrinks to on the board: symbols keep clear of each other. */
+const SIZE = 0.44
 export const cellY = (cell: Cell) => (cell.row + 0.5) * CELL
 
 export interface AgHooks {
@@ -61,9 +63,12 @@ export class AgStage {
     private readonly sheet: [Sprite, Sprite]
     private readonly set: Container
     private readonly gate: Container
-    private readonly nebula: Sprite[]
+    private readonly boardMask: Graphics
+    private readonly boardNight: Sprite
+    private readonly lines: Graphics
     private readonly frames: Record<'wide' | 'slim', Sprite>
-    private readonly runes: Record<'wide' | 'slim', { view: Container, rows: Sprite[] }>
+    /** The light in the groove of each post, and its glow. */
+    private readonly posts: { bar: Sprite, glow: Sprite }[]
     private readonly logo: Sprite
     private readonly tiles: Sprite[]
     private readonly beams: Sprite[]
@@ -71,7 +76,7 @@ export class AgStage {
     private readonly seal: Container
     private readonly sealGlow: Sprite
     private readonly sealWell: Sprite
-    private readonly lamps: Sprite[] = []
+    private readonly sealLight: Graphics
     private readonly sealNumber: AgNumber
     private readonly plates: Container
     private readonly spinsPlate: ReturnType<AgStage['plate']>
@@ -80,7 +85,6 @@ export class AgStage {
     private readonly drifters: Drifter[] = []
     private readonly farClouds: Container
     private readonly bankClouds: Container
-    private readonly nearClouds: Container
     private readonly rain: { sprite: Sprite, speed: number }[] = []
     private readonly rainLayer: Container
     private readonly night: Graphics
@@ -89,7 +93,8 @@ export class AgStage {
     private readonly curtain: Container
     private readonly halves: [Container, Container]
     private readonly tokens: (Token | null)[] = Array(AG_COLS * AG_ROWS).fill(null)
-    private readonly scenes = new Map<string, Texture>()
+    private cellW: number = AG_CELL_W.wide
+    private sealSize = 1
     private inset = 0
     private shake = 0
     private time = 0
@@ -100,7 +105,7 @@ export class AgStage {
     private lit = 0
     private closed = 0
     private hero = 0
-    private home = { x: 0, y: 0, scale: 0.74 }
+    private home = { x: 0, y: 0, scale: 0.56 }
     private dead = false
 
     constructor(readonly app: Application, readonly art: AgArt, readonly hooks: AgHooks, readonly quiet: boolean) {
@@ -120,10 +125,9 @@ export class AgStage {
             return s
         }
         this.root = box(app.stage)
-        this.back = new P.Sprite()
-        this.back.anchor.set(0.5)
+        this.back = new P.Sprite(art.get('sky-day'))
         this.root.addChild(this.back)
-        this.eye = soft(this.root, 0xb79cff)
+        this.eye = soft(this.root, 0xfff3d8)
         this.sheet = [soft(this.root, 0xdfe4ff), soft(this.root, 0xc9b2ff)]
         this.farClouds = box(this.root)
         this.bankClouds = box(this.root)
@@ -138,36 +142,38 @@ export class AgStage {
         // --- the gate and what lies in it
         this.gate = box(this.set)
         const inside = box(this.gate)
-        const mask = new P.Graphics().rect(-HALF - 7, -7, HALF * 2 + 14, BOARD_H + 14).fill(0xffffff)
-        this.gate.addChild(mask)
-        inside.mask = mask
-        const night = new P.Sprite(art.get('night'))
-        night.anchor.set(0.5)
-        night.scale.set(0.5)
-        night.position.set(0, BOARD_H / 2)
-        inside.addChild(night)
-        this.nebula = [0x5a4dff, 0x2f9dff, 0xc05aff].map((tint) => {
-            const s = soft(inside, tint)
-            s.scale.set(5.4)
-            s.alpha = 0.2
-            return s
-        })
+        this.boardMask = new P.Graphics()
+        this.gate.addChild(this.boardMask)
+        inside.mask = this.boardMask
+        this.boardNight = new P.Sprite(art.get('night'))
+        this.boardNight.anchor.set(0.5)
+        this.boardNight.position.set(0, BOARD_H / 2)
+        inside.addChild(this.boardNight)
+        this.lines = new P.Graphics()
+        inside.addChild(this.lines)
         this.beams = Array.from({ length: AG_COLS }, (_, col) => {
             const s = soft(inside, 0xffd98a, 'beam')
             s.anchor.set(0.5, 1)
-            s.position.set(cellX({ col, row: 0 }), BOARD_H + 6)
+            s.position.set(this.x({ col }), BOARD_H + 6)
             s.scale.set(0.82, 2)
             return s
         })
         this.tiles = this.tokens.map((_, i) => {
             const s = soft(inside, 0xffffff, 'tile')
-            s.position.set(cellX(this.cell(i)), cellY(this.cell(i)))
+            s.position.set(this.x(this.cell(i)), cellY(this.cell(i)))
             return s
         })
         this.tokenLayer = box(inside)
         this.frames = { wide: art.piece('frame', 'wide', this.gate), slim: art.piece('frame', 'slim', this.gate) }
-        this.runes = { wide: this.runeRows('wide'), slim: this.runeRows('slim') }
-        for (const s of [this.frames.wide, this.frames.slim, this.runes.wide.view, this.runes.slim.view]) s.position.set(0, BOARD_H / 2)
+        for (const s of Object.values(this.frames)) s.position.set(0, BOARD_H / 2)
+        this.posts = [-1, 1].map(() => {
+            const glow = soft(this.gate, 0xffffff)
+            glow.anchor.set(0.5, 0.5)
+            const bar = new P.Sprite(P.Texture.WHITE)
+            bar.anchor.set(0.5, 1)
+            this.gate.addChild(bar)
+            return { bar, glow }
+        })
         this.note = new P.Text({ text: '', style: { fontFamily: AG_FONT, fontSize: 23, fill: 0x33265e }, resolution: 2 })
         this.note.anchor.set(0.5)
         this.note.position.set(0, BOARD_H + 29)
@@ -184,13 +190,8 @@ export class AgStage {
         this.sealGlow = soft(this.seal, AG_STORM[0].color)
         art.piece('owl', 'medallion', this.seal)
         this.sealWell = soft(this.seal, AG_STORM[0].color)
-        for (let i = 0; i < 12; i++) {
-            const a = (i + 0.5) / 12 * Math.PI * 2
-            const s = soft(this.seal, AG_STORM[0].color)
-            s.position.set(Math.sin(a) * 90, -Math.cos(a) * 90)
-            s.scale.set(0.42)
-            this.lamps.push(s)
-        }
+        this.sealLight = new P.Graphics()
+        this.seal.addChild(this.sealLight)
         this.sealNumber = new AgNumber(art, 'i', this.seal)
 
         this.plates = box(this.set)
@@ -200,23 +201,22 @@ export class AgStage {
 
         this.over = box(this.set)
         this.fx = new PigFx(P, box(this.set))
-        this.nearClouds = box(this.root)
         this.rainLayer = box(this.root)
         this.rainLayer.alpha = 0
-        for (let i = 0; i < (quiet ? 0 : 90); i++) {
+        for (let i = 0; i < (quiet ? 0 : 50); i++) {
             const sprite = new P.Sprite(art.get('rain'))
             sprite.anchor.set(0.5)
             sprite.rotation = 0.16
             const near = Math.random()
-            sprite.alpha = 0.12 + near * 0.3
+            sprite.alpha = 0.06 + near * 0.16
             sprite.scale.set(0.5 + near * 0.6, 0.4 + near * 0.8)
             sprite.tint = 0xbfd0ff
             sprite.position.set(Math.random() * 2000, Math.random() * 1200)
             this.rainLayer.addChild(sprite)
             this.rain.push({ sprite, speed: 1100 + near * 900 })
         }
-        // From far to near: small, slow and pale to big and quick.
-        for (const [layer, count, depth] of [[this.farClouds, 5, 0], [this.bankClouds, 6, 1], [this.nearClouds, 6, 2]] as const) {
+        // A few far off, and a bank of them at the foot of the gate.
+        for (const [layer, count, depth] of [[this.farClouds, 3, 0], [this.bankClouds, 6, 1]] as const) {
             for (let i = 0; i < count; i++) {
                 const sprite = art.piece('clouds', `cloud-${depth ? [2, 0, 2, 1, 2, 0][i]! : i % 3}`, layer)
                 if (i % 2) sprite.scale.x *= -1
@@ -240,44 +240,27 @@ export class AgStage {
     private readonly index = (cell: Cell) => cell.col * AG_ROWS + cell.row
     private readonly cell = (i: number): Cell => ({ col: Math.floor(i / AG_ROWS), row: i % AG_ROWS })
 
-    /** The light the runes throw, cut in five so that it can climb the pillars. */
-    private runeRows(kind: 'wide' | 'slim') {
-        const { P } = this.art
-        const whole = this.art.piece('frame', `${kind}-lit`)
-        const view = new P.Container()
-        const { frame } = whole.texture
-        const rows = [4, 3, 2, 1, 0].map((row) => {
-            // The pillars take the lower five sixths, the lintel goes with the last.
-            const at = (z: number) => Math.round(clamp((0.5 + (z / 7.3)) * frame.height, 0, frame.height))
-            const [y0, y1] = [row === 0 ? 0 : at(-2.05 + (row - 0.02) * 0.9 - 0.45), row === 4 ? frame.height : at(-2.05 + row * 0.9 + 0.43)]
-            const s = new P.Sprite(new P.Texture({ source: whole.texture.source, frame: new P.Rectangle(frame.x, frame.y + y0, frame.width, y1 - y0) }))
-            s.anchor.set(whole.anchor.x, 0)
-            s.scale.copyFrom(whole.scale)
-            s.y = (y0 - whole.anchor.y * frame.height) * whole.scale.y
-            s.blendMode = 'add'
-            s.alpha = 0
-            view.addChild(s)
-            return s
-        })
-        whole.destroy()
-        this.gate.addChild(view)
-        return { view, rows }
+    /** The middle of a cell's column. */
+    x(cell: Pick<Cell, 'col'>) {
+        return (cell.col - (AG_COLS - 1) / 2) * this.cellW
     }
 
+    private get half() {
+        return AG_COLS * this.cellW / 2
+    }
+
+    /** A plain dark pane with a word and a number. */
     private plate(name: string, metal: 'g' | 'i') {
         const { P } = this.art
         const view = new P.Container()
         this.plates.addChild(view)
-        const back: NineSliceSprite = new P.NineSliceSprite({ texture: this.art.get('well'), leftWidth: 40, rightWidth: 40, topHeight: 40, bottomHeight: 40, width: 440, height: 236 })
-        back.scale.set(0.5)
-        back.position.set(-110, -59)
-        view.addChild(back)
-        const title = new P.Text({ text: name, style: { fontFamily: AG_FONT, fontSize: 21, fill: 0xffe2a0 }, resolution: 2 })
+        view.addChild(new P.Graphics().roundRect(-74, -38, 148, 76, 16).fill({ color: 0x0b1040, alpha: 0.72 }))
+        const title = new P.Text({ text: name, style: { fontFamily: AG_FONT, fontSize: 17, fill: 0xbfcaff }, resolution: 2 })
         title.anchor.set(0.5)
-        title.position.set(0, -31)
+        title.position.set(0, -20)
         view.addChild(title)
         const value = new AgNumber(this.art, metal, view)
-        value.view.position.set(0, 14)
+        value.view.position.set(0, 12)
         return { view, title, value }
     }
 
@@ -285,11 +268,6 @@ export class AgStage {
 
     private wants(width: number, floor: number): AgCut {
         return width >= 640 && width > floor * 1.12 ? 'wide' : 'tall'
-    }
-
-    async fetch(place: AgPlace, width = this.width, floor = this.floor) {
-        const cut = this.wants(width, floor)
-        this.scenes.set(`${place}-${cut}`, await this.art.scene(place, cut))
     }
 
     resize(width: number, height: number, inset: number) {
@@ -305,85 +283,98 @@ export class AgStage {
     }
 
     private dress() {
-        const texture = this.scenes.get(`${this.place}-${this.cut}`)
-        if (texture) this.back.texture = texture
-        else {
-            void this.fetch(this.place).then(() => {
-                if (!this.dead) this.resize(this.width, this.height, this.inset)
-            }).catch(() => {})
-        }
         const storm = this.place === 'storm'
-        // The stone goes blue in the dark; its gold keeps some of the light.
-        this.owl.back.tint = storm ? 0xb0b4f2 : 0xffffff
-        this.owl.front.tint = storm ? 0xd2d4ff : 0xffffff
-        for (const s of Object.values(this.frames)) s.tint = storm ? 0xcdcfff : 0xffffff
-        for (const d of this.drifters) d.sprite.tint = storm ? 0x8c84ee : 0xffffff
+        this.back.texture = this.art.get(`sky-${this.place}`)
+        this.eye.tint = storm ? 0x8fa4ff : 0xfff3d8
+        // The wings belong to the sky: pale by day, nearly gone at night. The face keeps its light.
+        this.owl.back.tint = storm ? 0x59639e : 0xeaf1fc
+        this.owl.front.tint = storm ? 0xd4d8f8 : 0xffffff
+        for (const s of Object.values(this.frames)) s.tint = storm ? 0x9aa2d8 : 0xffffff
+        for (const d of this.drifters) d.sprite.tint = storm ? 0x39447e : 0xffffff
         this.rainLayer.alpha = storm ? 1 : 0
-        this.note.style.fill = storm ? 0x1d1650 : 0x33265e
+        this.note.style.fill = storm ? 0x10143c : 0x4a4270
     }
 
     private layout() {
-        const { width, height, floor } = this
+        const { width, floor } = this
         const wide = this.cut === 'wide'
         const short = wide && floor < 340
-        const scene = AG_SCENES[this.cut]
+        this.measure(wide ? AG_CELL_W.wide : AG_CELL_W.slim)
+        /** Half the gate, posts and all. */
+        const gate = this.half + 50
         let s: number
         let y: number
+        this.owl.at.wing = 1.3
+        this.note.visible = !short
         if (wide) {
-            const need = short ? 668 : 792
-            s = clamp(Math.min(floor / need, width / 1180), 0.2, 2.2)
+            const need = short ? 640 : 744
+            s = clamp(Math.min(floor / need, width / 1290), 0.2, 2.2)
             const room = floor / s
-            y = (short ? 146 : 226) + (room - need) * 0.6
-            const side = Math.min(585, width / 2 / s - 128)
-            this.home = short ? { x: 0, y: -64, scale: 0.52 } : { x: 0, y: -96, scale: 0.74 }
-            this.owl.at.wing = 1.42
-            this.seal.position.set(side, short ? 200 : 170)
-            this.seal.scale.set(short ? 1.1 : 1)
-            const logo = Math.min(0.46, (width / 2 / s - 300) / 800)
-            this.logo.scale.set(logo * 100 / 110)
-            this.logo.position.set(-Math.min(590, width / 2 / s - logo * 310 - 8), short ? 0 : -132)
+            y = (short ? 118 : 188) + (room - need) * 0.55
+            this.home = short ? { x: 0, y: -58, scale: 0.36 } : { x: 0, y: -87, scale: 0.51 }
+            // What stands beside the gate shares one middle line a side.
+            const side = Math.min(gate + 116, (gate + width / 2 / s) / 2)
+            this.sealSize = short ? 0.8 : 0.64
+            this.seal.position.set(side, short ? 170 : 150)
+            this.logo.scale.set(Math.min(0.32, (width / 2 / s - gate + 30) / 800) * 100 / 150)
+            this.logo.position.set(-side, short ? 0 : -86)
             this.logo.visible = true
-            this.note.visible = !short
-            this.plates.position.set(-side, 0)
-            this.spinsPlate.view.position.set(0, short ? 170 : 130)
-            this.wonPlate.view.position.set(0, short ? 300 : 262)
-            this.plates.scale.set(1)
+            this.spinsPlate.view.position.set(-side, 110)
+            this.wonPlate.view.position.set(-side, 198)
         } else {
-            s = clamp(Math.min(width / 716, floor / 912), 0.2, 2.2)
+            s = clamp(Math.min(width / (gate * 2 + 12), floor / 790), 0.2, 2.2)
             const room = floor / s
             // What is left goes over the board: that is where the owl looks out.
-            const above = room - BOARD_H - 66
-            y = Math.min(above, 372 + (above - 372) * 0.62)
-            this.home = { x: 0, y: -222, scale: 0.88 }
-            this.owl.at.wing = 1.02
-            this.seal.position.set(0, -84)
-            this.seal.scale.set(0.76)
-            const spare = above - 380
-            const lift = spare > 190
-            this.logo.scale.set((lift ? 0.42 : 0.3) * 100 / 110)
-            this.logo.position.set(lift ? 0 : -226, lift ? -y + 86 : -y + 72)
-            this.note.visible = true
+            const above = room - BOARD_H - 46
+            y = Math.min(above, 250 + (above - 250) * 0.8)
+            this.home = { x: 0, y: -122, scale: 0.8 }
+            this.sealSize = 0.66
+            this.seal.position.set(this.half - 62, -124)
+            const lift = y > 390
+            this.logo.scale.set((lift ? 0.36 : 0.26) * 100 / 150)
+            this.logo.position.set(lift ? 0 : -this.half + 74, lift ? -y + 82 : -124)
             this.logo.visible = lift || !this.plates.visible
-            this.plates.position.set(0, -104)
-            this.spinsPlate.view.position.set(-236, 0)
-            this.wonPlate.view.position.set(236, 0)
-            this.plates.scale.set(1)
+            this.spinsPlate.view.position.set(-this.half + 62, -166)
+            this.wonPlate.view.position.set(-this.half + 62, -84)
         }
-        this.frames.wide.visible = this.runes.wide.view.visible = wide
-        this.frames.slim.visible = this.runes.slim.view.visible = !wide
+        this.seal.scale.set(this.sealSize)
+        this.frames.wide.visible = wide
+        this.frames.slim.visible = !wide
         if (!this.hero) Object.assign(this.owl.at, this.home)
         this.scale = s
         this.set.scale.set(s)
         this.set.position.set(width / 2, y * s)
-        const k = Math.max(width / scene.w, (floor + 40) / scene.h) * 1.05
-        this.back.scale.set(k)
-        this.back.position.set(width / 2, Math.max((floor + 40) / 2, height - scene.h * k / 2 - this.inset * 0.6))
-        this.eye.position.set(width / 2, floor * 0.36)
-        this.eye.scale.set(Math.max(width, height) / 105)
+        this.back.position.set(-60, -60)
+        this.back.width = width + 120
+        this.back.height = floor + 80
+        this.eye.position.set(width / 2, (y - 60) * s)
+        this.eye.scale.set(Math.max(width, floor) / 90)
         this.sheet[0].position.set(width * 0.16, floor * 0.3)
         this.sheet[1].position.set(width * 0.86, floor * 0.24)
-        for (const sheet of this.sheet) sheet.scale.set(Math.max(width, height) / 120, Math.max(width, height) / 190)
+        for (const sheet of this.sheet) sheet.scale.set(Math.max(width, floor) / 120, Math.max(width, floor) / 190)
         if (this.curtain.visible) this.drape()
+    }
+
+    /** Fit the board to cells of this width. */
+    private measure(cellW: number) {
+        this.cellW = cellW
+        const { half } = this
+        this.boardMask.clear().rect(-half - 5, -5, half * 2 + 10, BOARD_H + 10).fill(0xffffff)
+        this.boardNight.width = half * 2 + 10
+        this.boardNight.height = BOARD_H + 10
+        this.lines.clear()
+        for (let col = 1; col < AG_COLS; col++) this.lines.rect(-half + col * cellW - 1, 0, 2, BOARD_H)
+        this.lines.fill({ color: 0x9fb2ff, alpha: 0.14 })
+        this.beams.forEach((s, col) => s.position.set(this.x({ col }), BOARD_H + 6))
+        this.tiles.forEach((s, i) => s.position.set(this.x(this.cell(i)), cellY(this.cell(i))))
+        this.tokens.forEach((token, i) => {
+            if (token) token.view.x = this.x(this.cell(i))
+        })
+        this.posts.forEach(({ bar, glow }, i) => {
+            const x = (half + 25.5) * (i ? 1 : -1)
+            bar.position.set(x, BOARD_H / 2 + 220)
+            glow.position.x = x
+        })
     }
 
     /** Units → CSS px. */
@@ -421,15 +412,13 @@ export class AgStage {
         const big = Math.max(width, 900) / 1440
         for (const d of this.drifters) {
             if (!this.quiet) d.x = ((d.x + d.speed * ms / 1000 * (storm ? 2.2 : 1) + 0.3) % 1.6 + 1.6) % 1.6 - 0.3
-            const size = [0.5, 1, 0.9][d.depth]! * big
-            const bob = Math.sin(t * 0.3 + d.y * 9) * 5
-            const y = d.depth ? floor + ([0, -34, 74][d.depth]! + d.y * [0, 30, 16][d.depth]!) * big + bob : floor * (0.12 + d.y * 0.5)
-            d.sprite.position.set(d.x * width, y)
+            const size = [0.55, 1.05][d.depth]! * big
+            const y = d.depth ? floor + (d.y * 24 + 14) * big : floor * (0.1 + d.y * 0.26)
+            d.sprite.position.set(d.x * width, y + Math.sin(t * 0.3 + d.y * 9) * 4)
             const want = size * 100 / 120
             if (Math.abs(Math.abs(d.sprite.scale.y) - want) > 0.001) d.sprite.scale.set(want * Math.sign(d.sprite.scale.x), want)
-            d.sprite.alpha = d.depth ? 0.96 : storm ? 0.5 : 0.75
+            d.sprite.alpha = d.depth ? 0.92 : storm ? 0.4 : 0.55
         }
-        this.nebula.forEach((s, i) => s.position.set(Math.sin(t * 0.11 + i * 2.1) * 220, BOARD_H / 2 + Math.cos(t * 0.13 + i * 1.7) * 170))
         if (storm) {
             for (const r of this.rain) {
                 r.sprite.y += r.speed * ms / 1000
@@ -437,33 +426,36 @@ export class AgStage {
                 if (r.sprite.y > this.height + 80) r.sprite.position.set(rand(0, width * 1.2), -90)
             }
             if ((this.flashIn -= ms) < 0) {
-                this.flashIn = rand(2600, 7000)
-                this.sheetFlash(rand(0.35, 0.75))
+                this.flashIn = rand(5000, 11_000)
+                this.sheetFlash(rand(0.3, 0.55))
             }
         }
-        this.eye.alpha = storm ? 0.42 + (this.quiet ? 0 : Math.sin(t * 0.8) * 0.06) + this.flash * 0.2 : 0
+        this.eye.alpha = storm ? 0.14 + this.flash * 0.2 : 0.28
         this.flash = Math.max(0, this.flash - ms / 420)
         const flicker = this.quiet ? this.flash * 0.3 : this.flash * (0.6 + 0.4 * Math.sin(t * 61))
-        this.sheet.forEach(s => (s.alpha = flicker * (storm ? 0.75 : 0.35)))
+        this.sheet.forEach(s => (s.alpha = flicker * (storm ? 0.5 : 0.3)))
 
         const color = AG_STORM[agStorm(this.meter)]!.color
         const share = this.meter > 1 ? clamp(Math.log(this.meter) / Math.log(250), 0.08, 1) : 0
         this.lit = lerp(this.lit, share, 1 - Math.exp(-ms / 160))
         const pulse = this.quiet ? 1 : 0.86 + 0.14 * Math.sin(t * 3.4)
-        for (const { rows } of Object.values(this.runes)) {
-            rows.forEach((row, i) => {
-                row.tint = color
-                row.alpha = clamp(this.lit * 5.2 - i, 0, 1) * pulse
-            })
+        for (const { bar, glow } of this.posts) {
+            const tall = 440 * this.lit
+            bar.visible = glow.visible = this.lit > 0.004
+            bar.tint = glow.tint = color
+            bar.width = 10
+            bar.height = Math.max(1, tall)
+            glow.y = bar.y - tall / 2
+            glow.width = 90
+            glow.height = tall + 80
+            glow.alpha = 0.6 * pulse
         }
-        this.lamps.forEach((lamp, i) => {
-            lamp.tint = color
-            lamp.alpha = clamp(this.lit * 12.4 - i, 0, 1) * pulse
-        })
+        this.sealLight.clear()
+        if (this.lit > 0.004) this.sealLight.arc(0, 0, 92, -Math.PI / 2, -Math.PI / 2 + this.lit * Math.PI * 2).stroke({ color, width: 7, cap: 'round' })
         this.sealGlow.tint = this.sealWell.tint = color
-        this.sealGlow.alpha = 0.12 + this.lit * 0.5
+        this.sealGlow.alpha = this.lit * 0.55
         this.sealGlow.scale.set((3.2 + this.lit * 1.6) * pulse)
-        this.sealWell.alpha = this.meter > 0 ? 0.42 + this.lit * 0.3 : 0.18
+        this.sealWell.alpha = this.meter > 0 ? 0.3 + this.lit * 0.3 : 0
         this.sealWell.scale.set(1.35)
         this.owl.storm(color, (storm ? 0.5 : 0.3) + this.lit * 0.5)
 
@@ -523,17 +515,12 @@ export class AgStage {
         const view = new this.art.P.Container()
         let art: Sprite
         if (symbol === 'multiplier') {
-            art = this.art.piece('symbols', `egg-${agStorm(value)}`, view, 0.5)
+            art = this.art.piece('symbols', `egg-${agStorm(value)}`, view, SIZE * 1.14)
             const number = new AgNumber(this.art, 'i', view)
             number.set(`×${value}`)
-            number.view.scale.set(number.fit(37, 78))
-            number.view.position.set(0, 2)
-        } else {
-            art = new this.art.P.Sprite(this.art.get(`${symbol}/0`))
-            art.anchor.set(0.5)
-            art.scale.set((symbol === 'scatter' ? 114 : 105) / 224)
-            view.addChild(art)
-        }
+            number.view.scale.set(number.fit(42, 78))
+            number.view.position.set(0, 3)
+        } else art = this.art.piece('symbols', AG_LOOKS[symbol], view, symbol === 'scatter' ? SIZE * 1.12 : SIZE)
         this.tokenLayer.addChild(view)
         return { view, art, symbol, value, phase: rand(0, 6), size: art.scale.x }
     }
@@ -550,12 +537,20 @@ export class AgStage {
         if (!token.view.destroyed) token.view.destroy({ children: true })
     }
 
-    /** Once round, as it was rendered. */
+    /** It catches the light: the facets of a stone change, metal flares up. */
     private turn(token: Token, ms: number) {
         if (token.symbol === 'multiplier' || this.quiet) return Promise.resolve()
+        const look = AG_LOOKS[token.symbol]
+        const stone = this.art.has(`symbols/${look}-lit`)
+        const shine = this.art.piece('symbols', stone ? `${look}-lit` : look, token.art)
+        // Inside the symbol, which has its own scale.
+        shine.scale.set(1)
+        shine.blendMode = stone ? 'normal' : 'add'
         return this.clock.tween(ms, (k) => {
-            if (!token.art.destroyed) token.art.texture = this.art.get(`${token.symbol}/${Math.floor(k * AG_FRAMES) % AG_FRAMES}`)
-        }, linear, 0, token)
+            if (!shine.destroyed) shine.alpha = Math.sin(k * Math.PI) * (stone ? 1 : 0.2)
+        }, linear, 0, token).then(() => {
+            if (!shine.destroyed) shine.destroy()
+        })
     }
 
     /** Put a board down as it is. */
@@ -565,7 +560,7 @@ export class AgStage {
             const cell = this.cell(i)
             this.lift(i)
             const token = this.tokens[i] = this.make(grid[cell.col]![cell.row]!, values.get(i) ?? 2)
-            token.view.position.set(cellX(cell), cellY(cell))
+            token.view.position.set(this.x(cell), cellY(cell))
         }
         this.glow(null)
     }
@@ -625,7 +620,7 @@ export class AgStage {
                 const cell = { col, row }
                 const i = this.index(cell)
                 const token = this.tokens[i] = this.make(grid[col]![row]!, values.get(i))
-                token.view.x = cellX(cell)
+                token.view.x = this.x(cell)
                 last = this.land(token, cellY(cell), -110 - (AG_ROWS - 1 - row) * 34, 230, wait + (AG_ROWS - 1 - row) * 36, () => this.touch(token, cell))
             }
             jobs.push(last.then(() => landed(col)))
@@ -635,7 +630,7 @@ export class AgStage {
     }
 
     private touch(token: Token, cell: Cell) {
-        const [x, y] = [cellX(cell), cellY(cell)]
+        const [x, y] = [this.x(cell), cellY(cell)]
         if (cell.row === AG_ROWS - 1) {
             this.hooks.sound('land', cell.col, this.pan(cell))
             this.fx.spray({ texture: this.art.get('puff'), count: this.quiet ? 0 : 2, x, y: BOARD_H - 4, spread: 34, speed: [16, 80], angle: [-3, -0.14], scale: [0.16, 0.34], grow: 1.7, life: [0.3, 0.55], alpha: 0.3, tint: 0xc6d4ff })
@@ -674,7 +669,7 @@ export class AgStage {
                 if (old) {
                     if (old.view.y !== y) jobs.push(this.land(old, y, old.view.y, 120 + Math.abs(y - old.view.y) * 0.42, col * 20 + n * 14, () => {}))
                 } else {
-                    token.view.x = cellX(cell)
+                    token.view.x = this.x(cell)
                     jobs.push(this.land(token, y, -80 - fresh * 70, 240, 60 + col * 24 + fresh * 40, () => this.touch(token, cell)))
                     fresh++
                 }
@@ -705,7 +700,7 @@ export class AgStage {
         })
     }
 
-    /** They swell and turn once round. */
+    /** They swell and catch the light. */
     async cheer(cells: readonly Cell[]) {
         await Promise.all(cells.map((cell, i) => {
             const token = this.tokens[this.index(cell)]
@@ -717,7 +712,7 @@ export class AgStage {
 
     /** Lightning runs through every cell, from one to the nearest next. */
     chain(cells: readonly Cell[], color: number, power = 1) {
-        const left = cells.map(c => ({ x: cellX(c), y: cellY(c) }))
+        const left = cells.map(c => ({ x: this.x(c), y: cellY(c) }))
         const path: Spot[] = [left.sort((a, b) => a.x - b.x || a.y - b.y).shift()!]
         while (left.length) {
             const at = path.at(-1)!
@@ -731,7 +726,7 @@ export class AgStage {
     shatter(cell: Cell, i: number) {
         const token = this.tokens[this.index(cell)]
         if (!token) return
-        const [x, y] = [cellX(cell), cellY(cell)]
+        const [x, y] = [this.x(cell), cellY(cell)]
         const tint = AG_TINTS[token.symbol]
         if (i % 2 === 0) this.hooks.sound('burst', i / 2, this.pan(cell))
         this.tokens[this.index(cell)] = null
@@ -771,7 +766,7 @@ export class AgStage {
             if (!token) return
             const tier = agStorm(drop.value)
             const { color } = AG_STORM[tier]!
-            const [x, y] = [cellX(drop), cellY(drop)]
+            const [x, y] = [this.x(drop), cellY(drop)]
             await this.clock.wait(i * Math.min(170, 900 / drops.length))
             if (token.view.destroyed) return
             this.tokenLayer.addChild(token.view)
@@ -862,8 +857,7 @@ export class AgStage {
         view.alpha = value > 1 ? 1 : 0.62
         if (rise) {
             void this.clock.tween(420, k => view.scale.set(size * lerp(1.7, 1, k)), elastic(2, 5), 0, view)
-            const base = this.cut === 'wide' ? (this.floor < 340 ? 1.1 : 1) : 0.76
-            void this.clock.tween(360, k => this.seal.scale.set(base * (1 + 0.1 * Math.sin(k * Math.PI))), linear, 0, this.seal)
+            void this.clock.tween(360, k => this.seal.scale.set(this.sealSize * (1 + 0.1 * Math.sin(k * Math.PI))), linear, 0, this.seal)
             if (tier) {
                 const { color } = AG_STORM[agStorm(value)]!
                 this.hooks.sound('charge', agStorm(value))
@@ -942,7 +936,7 @@ export class AgStage {
         const { P } = this.art
         const view = new P.Container()
         this.over.addChild(view)
-        const dark = new P.Graphics().rect(-HALF - 6, -6, HALF * 2 + 12, BOARD_H + 12).fill(0x080b34)
+        const dark = new P.Graphics().rect(-this.half - 6, -6, this.half * 2 + 12, BOARD_H + 12).fill(0x080b34)
         view.addChild(dark)
         const pop = new P.Sprite(this.art.get('soft'))
         pop.anchor.set(0.5)
@@ -965,7 +959,7 @@ export class AgStage {
         const n = new AgNumber(this.art, 'g', this.over)
         n.set(text)
         const k1 = n.fit(size, 560)
-        const edge = Math.max(0, HALF - n.width * k1 / 2)
+        const edge = Math.max(0, this.half - n.width * k1 / 2)
         n.view.position.set(clamp(x, -edge, edge), clamp(y, 40, BOARD_H - 40))
         const top = n.view.y
         await this.clock.tween(260, k => n.view.scale.set(k1 * k), backOut(2.6), 0, n.view)
@@ -981,14 +975,14 @@ export class AgStage {
         const { title, value } = this.spinsPlate
         title.text = name
         value.set(String(left))
-        const size = value.fit(52)
+        const size = value.fit(36)
         void this.clock.tween(480, k => value.view.scale.set(size * lerp(1.6, 1, k)), elastic(2, 5), 0, value.view)
     }
 
     setWon(text: string, pop: boolean) {
         const { value } = this.wonPlate
         value.set(text)
-        const size = value.fit(46, 180)
+        const size = value.fit(32, 128)
         if (pop) void this.clock.tween(380, k => value.view.scale.set(size * lerp(1.35, 1, k)), backOut(2), 0, value.view)
         else value.view.scale.set(size)
     }
@@ -1042,7 +1036,6 @@ export class AgStage {
 
     /** The wings close over the picture; `change` happens behind them, and they open again. */
     async wingsOver(place: AgPlace, change: () => void) {
-        const loading = this.fetch(place).catch(() => {})
         this.closed = 0
         this.curtain.visible = true
         this.drape()
@@ -1055,7 +1048,7 @@ export class AgStage {
         }, ease, 0, this.curtain)
         await swing(0, 1, 620, t => t * t * (3 - 2 * t))
         this.jolt(0.5)
-        await Promise.all([loading, this.clock.wait(260)])
+        await this.clock.wait(260)
         if (this.dead) return
         this.place = place
         change()
@@ -1094,8 +1087,8 @@ export class AgStage {
             const h = this.hero
             for (const part of [this.gate, this.seal, this.plates, this.logo]) part.alpha = 1 - h
             this.gate.y = h * 260
-            this.dusk.alpha = h * 0.66
-            this.nearClouds.alpha = 1 - h * 0.45
+            this.dusk.alpha = h * 0.82
+            this.bankClouds.alpha = 1 - h * 0.45
         }, easeInOut, 0, this.gate)
         if (!on) this.hero = 0
     }
@@ -1109,8 +1102,8 @@ export class AgStage {
     fountain(count: number, power = 1) {
         const n = this.quiet ? Math.ceil(count / 5) : count
         const s = this.scale
-        const coins = Array.from({ length: 4 }, (_, i) => this.art.get(`${AETHER_PAY_SYMBOLS[0]}/${i}`))
-        this.fxTop.spray({ texture: coins, count: n, x: this.width / 2, y: this.floor + 30, spread: this.width * 0.34, speed: [900 * s * power, 1800 * s * power], angle: [-2.05, -1.1], scale: [0.16 * s, 0.34 * s], gravity: 1800 * s, flip: true, spin: 3, life: [1.4, 2.3], stagger: 1.1, tint: [0xffffff, 0xffe9a8] })
+        const treasure = ['round', 'emerald', 'drop', 'trillion', 'crown'].map(name => this.art.get(`symbols/${name}`))
+        this.fxTop.spray({ texture: treasure, count: n, x: this.width / 2, y: this.floor + 30, spread: this.width * 0.34, speed: [900 * s * power, 1800 * s * power], angle: [-2.05, -1.1], scale: [0.11 * s, 0.22 * s], gravity: 1800 * s, flip: true, spin: 3, life: [1.4, 2.3], stagger: 1.1 })
         this.fxTop.spray({ texture: this.art.get('spark'), count: n, x: this.width / 2, y: this.floor, spread: this.width * 0.36, speed: [600 * s, 1500 * s], angle: [-2.3, -0.84], scale: [0.3 * s, 0.9 * s], gravity: 800 * s, spin: 4, life: [0.8, 1.6], stagger: 1, tint: [0xffffff, 0xffe27a, AG_STORM[agStorm(this.meter)]!.color], add: true })
         this.moult(Math.ceil(n / 5), 0.7)
     }

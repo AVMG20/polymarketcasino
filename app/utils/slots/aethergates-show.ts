@@ -3,7 +3,7 @@
 import type { Sprite, Text } from 'pixi.js'
 import { AG_MAX_WIN_MULT, AG_SCATTER_TRIGGER, type AetherBonusResult, type AetherBonusTier, type AetherPaySymbol, type AetherSequence, type AetherStep, type AetherSymbol, type Cell, type MultDrop } from '#shared/slots/aethergates'
 import { AG_FONT, AG_NAMES, AG_STORM, AG_TINTS, AgNumber, agStorm } from './aethergates-art'
-import { type AgStage, BOARD_H, cellX, cellY } from './aethergates-stage'
+import { type AgStage, BOARD_H, cellY } from './aethergates-stage'
 import { backOut, easeIn, easeOut, elastic, lerp, linear } from './piggyriot-clock'
 
 /** From × bet, the lettering of each step up. */
@@ -130,7 +130,7 @@ export class AgShow {
         owl.feel(good || k > 2 ? 'joy' : 'watch', 900)
         if (good || k > 1) owl.flap(Math.min(1.1, 0.45 + k * 0.14))
         for (const win of step.wins) {
-            const x = win.cells.reduce((sum, c) => sum + cellX(c), 0) / win.count
+            const x = win.cells.reduce((sum, c) => sum + stage.x(c), 0) / win.count
             const y = win.cells.reduce((sum, c) => sum + cellY(c), 0) / win.count
             stage.chain(win.cells, AG_TINTS[win.symbol], Math.min(1.8, 0.8 + k * 0.14 + win.count / 40))
             void stage.float(this.hooks.amount(win.payMult), x, y, win.payMult >= 5 ? 92 : win.payMult >= 1 ? 74 : 60, fast ? 260 : 480)
@@ -148,7 +148,7 @@ export class AgShow {
             })
             : null
         const middle = { x: 0, y: BOARD_H / 2 }
-        const order = step.winCells.map(cell => ({ cell, d: Math.hypot(cellX(cell) - middle.x, cellY(cell) - middle.y) })).sort((a, b) => a.d - b.d)
+        const order = step.winCells.map(cell => ({ cell, d: Math.hypot(stage.x(cell) - middle.x, cellY(cell) - middle.y) })).sort((a, b) => a.d - b.d)
         stage.jolt(0.16 + Math.min(0.5, k * 0.07 + step.winCells.length * 0.008))
         await Promise.all(order.map(async ({ cell }, i) => {
             await clock.wait(i * Math.min(22, 320 / order.length))
@@ -179,7 +179,7 @@ export class AgShow {
         await stage.cheer(gates)
         // Each gate throws its light at the owl.
         for (const gate of gates) {
-            stage.bolts.strike([{ x: cellX(gate), y: cellY(gate) }, owl.eye(gate.col < 3 ? -1 : 1)], AG_TINTS.scatter, { width: 6, life: 520, branches: 2 })
+            stage.bolts.strike([{ x: stage.x(gate), y: cellY(gate) }, owl.eye(gate.col < 3 ? -1 : 1)], AG_TINTS.scatter, { width: 6, life: 520, branches: 2 })
             stage.jolt(0.5)
             owl.blaze(1)
             stage.sheetFlash(0.5)

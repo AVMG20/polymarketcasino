@@ -55,7 +55,7 @@ const rtp = `${formatNumber((findGame('aethergates')?.rtp ?? 0) * 100, false)}%`
           <thead><tr><th><span class="sr-only">Symbol</span></th><th v-for="size in sizes" :key="size" scope="col">{{ size }}</th></tr></thead>
           <tbody>
             <tr v-for="symbol in symbols" :key="symbol">
-              <th scope="row"><i :style="agSymbolCss(symbol, 50)" /><span class="sr-only">{{ AG_NAMES[symbol][0] }}</span></th>
+              <th scope="row"><span class="ai-tile"><i :style="agSymbolCss(symbol, 42)" /></span><span class="sr-only">{{ AG_NAMES[symbol][0] }}</span></th>
               <td v-for="count in AG_COUNT_BRACKETS" :key="count">{{ pay(aetherPayMult(symbol, count)) }}</td>
             </tr>
           </tbody>
@@ -101,6 +101,7 @@ i { display: block; flex: none; }
 .ai-table th, .ai-table td { padding: 2px 5px; text-align: right; white-space: nowrap; }
 .ai-table thead th { font-weight: 700; font-size: 13.5px; color: #6e6594; }
 .ai-table tbody th { width: 58px; }
+.ai-tile { display: grid; grid-template: 100% / 100%; width: 54px; height: 48px; margin: 2px 0; place-items: center; border-radius: 10px; background: #1b2562; }
 .ai-table td { font: 16px 'Marko One', Georgia, serif; }
 .ai-table tbody tr { border-top: 1px solid rgb(120 90 160 / 0.25); }
 .ai-eggs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
@@ -114,7 +115,8 @@ i { display: block; flex: none; }
   .ai-table td { font-size: 10.6px; }
   .ai-table thead th { font-size: 10.5px; }
   .ai-table tbody th { width: 32px; }
-  .ai-table tbody th i { scale: 0.68; margin: -8px -8px -8px -10px; }
+  .ai-tile { width: 32px; height: 34px; border-radius: 8px; }
+  .ai-tile i { scale: 0.68; }
   .ai-eggs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 6px; }
 }
 </style>

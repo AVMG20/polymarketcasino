@@ -12,20 +12,20 @@ export type AgCut = 'wide' | 'tall'
 export type AgPlace = 'day' | 'storm'
 
 /** Bump with the art: it breaks the browser cache. */
-const VERSION = 1
+const VERSION = 2
 export const AG_FONT = 'Marko One'
-export const AG_FRAMES = 12
-export const AG_ANIMATED = ['coin', 'ring', 'chalice', 'laurel', 'lyre', 'helm', 'sun', 'star', 'scatter'] as const
-/** A backdrop's size, and the height of its horizon. */
-export const AG_SCENES = { wide: { w: 2400, h: 1200 }, tall: { w: 1100, h: 1900 } } as const
 
+/** What each symbol of the rules looks like: four stones, each a shape and a colour of its own, and four regal things. */
+export const AG_LOOKS: Record<Exclude<AetherSymbol, 'multiplier'>, string> = {
+    coin: 'drop', ring: 'emerald', chalice: 'trillion', laurel: 'round', lyre: 'hourglass', helm: 'chalice', sun: 'helm', star: 'crown', scatter: 'scatter'
+}
 export const AG_NAMES: Record<AetherSymbol, [one: string, many: string]> = {
-    coin: ['Owl coin', 'Owl coins'], ring: ['Ruby ring', 'Ruby rings'], chalice: ['Chalice', 'Chalices'], laurel: ['Laurel', 'Laurels'], lyre: ['Lyre', 'Lyres'],
-    helm: ['Helm', 'Helms'], sun: ['Sun', 'Suns'], star: ['North Star', 'North Stars'], scatter: ['Gate', 'Gates'], multiplier: ['Storm egg', 'Storm eggs']
+    coin: ['Sapphire', 'Sapphires'], ring: ['Emerald', 'Emeralds'], chalice: ['Amethyst', 'Amethysts'], laurel: ['Ruby', 'Rubies'], lyre: ['Hourglass', 'Hourglasses'],
+    helm: ['Chalice', 'Chalices'], sun: ['Winged helm', 'Winged helms'], star: ['Crown', 'Crowns'], scatter: ['Gate', 'Gates'], multiplier: ['Storm egg', 'Storm eggs']
 }
 /** The light each symbol gives off when it pays. */
 export const AG_TINTS: Record<AetherSymbol, number> = {
-    coin: 0xff8a4a, ring: 0xff4d8d, chalice: 0x3ff0ee, laurel: 0x4dff8a, lyre: 0xc07aff, helm: 0x5a90ff, sun: 0xffc93a, star: 0xcfe4ff, scatter: 0xd08aff, multiplier: 0x7fd4ff
+    coin: 0x3f9dff, ring: 0x3df06a, chalice: 0xb45aff, laurel: 0xff4a55, lyre: 0x2ff0e2, helm: 0xff5fb0, sun: 0xdfe8ff, star: 0xffcb45, scatter: 0xd08aff, multiplier: 0x7fd4ff
 }
 
 /** The colours a storm goes through, by what it multiplies with. Eggs, the seal, the runes and the owl's eyes share them. */
@@ -48,8 +48,8 @@ export function agCss(sheet: AgSheet, name: string, size: number) {
     const wide = Math.max(...Object.values(atlas[sheet] as unknown as Record<string, Piece>).map(p => p[0] + p[2]))
     return { width: `${w * k}px`, height: `${h * k}px`, backgroundImage: `url(${agAsset(sheet)})`, backgroundPosition: `${-x * k}px ${-y * k}px`, backgroundSize: `${wide * k}px auto`, backgroundRepeat: 'no-repeat' }
 }
-/** A symbol at rest, in a box of `size` px. */
-export const agSymbolCss = (name: string, size: number) => ({ width: `${size}px`, height: `${size}px`, backgroundImage: `url(${agAsset(`sym-${name}`)})`, backgroundSize: '400% 300%', backgroundRepeat: 'no-repeat' })
+/** A symbol as it lies on the board, in a box of `size` px. */
+export const agSymbolCss = (symbol: keyof typeof AG_LOOKS, size: number) => agCss('symbols', AG_LOOKS[symbol], size)
 
 const GLYPHS = '0123456789.,×KmBT+/'
 
@@ -67,7 +67,7 @@ export class AgArt {
         users++
         const art = new AgArt(P)
         const sheets = Object.keys(atlas) as AgSheet[]
-        const names = [...sheets, ...AG_ANIMATED.map(name => `sym-${name}`), 'well', 'stone', 'lip', 'plate', 'button', 'button-on', 'spin']
+        const names = [...sheets, 'well', 'stone', 'lip', 'plate', 'button', 'button-on', 'spin']
         let done = 0
         const files = await Promise.all(names.map(async (name) => {
             const file = await art.file(name)
@@ -78,12 +78,7 @@ export class AgArt {
         sheets.forEach((sheet, i) => {
             for (const [name, f] of Object.entries(atlas[sheet])) cut(`${sheet}/${name}`, files[i]!, f[0]!, f[1]!, f[2]!, f[3]!)
         })
-        AG_ANIMATED.forEach((name, i) => {
-            const file = files[sheets.length + i]!
-            const [w, h] = [file.width / 4, file.height / 3]
-            for (let f = 0; f < AG_FRAMES; f++) cut(`${name}/${f}`, file, f % 4 * w, Math.floor(f / 4) * h, w, h)
-        })
-        art.map.set('well', files[sheets.length + AG_ANIMATED.length]!)
+        art.map.set('well', files[sheets.length]!)
         art.paint()
         return art
     }
@@ -96,14 +91,14 @@ export class AgArt {
         return texture
     }
 
-    scene(place: AgPlace, cut: AgCut) {
-        return this.file(`${place}-${cut}`)
-    }
-
     get(name: string): Texture {
         const texture = this.map.get(name)
         if (!texture) throw new Error(`aethergates: no texture ${name}`)
         return texture
+    }
+
+    has(name: string) {
+        return this.map.has(name)
     }
 
     /** A sprite in the piece's own units (one is 100 stage units), its 0 0 on the piece's 0 0. */
@@ -199,40 +194,24 @@ export class AgArt {
             c.strokeStyle = 'rgba(255,255,255,0.95)'
             c.stroke()
         })
-        // What lies behind the gate: night, with far too many stars.
-        this.keep('night', 1230, 1030, (c) => {
-            const g = c.createLinearGradient(0, 0, 0, 1030)
-            g.addColorStop(0, '#1a1560')
-            g.addColorStop(0.5, '#0f1a5c')
-            g.addColorStop(1, '#0a2a66')
+        // Behind the gate: plain night, a little lighter in the middle.
+        this.keep('night', 64, 256, (c) => {
+            const g = c.createLinearGradient(0, 0, 0, 256)
+            g.addColorStop(0, '#141a4e')
+            g.addColorStop(0.5, '#1c2768')
+            g.addColorStop(1, '#141c54')
             c.fillStyle = g
-            c.fillRect(0, 0, 1230, 1030)
-            for (let i = 0; i < 9; i++) {
-                const [x, y, r] = [Math.random() * 1230, Math.random() * 1030, 220 + Math.random() * 260]
-                const q = c.createRadialGradient(x, y, 0, x, y, r)
-                q.addColorStop(0, ['rgba(110,70,220,0.3)', 'rgba(40,110,230,0.26)', 'rgba(190,80,210,0.16)'][i % 3]!)
-                q.addColorStop(1, 'rgba(0,0,0,0)')
-                c.fillStyle = q
-                c.fillRect(0, 0, 1230, 1030)
-            }
-            for (let i = 0; i < 420; i++) {
-                c.fillStyle = `rgba(${Math.random() < 0.3 ? '255,226,170' : '214,228,255'},${0.15 + Math.random() ** 3 * 0.75})`
-                c.beginPath()
-                c.arc(Math.random() * 1230, Math.random() * 1030, 0.6 + Math.random() ** 4 * 2.6, 0, 7)
-                c.fill()
-            }
-            // Each cell a pane, so the eye finds its rows.
-            for (let i = 0; i < 30; i++) {
-                const [x, y] = [15 + Math.floor(i / 5) * 200, 15 + i % 5 * 200]
-                c.beginPath()
-                c.roundRect(x + 7, y + 7, 186, 186, 26)
-                c.fillStyle = 'rgba(130,160,255,0.07)'
-                c.fill()
-                c.lineWidth = 2
-                c.strokeStyle = 'rgba(160,190,255,0.13)'
-                c.stroke()
-            }
+            c.fillRect(0, 0, 64, 256)
         })
+        // The sky: nothing but its own colour, down to where the clouds begin.
+        const sky = (name: AgPlace, stops: [number, string][]) => this.keep(`sky-${name}`, 16, 1024, (c) => {
+            const g = c.createLinearGradient(0, 0, 0, 1024)
+            for (const [at, color] of stops) g.addColorStop(at, color)
+            c.fillStyle = g
+            c.fillRect(0, 0, 16, 1024)
+        })
+        sky('day', [[0, '#7db4ee'], [0.45, '#b3d5f8'], [0.8, '#e6eefa'], [1, '#f8efe6']])
+        sky('storm', [[0, '#0a0e26'], [0.5, '#151c42'], [0.85, '#253061'], [1, '#2c3768']])
     }
 
     destroy() {

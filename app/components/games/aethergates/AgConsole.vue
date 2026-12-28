@@ -136,7 +136,7 @@ defineExpose({ closeMixer: () => (mixer.value = false) })
   background: linear-gradient(rgb(40 30 90 / 0.42), rgb(40 30 90 / 0) 40px), var(--stone) center top / max(100%, 900px) auto;
 }
 /* The same slab at night. */
-.ag.is-storm .ag-deck { background-color: #7d78d4; background-blend-mode: multiply; }
+.ag.is-storm .ag-deck { background-color: #5a609e; background-blend-mode: multiply; }
 .ag.is-storm .ag-ante { color: #fff6e2; }
 .ag-deck::before { content: ''; position: absolute; inset: 0 0 auto; height: 20px; background: var(--lip) center / auto 100% repeat-x; box-shadow: 0 3px 8px rgb(30 20 70 / 0.5); }
 .ag-extras { grid-area: extras; display: grid; gap: 4px; }
