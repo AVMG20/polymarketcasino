@@ -64,7 +64,7 @@ outcome). They must stay equal: same draws from the RNG in the same order, same 
   CasinoFloor's `remotes` and sending its `move`s), `components/casino/` (shell and lobby),
   `components/game/` (shared game UI), `components/live-table/` (the live tables: shell, scene, seats/plates, bet spots, dock with rack and buttons, result; `components/table/` keeps Avatar, Bankroll, Feed),
   `components/games/` (one component per game; ported slots sit on the old site's slot shell in
-  `components/slots/` + `useSlotGame`, see `docs/slot-porting.md`), `utils/slots/` (slot art, synths,
+  `components/slots/` + `useSlotGame`, see `docs/slot-porting.md`; turbo hurries the reels, `utils/slots/turbo-pace.ts` keeps bonuses and big wins watchable), `utils/slots/` (slot art, synths,
   control-bar themes), `utils/game-components.ts`, `components/tycoon/` + `utils/floor/` (the My Casino
   floor; `utils/floor/types.ts` is its contract).
 - `art/blender/`: the floor's 3D art as code (see its README): Blender models rendered to `public/floor/<set>/*.webp` with a
@@ -76,6 +76,8 @@ outcome). They must stay equal: same draws from the RNG in the same order, same 
   writes the sheets and scenes in `public/slots/{stickypaws,trashpanda}/`, their covers and `app/utils/slots/ink-atlas.json` (needs Playwright's headless
   shell and `cwebp`; the build never does). Bump `VERSION` in `app/utils/slots/ink-art.ts` with the art. The two share `ink-art.ts`, `ink-raccoon.ts` and
   `components/games/ink/`, never a symbol on the board.
+- `art/blender/slots/`: the rendered art of a slot, one script each (jobs in its docstring), straight to `public/slots/<slug>/`. Aether
+  Gates' `pack` job also writes `app/utils/slots/aethergates-atlas.json`; bump `VERSION` in `aethergates-art.ts` with the art.
 - `scripts/`: `dev.ts` (the dev servers), `golden/` (above), `tycoon-sim.ts` (My Casino pace) and `<game>-rtp.ts` balance simulations
   (`bun scripts/<name>.ts`; they break a game down). To measure an RTP use the Go one, which is much faster:
   `cd backend && go run ./cmd/rtp -n 200000000 xenoslot '{}' '{"buy":true}'`. It prints its error margin: slots need hundreds of

@@ -436,23 +436,31 @@ def bolt(gx, gy, z, s, m, depth=.06):
 
 
 @hero(16)
-def gate():
-    """The gates of the gods: a little temple with golden doors, in the clouds."""
+def gatekeeper():
+    """The gate of Aether Gates, and the owl of marble and gold that keeps it."""
     stone, au = statue('#f6f1e6'), gold() if not S.gold else lacquer(S.accent)
     box(-.44, -.17, 0, .88, .36, 2.6, stone, .012)
     box(-.39, -.14, 2.4, .78, .3, 2.2, stone, .012)
     for x in (-.31, .31):
-        column(x, .05, 4.4, 25, .06, stone, au)
-    box(-.29, -.02, 4, .58, .06, 24, mat('#5cc8ff', .4, emit=.55), .004)
+        column(x, .05, 4.4, 21, .06, stone, au)
+    box(-.29, -.02, 4, .58, .06, 20, mat('#2636b8', .4, emit=.45), .004)
+    bolt(.0, .06, 14, .2, mat('#9fe0ff', .3, emit=1.0))
+    box(-.42, -.13, 25, .84, .3, 3, stone, .012)
+    box(-.45, -.15, 27.6, .9, .34, 1.2, au, .008)
+    # Wings, three rows of feathers a side, open over the gate.
     for s in (-1, 1):
-        for i in range(4):
-            capsule((s * (.045 + i * .062), .08, 5), (s * (.045 + i * .062), .08, 23 - i * 1.6), .013, au)
-        tube([(s * .03, .08, 24.5), (s * .13, .08, 22.5), (s * .24, .08, 19)], .015, au)
-        noink(tube([(s * .03, .08, 13), (s * .24, .08, 13)], .012, au))
-    box(-.42, -.13, 29, .84, .3, 3.6, stone, .012)
-    panel([(-.45, 32.4), (.45, 32.4), (0, 43)], .16, .28, stone, .012)
-    panel([(-.27, 33.8), (.27, 33.8), (0, 40.4)], .175, .03, au, .004)
-    bolt(.02, .1, 48, .22, mat('#ffd93d', .3, emit=.6))
+        for i in range(5):
+            taper([(s * .16, -.06, 36 - i * 1.4), (s * (.36 + .05 * (2 - abs(i - 1.4))), -.08, 41 - i * 4.6), (s * (.56 - .035 * i), -.07, 41 - i * 6.4)], [.06, .062, .03], stone)
+        tube([(s * .14, -.02, 38), (s * .34, -.03, 43.4), (s * .57, -.05, 41.4)], .028, au)
+    # The head: two great eyes, a frown and a beak of gold.
+    blob([(0, .02, 37, .2), (-.09, .06, 38, .17), (.09, .06, 38, .17), (0, .02, 42, .15)], stone, .022)
+    for s in (-1, 1):
+        facing(s * .092, .225, 38.4, .082, .082, au, .03)
+        facing(s * .092, .25, 38.4, .062, .062, mat('#4fc3ff', .2, emit=.9), .012)
+        noink(ball(s * .088, .262, 38.4, .026, mat('#0a1040', .2)))
+        noink(ball(s * .088 - .018, .284, 39.8, .009, mat('#ffffff', .4, emit=1)))
+        taper([(s * .015, .27, 40.6), (s * .12, .24, 43.6), (s * .23, .14, 48)], [.022, .03, .006], au)
+    taper([(0, .24, 38.6), (0, .3, 36.4), (0, .27, 33.6)], [.03, .034, .005], au)
     cloud = mat('#ffffff', .8, emit=.1)
     blob([(-.42, .16, 3, .085), (-.33, .22, 2.4, .075), (-.25, .24, 2, .055), (-.48, .1, 6, .06)], cloud, .022)
     blob([(.42, .16, 3, .085), (.32, .22, 2.4, .07), (.48, .08, 5.5, .06)], cloud, .022)

@@ -42,22 +42,22 @@ export const CANDY_BAR_THEME: SlotTheme = {
     numberFont: '\'Lilita One\', \'Fredoka\', system-ui, sans-serif'
 }
 
-/** Aether Gates: gilded gold on night sky. */
+/** Aether Gates: gold on marble (its autoplay dialog only; the game has its own console). */
 export const AETHER_BAR_THEME: SlotTheme = {
-    accent: '#f5c542',
-    accentDeep: '#9a5b06',
-    onAccent: '#2a1700',
-    surface: 'rgba(9, 15, 40, 0.66)',
-    control: 'rgba(253, 230, 138, 0.1)',
-    line: 'rgba(253, 230, 138, 0.24)',
-    text: '#fef3c7',
-    muted: '#b8b3a0',
-    win: '#fde68a',
-    buy: '#5eead4',
-    onBuy: '#062a2a',
-    panel: '#0f1838',
-    font: '\'Cinzel\', Georgia, serif',
-    numberFont: '\'Cinzel\', Georgia, serif'
+    accent: '#ffca5e',
+    accentDeep: '#e59a1e',
+    onAccent: '#2a2258',
+    surface: '#f6f0f4',
+    control: 'rgba(60, 40, 130, 0.1)',
+    line: '#d08a2a',
+    text: '#2a2258',
+    muted: '#6e6594',
+    win: '#b8741c',
+    buy: '#2f62ff',
+    onBuy: '#fff6e2',
+    panel: 'linear-gradient(180deg, #fffaf2, #ece6f4)',
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
+    numberFont: '\'Marko One\', Georgia, serif'
 }
 
 /** Fire in the Hole: lamp flame on mine timber. */

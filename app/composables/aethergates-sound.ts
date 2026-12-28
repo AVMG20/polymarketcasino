@@ -1,221 +1,230 @@
-// Aether Gates sound playback. Every effect is synthesized on the fly
-// (app/utils/slots/aethergates-synth.ts); nothing is fetched. Same shape as
-// pirate-sound.ts: per-event levels, cooldowns and voice caps, persisted
-// enable/volume.
+// Aether Gates sound playback: one-shot recipes and the band of
+// app/utils/slots/aethergates-synth.ts. Everything is synthesised, nothing is fetched.
 //
-// Signal chain: voice (level, pan) -> master gain (player volume) ->
-// compressor -> speakers, so a tumble chain with a dozen orbs squashes
-// instead of clipping. The free-spins pad feeds the same master gain.
+// effects → effects gain ┐┬→ temple hall ┐
+// music → fade → music gain ┴────────────┴→ compressor → limiter → speakers
+//
+// Mute, effects volume and music volume persist per browser.
+import { AG_SOUNDS, AgBand, type AgSound, type AgTrack } from '~/utils/slots/aethergates-synth'
+import { SynthVoice, synthWarmUp } from '~/utils/slots/synth-voice'
 
-import {
-    AETHER_SOUND_COOLDOWNS,
-    AETHER_SOUND_DEFAULT_VOICE_CAP,
-    AETHER_SOUND_JITTER,
-    AETHER_SOUND_LEVELS,
-    AETHER_SOUND_MAX_VOICES,
-    AETHER_SOUND_VOICE_CAPS,
-    type AetherSoundEvent,
-    type AetherSoundOptions
-} from '~/utils/slots/aethergates-sounds'
-import {
-    AETHER_SYNTH_RECIPES,
-    AetherSynthVoice,
-    aetherBonusPad,
-    aetherSynthWarmUp,
-    type AetherLoopHandle
-} from '~/utils/slots/aethergates-synth'
+const STORE = { enabled: 'aethergates-sound-enabled', volume: 'aethergates-sound-volume', music: 'aethergates-sound-music' }
+const MAX_VOICES = 24
+const MUSIC_LEVEL = 0.42
 
-const STORAGE_ENABLED = 'aethergates-sound-enabled'
-const STORAGE_VOLUME = 'aethergates-sound-volume'
-const PAD_LEVEL = 0.14
-
-const soundEnabled = ref(true)
-const soundVolume = ref(70)
-
-interface MasterBus {
-    input: GainNode
-    compressor: DynamicsCompressorNode
-}
-
-interface ActiveVoice {
-    event: AetherSoundEvent
-    voice: AetherSynthVoice
-}
+const soundOn = ref(true)
+const volume = ref(75)
+const musicVolume = ref(50)
 
 let ctx: AudioContext | null = null
-let bus: MasterBus | null = null
-const voices: ActiveVoice[] = []
-const lastPlayedAt = new Map<AetherSoundEvent, number>()
-let pad: AetherLoopHandle | null = null
-let padWanted = false
+let effects: GainNode | null = null
+let music: GainNode | null = null
+let duckGain: GainNode | null = null
+let band: AgBand | null = null
+let bandFade: GainNode | null = null
+let wanted: AgTrack | null = null
+let heat = 0
+let active = false
 let initialized = false
+const voices: SynthVoice[] = []
+const last = new Map<AgSound, number>()
 
-function ensureContext(): AudioContext | null {
-    if (!import.meta.client) return null
-    if (!ctx) {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-        if (!Ctx) return null
-        ctx = new Ctx()
+const effectsLevel = () => (soundOn.value ? volume.value / 100 : 0)
+const musicLevel = () => (soundOn.value ? (musicVolume.value / 100) * MUSIC_LEVEL : 0)
+
+/** A hall of marble with the sky for a roof: a few walls, then a long bright tail. */
+function hall(context: AudioContext): AudioBuffer {
+    const rate = context.sampleRate
+    const buffer = context.createBuffer(2, Math.floor(rate * 2.1), rate)
+    const walls = [[[0.023, 0.7], [0.061, 0.45], [0.097, 0.3]], [[0.031, 0.7], [0.053, 0.45], [0.113, 0.3]]] as const
+    for (let c = 0; c < 2; c++) {
+        const data = buffer.getChannelData(c)
+        let smooth = 0
+        for (let i = Math.floor(rate * 0.02); i < data.length; i++) {
+            const f = i / data.length
+            const soft = 0.15 + f * 0.72
+            smooth = smooth * soft + (Math.random() * 2 - 1) * (1 - soft)
+            data[i] = smooth * (1 - f) ** 2.6 * 0.2
+        }
+        for (const [at, gain] of walls[c]!) {
+            const from = Math.floor(rate * at)
+            const grit = Math.floor(rate * 0.005)
+            for (let i = 0; i < grit; i++) data[from + i]! += (Math.random() * 2 - 1) * gain * (1 - i / grit)
+        }
     }
+    return buffer
+}
+
+/** The compressor lets the first few milliseconds of a hit through: round those off instead of clipping them. */
+function limiter(context: AudioContext): AudioNode {
+    const range = 3
+    const knee = 0.7
+    const curve = new Float32Array(4097)
+    for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1) * 2 - 1) * range
+        const over = Math.abs(x) - knee
+        curve[i] = over <= 0 ? x : Math.sign(x) * (knee + (0.97 - knee) * Math.tanh(over / (0.97 - knee)))
+    }
+    const into = context.createGain()
+    into.gain.value = 1 / range
+    const shaper = context.createWaveShaper()
+    shaper.curve = curve
+    into.connect(shaper).connect(context.destination)
+    return into
+}
+
+function ensure(): AudioContext | null {
+    if (!import.meta.client) return null
+    if (ctx) return ctx
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) return null
+    ctx = new Ctx()
+    const squash = ctx.createDynamicsCompressor()
+    squash.threshold.value = -13
+    squash.ratio.value = 8
+    squash.attack.value = 0.003
+    squash.release.value = 0.2
+    squash.connect(limiter(ctx))
+    effects = ctx.createGain()
+    effects.gain.value = effectsLevel()
+    effects.connect(squash)
+    const room = ctx.createConvolver()
+    room.buffer = hall(ctx)
+    const wet = ctx.createGain()
+    wet.gain.value = 0.42
+    effects.connect(room).connect(wet).connect(squash)
+    music = ctx.createGain()
+    music.gain.value = musicLevel()
+    music.connect(squash)
+    duckGain = ctx.createGain()
+    duckGain.connect(music)
+    synthWarmUp(ctx)
     return ctx
 }
 
-function masterLevel(): number {
-    return Math.max(0, Math.min(1, soundVolume.value / 100))
-}
-
-function ensureBus(context: AudioContext): MasterBus {
-    if (bus) return bus
-    const input = context.createGain()
-    input.gain.value = masterLevel()
-    const compressor = context.createDynamicsCompressor()
-    compressor.threshold.value = -14
-    compressor.knee.value = 10
-    compressor.ratio.value = 8
-    compressor.attack.value = 0.003
-    compressor.release.value = 0.25
-    input.connect(compressor)
-    compressor.connect(context.destination)
-    bus = { input, compressor }
-    return bus
-}
-
-/** A running context, resumed if a gesture allows it. Null while it can't play yet. */
-function runningContext(): AudioContext | null {
-    if (!import.meta.client || !soundEnabled.value || soundVolume.value <= 0) return null
-    const context = ensureContext()
-    if (!context) return null
-    if (context.state !== 'running') {
-        // Scheduling on a frozen clock would burst everything out on resume.
-        void context.resume().catch(() => {})
-        return null
-    }
-    return context
-}
-
-/** Call from a user gesture (spin click, key press) so the first sound isn't lost. */
-function unlock() {
-    if (!import.meta.client || !soundEnabled.value) return
-    const context = ensureContext()
-    if (context && context.state !== 'running') void context.resume().catch(() => {})
-}
-
-function removeVoice(entry: ActiveVoice) {
-    const index = voices.indexOf(entry)
-    if (index !== -1) voices.splice(index, 1)
-}
-
-function steal(entry: ActiveVoice) {
-    removeVoice(entry)
-    entry.voice.release()
-}
-
-function play(event: AetherSoundEvent, options: AetherSoundOptions = {}) {
-    const context = runningContext()
-    if (!context) return
+/** Play an effect. `k` is its hint (column, count, step), `pan` −1 to 1. */
+function play(sound: AgSound, k = 0, pan = 0) {
+    if (!active || !soundOn.value || volume.value <= 0) return
+    const context = ensure()
+    if (!context || !effects || context.state !== 'running') return
+    const [level, cooldown, recipe] = AG_SOUNDS[sound]
     const now = performance.now()
-    if (now - (lastPlayedAt.get(event) ?? -Infinity) < AETHER_SOUND_COOLDOWNS[event]) return
-    lastPlayedAt.set(event, now)
-
-    const cap = AETHER_SOUND_VOICE_CAPS[event] ?? AETHER_SOUND_DEFAULT_VOICE_CAP
-    let same = 0
-    for (const entry of voices) if (entry.event === event) same++
-    if (same >= cap) {
-        const oldest = voices.find(entry => entry.event === event)
-        if (oldest) steal(oldest)
+    if (now - (last.get(sound) ?? -Infinity) < cooldown) return
+    last.set(sound, now)
+    while (voices.length >= MAX_VOICES) voices.shift()!.release()
+    const voice = new SynthVoice(context, effects, { level, pan: Math.max(-0.7, Math.min(0.7, pan)), pitch: 1 + (Math.random() - 0.5) * 0.05, start: context.currentTime + 0.004 })
+    voice.onDone = () => {
+        const i = voices.indexOf(voice)
+        if (i >= 0) voices.splice(i, 1)
     }
-    while (voices.length >= AETHER_SOUND_MAX_VOICES) steal(voices[0]!)
-
-    const jitter = AETHER_SOUND_JITTER[event] ?? 0
-    const pitch = 1 + (Math.random() * 2 - 1) * jitter
-    const intensity = Math.max(0, options.intensity ?? 0)
-    const voice = new AetherSynthVoice(context, ensureBus(context).input, {
-        level: AETHER_SOUND_LEVELS[event],
-        pan: options.pan ?? 0,
-        pitch,
-        start: context.currentTime + 0.005
-    })
-    const entry: ActiveVoice = { event, voice }
-    voice.onDone = () => removeVoice(entry)
-    voices.push(entry)
+    voices.push(voice)
     try {
-        AETHER_SYNTH_RECIPES[event](voice, intensity)
+        recipe(voice, k)
     } catch {
+        // A sound never stops the show.
         voice.release(0)
     }
     voice.seal()
 }
 
-function startPad() {
-    padWanted = true
-    if (pad) return
-    const context = runningContext()
+function dropBand(fade = 0.5) {
+    if (!band || !bandFade || !ctx) return
+    const [old, gain] = [band, bandFade]
+    band = null
+    bandFade = null
+    gain.gain.cancelScheduledValues(ctx.currentTime)
+    gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime)
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fade)
+    old.stop()
+    setTimeout(() => gain.disconnect(), fade * 1000 + 400)
+}
+
+function syncMusic() {
+    const on = active && soundOn.value && musicVolume.value > 0 && !document.hidden && ctx?.state === 'running'
+    if (!on || !wanted) return dropBand(0.25)
+    if (band?.track === wanted) return
+    dropBand()
+    bandFade = ctx!.createGain()
+    bandFade.gain.setValueAtTime(0, ctx!.currentTime)
+    bandFade.gain.linearRampToValueAtTime(1, ctx!.currentTime + 0.5)
+    bandFade.connect(duckGain!)
+    band = new AgBand(ctx!, bandFade, wanted)
+    band.heat = heat
+    band.start()
+}
+
+function setMusic(track: AgTrack | null) {
+    // A new piece starts cool.
+    if (track !== wanted) heat = 0
+    wanted = track
+    if (import.meta.client) syncMusic()
+}
+
+/** 0 to 1: how hard the band plays. Call it after setMusic; it survives a mute. */
+function setHeat(level: number) {
+    heat = Math.max(0, Math.min(1, level))
+    if (band) band.heat = heat
+}
+
+/** Pull the music down under a moment (1 is full). */
+function duck(level: number, seconds = 0.15) {
+    if (ctx && duckGain) duckGain.gain.setTargetAtTime(level, ctx.currentTime, seconds)
+}
+
+/** Call on a user gesture: browsers start audio muted. */
+function unlock() {
+    const context = ensure()
     if (!context) return
-    aetherSynthWarmUp(context)
-    pad = aetherBonusPad(context, ensureBus(context).input, PAD_LEVEL)
+    if (context.state === 'running') return syncMusic()
+    void context.resume().then(syncMusic).catch(() => {})
 }
 
-function stopPad() {
-    padWanted = false
-    pad?.stop()
-    pad = null
+function start() {
+    active = true
+    wanted = 'temple'
+    document.addEventListener('visibilitychange', syncMusic)
 }
 
-/** Silence every in-flight effect and the pad (page unmounted). */
-function stopAll() {
-    lastPlayedAt.clear()
-    stopPad()
-    for (const entry of voices.splice(0)) entry.voice.release(0.03)
-}
-
-function readStored(key: string): string | null {
-    try {
-        return localStorage.getItem(key)
-    } catch {
-        return null
-    }
-}
-
-function store(key: string, value: string) {
-    try {
-        localStorage.setItem(key, value)
-    } catch {
-        // Private mode or blocked storage: the setting still works for this visit.
-    }
+function stop() {
+    active = false
+    wanted = null
+    heat = 0
+    document.removeEventListener('visibilitychange', syncMusic)
+    for (const voice of voices.splice(0)) voice.release(0.05)
+    dropBand(0.1)
+    duck(1)
+    // Nothing plays between visits: let the device sleep.
+    setTimeout(() => {
+        if (!active) void ctx?.suspend().catch(() => {})
+    }, 600)
 }
 
 function initialize() {
     if (!import.meta.client || initialized) return
     initialized = true
-    const storedEnabled = readStored(STORAGE_ENABLED)
-    const storedVolume = readStored(STORAGE_VOLUME)
-    if (storedEnabled !== null) soundEnabled.value = storedEnabled === 'true'
-    // Number(null) is 0, so check for null before parsing or a first visit mutes the game.
-    if (storedVolume !== null && Number.isFinite(Number(storedVolume))) {
-        soundVolume.value = Math.max(0, Math.min(100, Number(storedVolume)))
-    }
-    // A detached scope: watchers made in the first caller's setup would stop
-    // when that game unmounts, and the next visit would no longer save.
+    try {
+        const [on, vol, mus] = [localStorage.getItem(STORE.enabled), localStorage.getItem(STORE.volume), localStorage.getItem(STORE.music)]
+        if (on !== null) soundOn.value = on === 'true'
+        if (vol !== null && Number.isFinite(Number(vol))) volume.value = Math.max(0, Math.min(100, Number(vol)))
+        if (mus !== null && Number.isFinite(Number(mus))) musicVolume.value = Math.max(0, Math.min(100, Number(mus)))
+    } catch { /* storage blocked */ }
+    // A detached scope: watchers of the first visit would stop with it.
     effectScope(true).run(() => {
-        watch(soundEnabled, (enabled) => {
-            store(STORAGE_ENABLED, String(enabled))
-            if (!enabled) {
-                const wanted = padWanted
-                stopAll()
-                padWanted = wanted
-            } else {
-                unlock()
-                if (padWanted) setTimeout(startPad, 120)
-            }
-        })
-        watch(soundVolume, (volume) => {
-            store(STORAGE_VOLUME, String(volume))
-            if (ctx && bus) bus.input.gain.setTargetAtTime(masterLevel(), ctx.currentTime, 0.02)
+        watch([soundOn, volume, musicVolume], () => {
+            try {
+                localStorage.setItem(STORE.enabled, String(soundOn.value))
+                localStorage.setItem(STORE.volume, String(volume.value))
+                localStorage.setItem(STORE.music, String(musicVolume.value))
+            } catch { /* storage blocked */ }
+            if (!ctx) return
+            effects?.gain.setTargetAtTime(effectsLevel(), ctx.currentTime, 0.02)
+            music?.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.02)
+            syncMusic()
         })
     })
 }
 
 export function useAethergatesSound() {
     initialize()
-    return { soundEnabled, soundVolume, play, unlock, startPad, stopPad, stopAll }
+    return { soundOn, volume, musicVolume, play, setMusic, setHeat, duck, unlock, start, stop }
 }

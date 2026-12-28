@@ -530,7 +530,7 @@ def aethergates():
         for gx in (.1, 2.9):
             H.column(gx, .13, z0, 90 - z0, .085, marb(), au())
             blob([(gx, .4, 95, .1), (gx - .07, .45, 94, .075), (gx + .07, .45, 94, .075)], mat('#ffffff', .8, emit=.12), .022)
-    bank_of(k, H.gate, back=back, dress=dress, big=1.12, small=.6)
+    bank_of(k, H.gatekeeper, back=back, dress=dress, big=1.12, small=.6)
 
 
 def piggyriot():
