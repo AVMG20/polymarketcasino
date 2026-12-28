@@ -436,6 +436,7 @@ def candle(gx, gy, z, h):
 
 
 def xenoslot():
+    cream, violet = '#ffe9c4', '#4a2a66'
     def front(f, fw):
         # An alien face.
         cx, cy = fw / 2, 7.8
@@ -443,31 +444,40 @@ def xenoslot():
         for s in (-1, 1):
             noink(f.shape([(cx + s * (2 + math.cos(a) * 1.9), cy - .4 + math.sin(a) * 1.2 - s * math.cos(a) * .8) for a in [i / 12 * math.tau for i in range(12)]], .048, .03, mat('#0f1426', .2), .001))
     def crown(f, fw):
-        for i in range(7):
-            h = (3, 6, 4, 7.4, 5, 3.4, 6)[i]
-            noink(f.plate(4.7 + i * 2.9, 10 - h, 1.7, h, .03, .02, mat('#7dffe0' if i % 2 else '#fff08a', .4, emit=1.2), .6, .001))
-    k = Skin('#eef6f8', '#0f8f86', reel='#c9fff2', belly='#0d3b4c', header='#0b2a3d', trims='#14b8a6', front=front, crown=crown, buttons=('#7dffe0', '#8df05a', '#ff5ca8'))
+        # Slime over the edge of the sign.
+        n = 8
+        for i in range(n):
+            w = (fw - 5) / n
+            h = (3.4, 6.2, 4.2, 7.6, 3.2, 5.4, 4, 6.6)[i]
+            noink(f.plate(2.6 + i * w, 1.6, w * .98, h, .03, .02, mat('#8dff3c', .15, coat=1, emit=.7), .9, .001))
+    k = Skin('#c5281f', '#2b1a3d', reel=cream, belly='#3a1f55', header='#3a1f55', trims='#ffd9a0', front=front, crown=crown, buttons=('#8df05a', '#ffd23f', '#ff5ca8'), rough=.5)
     def dress(x, z0, i, n):
-        # A smooth pod shell over the top.
-        top = z0 + (68.5 if S.level >= 2 else 56.5)
-        shell = lacquer('#14b8a6') if not S.gold else lacquer(S.accent)
-        slab(rrect(x + .06, .24, CAB_W - .12, .34 if S.level >= 2 else .26, .13), top, 4, shell, .05, 5)
+        # A barn roof on every cabinet.
+        top = z0 + (68.5 if S.level >= 2 or S.icon else 56.5)
+        roof = lacquer(violet) if not S.gold else lacquer(S.accent)
+        slab(rrect(x + .02, .2, CAB_W - .04, .42 if S.level >= 2 else .34, .06), top, 2.4, roof, .02, 5)
+        slab(rrect(x + .1, .26, CAB_W - .2, .3 if S.level >= 2 else .22, .06), top + 2.4, 2.2, roof, .03, 5)
         if last(i, n):
-            side_art(x, z0, lacquer('#14b8a6') if not S.gold else lacquer(S.accent))
-            for j in range(3):
-                noink(box(x + CAB_W, .36, z0 + 26 + j * 7, .014, .18, 3, mat('#7dffe0', .4, emit=1.4), .004))
+            side_art(x, z0, lacquer('#8f1a16') if not S.gold else lacquer(S.accent))
+            # Barn boards, crossed.
+            board = mat(cream, .5)
+            for a, b in (((.31, 12), (.62, 26)), ((.62, 12), (.31, 26)), ((.3, 30), (.56, 46)), ((.56, 30), (.3, 46))):
+                capsule((x + CAB_W + .008, a[0], z0 + a[1]), (x + CAB_W + .008, b[0], z0 + b[1]), .024, board)
         if S.level in (3, 4) and i != 1:
-            # Aerials.
+            # Corn beside the ship.
             gx = x + CAB_W / 2
-            capsule((gx, .4, top + 3), (gx, .4, top + 17), .016, chrome())
-            torus(gx, .4, top + 11, .07, .012, chrome())
-            noink(ball(gx, .4, top + 19, .045, mat('#ff5ca8', .4, emit=2)))
+            leaf_, ear = statue('#4fa538'), statue('#ffc531')
+            capsule((gx, .4, top + 4), (gx, .4, top + 17), .016, leaf_)
+            ball(gx, .42, top + 13, .05, ear, 1.9)
+            for s in (-1, 1):
+                capsule((gx, .4, top + 7 + s), (gx + s * .11, .42, top + 14 + s), .018, leaf_)
     def back(z0, k):
-        backdrop(z0, k, '#dfeef0', '#0b2a3d', posts=False)
+        backdrop(z0, k, '#8f1a16', '#3a1f55', posts=False)
         for gx in (.07, 2.93):
-            lathe(gx, .12, z0, [(0, 0), (.09, 0), (.09, 6), (.06, 9), (.06, 62), (.1, 68), (.1, 78), (.05, 88), (0, 91)], lacquer('#14b8a6') if not S.gold else rich_gold())
-            for z in (20, 34, 48):
-                noink(torus(gx, .12, z, .066, .014, mat('#7dffe0', .4, emit=1.8)))
+            # Silos.
+            lathe(gx, .12, z0, [(0, 0), (.1, 0), (.1, 74), (.09, 79), (.05, 83), (0, 84)], mat('#cdb6d6', .5) if not S.gold else rich_gold())
+            for z in (12, 28, 44, 60):
+                noink(torus(gx, .12, z, .102, .012, lacquer('#c5281f') if not S.gold else rich_gold()))
     bank_of(k, H.ufo, back=back, dress=dress, big=1.2, small=.62, minis=[H.ufo] * 3)
 
 

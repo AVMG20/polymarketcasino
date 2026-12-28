@@ -1,304 +1,238 @@
-// Xeno Slot sound playback. Every effect is synthesized on the fly
-// (app/utils/slots/xenoslot-synth.ts); nothing is fetched. Same shape as
-// pirate-sound.ts: per-event levels, cooldowns and voice caps, persisted
-// enable/volume.
+// Xeno Slot sound playback: one-shot recipes and the two bands of app/utils/slots/xenoslot-synth.ts. Everything is
+// synthesised, nothing is fetched.
 //
-// Signal chain: voice (level) -> master gain (player volume) -> compressor ->
-// speakers. The reel whir feeds the same master gain; the ambient music has
-// its own gain into the compressor, so effects and music have separate volumes.
+// effects → effects gain ──────┬→ spring reverb ┐
+// music → fade → music gain ───┴────────────────┴→ compressor → limiter → speakers
+//
+// Mute, effects volume and music volume persist per browser.
+import { XENO_SOUNDS, XenoBand, type XenoSound, type XenoTrack } from '~/utils/slots/xenoslot-synth'
+import { SynthVoice, synthWarmUp } from '~/utils/slots/synth-voice'
 
-import {
-    XENO_SOUND_COOLDOWNS,
-    XENO_SOUND_DEFAULT_VOICE_CAP,
-    XENO_SOUND_LEVELS,
-    XENO_SOUND_MAX_VOICES,
-    XENO_SOUND_VOICE_CAPS,
-    XENO_SYNTH_DEFAULT_JITTER,
-    XENO_SYNTH_JITTER,
-    XENO_SYNTH_RECIPES,
-    XenoAmbient,
-    XenoReelWhir,
-    XenoSynthVoice,
-    xenoSynthWarmUp,
-    type XenoSoundEvent
-} from '~/utils/slots/xenoslot-synth'
+const STORE = { enabled: 'xenoslot-sound-enabled', volume: 'xenoslot-sound-volume', music: 'xenoslot-music-volume' }
+const MAX_VOICES = 26
+const MUSIC_LEVEL = 0.42
 
-export type { XenoSoundEvent }
-
-const STORAGE_ENABLED = 'xenoslot-sound-enabled'
-const STORAGE_VOLUME = 'xenoslot-sound-volume'
-const STORAGE_MUSIC = 'xenoslot-music-volume'
-const STORAGE_MUSIC_LEGACY = 'xenoslot-music-enabled'
-
-const soundEnabled = ref(true)
-const soundVolume = ref(70)
-const musicVolume = ref(60)
-
-const WHIR_LEVEL = 0.1
-const MUSIC_LEVEL = 0.5
-
-interface MasterBus {
-    input: GainNode
-    music: GainNode
-    compressor: DynamicsCompressorNode
-}
-
-interface ActiveVoice {
-    event: XenoSoundEvent
-    voice: XenoSynthVoice
-}
+const soundOn = ref(true)
+const volume = ref(75)
+const musicVolume = ref(50)
 
 let ctx: AudioContext | null = null
-let bus: MasterBus | null = null
-const voices: ActiveVoice[] = []
-const lastPlayedAt = new Map<XenoSoundEvent, number>()
-let whir: XenoReelWhir | null = null
-let music: XenoAmbient | null = null
-let musicWanted = false
-let bonusMode = false
+let effects: GainNode | null = null
+let music: GainNode | null = null
+let duckGain: GainNode | null = null
+let band: XenoBand | null = null
+let bandFade: GainNode | null = null
+let wanted: XenoTrack | null = null
+let heat = 0
+let active = false
 let initialized = false
+const voices: SynthVoice[] = []
+const last = new Map<XenoSound, number>()
 
-function ensureContext(): AudioContext | null {
-    if (!import.meta.client) return null
-    if (!ctx) {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-        if (!Ctx) return null
-        ctx = new Ctx()
+const effectsLevel = () => (soundOn.value ? volume.value / 100 : 0)
+const musicLevel = () => (soundOn.value ? (musicVolume.value / 100) * MUSIC_LEVEL : 0)
+
+/** A spring tank: it dribbles, and the high notes arrive late. */
+function spring(context: AudioContext): AudioBuffer {
+    const rate = context.sampleRate
+    const buffer = context.createBuffer(2, Math.floor(rate * 1.3), rate)
+    for (let c = 0; c < 2; c++) {
+        const data = buffer.getChannelData(c)
+        for (let bounce = 1; bounce <= 9; bounce++) {
+            const from = Math.floor(rate * (0.037 + c * 0.004) * bounce)
+            const length = Math.floor(rate * (0.02 + bounce * 0.012))
+            for (let i = 0; i < length && from + i < data.length; i++) {
+                const t = i / length
+                data[from + i]! += Math.sin(i * i * (0.0009 / bounce)) * (1 - t) * 0.7 ** bounce * 0.5
+            }
+        }
+        let smooth = 0
+        for (let i = 0; i < data.length; i++) {
+            const f = i / data.length
+            smooth = smooth * 0.55 + (Math.random() * 2 - 1) * 0.45
+            data[i]! += smooth * (1 - f) ** 4 * 0.1
+        }
     }
+    return buffer
+}
+
+/** The compressor lets the first few milliseconds of a hit through: round those off instead of clipping them. */
+function limiter(context: AudioContext): AudioNode {
+    const range = 3
+    const knee = 0.7
+    const curve = new Float32Array(4097)
+    for (let i = 0; i < curve.length; i++) {
+        const x = (i / (curve.length - 1) * 2 - 1) * range
+        const over = Math.abs(x) - knee
+        curve[i] = over <= 0 ? x : Math.sign(x) * (knee + (0.97 - knee) * Math.tanh(over / (0.97 - knee)))
+    }
+    const into = context.createGain()
+    into.gain.value = 1 / range
+    const shaper = context.createWaveShaper()
+    shaper.curve = curve
+    into.connect(shaper).connect(context.destination)
+    return into
+}
+
+function ensure(): AudioContext | null {
+    if (!import.meta.client) return null
+    if (ctx) return ctx
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) return null
+    ctx = new Ctx()
+    const squash = ctx.createDynamicsCompressor()
+    squash.threshold.value = -13
+    squash.ratio.value = 8
+    squash.attack.value = 0.003
+    squash.release.value = 0.2
+    squash.connect(limiter(ctx))
+    effects = ctx.createGain()
+    effects.gain.value = effectsLevel()
+    effects.connect(squash)
+    const tank = ctx.createConvolver()
+    tank.buffer = spring(ctx)
+    const wet = ctx.createGain()
+    wet.gain.value = 0.3
+    effects.connect(tank)
+    tank.connect(wet).connect(squash)
+    music = ctx.createGain()
+    music.gain.value = musicLevel()
+    music.connect(squash)
+    // The bands play in the same tank, further off.
+    const send = ctx.createGain()
+    send.gain.value = 0.5
+    music.connect(send).connect(tank)
+    duckGain = ctx.createGain()
+    duckGain.connect(music)
+    synthWarmUp(ctx)
     return ctx
 }
 
-function masterLevel(): number {
-    return Math.max(0, Math.min(1, soundVolume.value / 100))
-}
-
-function musicLevel(): number {
-    return Math.max(0, Math.min(1, musicVolume.value / 100))
-}
-
-function ensureBus(context: AudioContext): MasterBus {
-    if (bus) return bus
-    const input = context.createGain()
-    input.gain.value = masterLevel()
-    const compressor = context.createDynamicsCompressor()
-    compressor.threshold.value = -12
-    compressor.knee.value = 10
-    compressor.ratio.value = 8
-    compressor.attack.value = 0.003
-    compressor.release.value = 0.25
-    const musicGain = context.createGain()
-    musicGain.gain.value = musicLevel()
-    input.connect(compressor)
-    musicGain.connect(compressor)
-    compressor.connect(context.destination)
-    bus = { input, music: musicGain, compressor }
-    return bus
-}
-
-/** A running context, resumed if a gesture allows it. Null while it can't play yet. */
-function runningContext(): AudioContext | null {
-    if (!import.meta.client || !soundEnabled.value || soundVolume.value <= 0) return null
-    const context = ensureContext()
-    if (!context) return null
-    if (context.state !== 'running') {
-        void context.resume().catch(() => {})
-        return null
-    }
-    return context
-}
-
-function removeVoice(entry: ActiveVoice) {
-    const index = voices.indexOf(entry)
-    if (index !== -1) voices.splice(index, 1)
-}
-
-function steal(entry: ActiveVoice) {
-    removeVoice(entry)
-    entry.voice.release()
-}
-
-function play(event: XenoSoundEvent, intensity = 0, delay = 0) {
-    const context = runningContext()
-    if (!context) return
+/** Play an effect. `k` is its hint (column, count, step), `pan` −1 to 1. */
+function play(sound: XenoSound, k = 0, pan = 0) {
+    if (!active || !soundOn.value || volume.value <= 0) return
+    const context = ensure()
+    if (!context || !effects || context.state !== 'running') return
+    const [level, cooldown, recipe] = XENO_SOUNDS[sound]
     const now = performance.now()
-    if (now - (lastPlayedAt.get(event) ?? -Infinity) < XENO_SOUND_COOLDOWNS[event]) return
-    lastPlayedAt.set(event, now)
-
-    const cap = XENO_SOUND_VOICE_CAPS[event] ?? XENO_SOUND_DEFAULT_VOICE_CAP
-    let same = 0
-    for (const entry of voices) if (entry.event === event) same++
-    if (same >= cap) {
-        const oldest = voices.find(entry => entry.event === event)
-        if (oldest) steal(oldest)
+    if (now - (last.get(sound) ?? -Infinity) < cooldown) return
+    last.set(sound, now)
+    while (voices.length >= MAX_VOICES) voices.shift()!.release()
+    const voice = new SynthVoice(context, effects, { level, pan: Math.max(-0.7, Math.min(0.7, pan)), pitch: 1 + (Math.random() - 0.5) * 0.05, start: context.currentTime + 0.004 })
+    voice.onDone = () => {
+        const i = voices.indexOf(voice)
+        if (i >= 0) voices.splice(i, 1)
     }
-    while (voices.length >= XENO_SOUND_MAX_VOICES) steal(voices[0]!)
-
-    const jitter = XENO_SYNTH_JITTER[event] ?? XENO_SYNTH_DEFAULT_JITTER
-    const voice = new XenoSynthVoice(context, ensureBus(context).input, {
-        level: XENO_SOUND_LEVELS[event],
-        pitch: 1 + (Math.random() * 2 - 1) * jitter,
-        start: context.currentTime + 0.005 + Math.max(0, delay)
-    })
-    const entry: ActiveVoice = { event, voice }
-    voice.onDone = () => removeVoice(entry)
-    voices.push(entry)
+    voices.push(voice)
     try {
-        XENO_SYNTH_RECIPES[event](voice, intensity)
+        recipe(voice, k)
     } catch {
+        // A sound never stops the show.
         voice.release(0)
     }
     voice.seal()
 }
 
-function startWhir() {
-    const context = runningContext()
-    if (!context) return
-    whir?.stop(0.05)
-    whir = new XenoReelWhir(context, ensureBus(context).input, WHIR_LEVEL)
+function dropBand(fade = 0.5) {
+    if (!band || !bandFade || !ctx) return
+    const [old, gain] = [band, bandFade]
+    band = null
+    bandFade = null
+    gain.gain.cancelScheduledValues(ctx.currentTime)
+    gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime)
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fade)
+    old.stop()
+    setTimeout(() => gain.disconnect(), fade * 1000 + 400)
 }
 
-function setWhir(share: number) {
-    whir?.setLevel(share)
+function syncMusic() {
+    const on = active && soundOn.value && musicVolume.value > 0 && !document.hidden && ctx?.state === 'running'
+    if (!on || !wanted) return dropBand(0.25)
+    if (band?.track === wanted) return
+    dropBand()
+    bandFade = ctx!.createGain()
+    bandFade.gain.setValueAtTime(0, ctx!.currentTime)
+    bandFade.gain.linearRampToValueAtTime(1, ctx!.currentTime + 0.5)
+    bandFade.connect(duckGain!)
+    band = new XenoBand(ctx!, bandFade, wanted)
+    band.heat = heat
+    band.start()
 }
 
-function stopWhir() {
-    whir?.stop()
-    whir = null
+function setMusic(track: XenoTrack | null) {
+    // A new piece starts cool.
+    if (track !== wanted) heat = 0
+    wanted = track
+    if (import.meta.client) syncMusic()
 }
 
-function startMusic() {
-    musicWanted = true
-    if (!import.meta.client || !soundEnabled.value || musicVolume.value <= 0 || music) return
-    const context = ensureContext()
-    if (!context) return
-    if (context.state !== 'running') {
-        void context.resume().catch(() => {})
-        return
-    }
-    xenoSynthWarmUp(context)
-    music = new XenoAmbient(context, ensureBus(context).music, MUSIC_LEVEL)
-    music.setBonus(bonusMode)
+/** 0 to 1: how hard the band plays. Call it after setMusic; it survives a mute. */
+function setHeat(level: number) {
+    heat = Math.max(0, Math.min(1, level))
+    if (band) band.heat = heat
 }
 
-function silenceMusic() {
-    music?.stop()
-    music = null
+/** Pull the music down under a moment (1 is full). */
+function duck(level: number, seconds = 0.15) {
+    if (ctx && duckGain) duckGain.gain.setTargetAtTime(level, ctx.currentTime, seconds)
 }
 
-function stopMusic() {
-    musicWanted = false
-    bonusMode = false
-    silenceMusic()
-}
-
-function setBonusMusic(on: boolean) {
-    bonusMode = on
-    music?.setBonus(on)
-}
-
-/** Resume the context from a user gesture, then start anything waiting on it. */
+/** Call on a user gesture: browsers start audio muted. */
 function unlock() {
-    if (!soundEnabled.value) return
-    const context = ensureContext()
+    const context = ensure()
     if (!context) return
-    const go = () => {
-        xenoSynthWarmUp(context)
-        if (musicWanted) startMusic()
-    }
-    if (context.state === 'running') go()
-    else void context.resume().then(go).catch(() => {})
+    if (context.state === 'running') return syncMusic()
+    void context.resume().then(syncMusic).catch(() => {})
 }
 
-function stopEffects() {
-    lastPlayedAt.clear()
-    stopWhir()
-    for (const entry of voices.splice(0)) entry.voice.release(0.03)
+function start() {
+    active = true
+    wanted = 'farm'
+    document.addEventListener('visibilitychange', syncMusic)
 }
 
-function stopAll() {
-    stopEffects()
-    silenceMusic()
-    if (!ctx || !bus) return
-    const old = bus
-    bus = null
-    const now = ctx.currentTime
-    old.input.gain.cancelScheduledValues(now)
-    old.input.gain.setValueAtTime(old.input.gain.value, now)
-    old.input.gain.linearRampToValueAtTime(0, now + 0.02)
+function stop() {
+    active = false
+    wanted = null
+    heat = 0
+    document.removeEventListener('visibilitychange', syncMusic)
+    for (const voice of voices.splice(0)) voice.release(0.05)
+    dropBand(0.1)
+    duck(1)
+    // Nothing plays between visits: let the device sleep.
     setTimeout(() => {
-        old.input.disconnect()
-        old.music.disconnect()
-        old.compressor.disconnect()
-    }, 80)
-}
-
-function readStorage(key: string): string | null {
-    try {
-        return localStorage.getItem(key)
-    } catch {
-        return null
-    }
-}
-
-function writeStorage(key: string, value: string) {
-    try {
-        localStorage.setItem(key, value)
-    } catch {
-        // Private mode or blocked storage: the setting just won't persist.
-    }
+        if (!active) void ctx?.suspend().catch(() => {})
+    }, 600)
 }
 
 function initialize() {
     if (!import.meta.client || initialized) return
     initialized = true
-    const storedEnabled = readStorage(STORAGE_ENABLED)
-    const storedVolume = readStorage(STORAGE_VOLUME)
-    const storedMusic = readStorage(STORAGE_MUSIC)
-    if (storedEnabled !== null) soundEnabled.value = storedEnabled === 'true'
-    if (storedMusic !== null && Number.isFinite(Number(storedMusic))) {
-        musicVolume.value = Math.max(0, Math.min(100, Number(storedMusic)))
-    } else if (readStorage(STORAGE_MUSIC_LEGACY) === 'false') {
-        musicVolume.value = 0
-    }
-    if (storedVolume !== null && Number.isFinite(Number(storedVolume))) {
-        soundVolume.value = Math.max(0, Math.min(100, Number(storedVolume)))
-    }
-    // A detached scope: watchers made in the first caller's setup would stop
-    // when that game unmounts, and the next visit would no longer save.
+    try {
+        const [on, vol, mus] = [localStorage.getItem(STORE.enabled), localStorage.getItem(STORE.volume), localStorage.getItem(STORE.music)]
+        if (on !== null) soundOn.value = on === 'true'
+        if (vol !== null && Number.isFinite(Number(vol))) volume.value = Math.max(0, Math.min(100, Number(vol)))
+        // The oldest version only had a switch.
+        if (mus === null && localStorage.getItem('xenoslot-music-enabled') === 'false') musicVolume.value = 0
+        if (mus !== null && Number.isFinite(Number(mus))) musicVolume.value = Math.max(0, Math.min(100, Number(mus)))
+    } catch { /* storage blocked */ }
+    // A detached scope: watchers of the first visit would stop with it.
     effectScope(true).run(() => {
-        watch(soundEnabled, (enabled) => {
-            writeStorage(STORAGE_ENABLED, String(enabled))
-            if (!enabled) stopAll()
-            else unlock()
-        })
-        watch(musicVolume, (volume) => {
-            writeStorage(STORAGE_MUSIC, String(volume))
-            if (ctx && bus) bus.music.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.02)
-            if (volume <= 0) silenceMusic()
-            else if (musicWanted && !music) startMusic()
-        })
-        watch(soundVolume, (volume) => {
-            writeStorage(STORAGE_VOLUME, String(volume))
-            if (ctx && bus) bus.input.gain.setTargetAtTime(masterLevel(), ctx.currentTime, 0.02)
+        watch([soundOn, volume, musicVolume], () => {
+            try {
+                localStorage.setItem(STORE.enabled, String(soundOn.value))
+                localStorage.setItem(STORE.volume, String(volume.value))
+                localStorage.setItem(STORE.music, String(musicVolume.value))
+            } catch { /* storage blocked */ }
+            if (!ctx) return
+            effects?.gain.setTargetAtTime(effectsLevel(), ctx.currentTime, 0.02)
+            music?.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.02)
+            syncMusic()
         })
     })
 }
 
 export function useXenoSlotSound() {
     initialize()
-
-    return {
-        soundEnabled,
-        soundVolume,
-        musicVolume,
-        play,
-        unlock,
-        startWhir,
-        setWhir,
-        stopWhir,
-        startMusic,
-        stopMusic,
-        setBonusMusic,
-        stopEffects
-    }
+    return { soundOn, volume, musicVolume, play, setMusic, setHeat, duck, unlock, start, stop }
 }

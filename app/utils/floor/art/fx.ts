@@ -187,10 +187,10 @@ const REELS: Record<string, readonly Draw[]> = {
     ],
     xenoslot: [
         over(ctx => shape(ctx, '#7ee04a', () => ctx.ellipse(6, 5.8, 4.4, 5, 0, 0, Math.PI * 2)), dot(INK, 4.1, 6, 1.5), dot(INK, 7.9, 6, 1.5)),
-        letter('7', '#ff8a2e'),
-        gem('#a78bfa'),
-        over(ball('#ff5ca8', 3.4), line('#ffe08a', 1.3, [[0.8, 7.6], [11.2, 4.4]])),
-        over(ball('#7dffe0', 2.6, 6, 4.4), cut('#8fa3bd', [[0.6, 6.4], [6, 4.8], [11.4, 6.4], [6, 9.2]]))
+        over(ball('#f5760f', 4.8), dot('#ffffff', 6, 5.6, 2.2), dot(INK, 6, 5.6, 1.1)),
+        over(ball('#e3261b', 4.6), dot('#ffffff', 6, 6, 2.1), dot(INK, 6, 6, 1)),
+        over(ball('#ffffff', 4.6), dot(INK, 8.2, 4.4, 1.8), dot('#ff9fa6', 6, 8.2, 2.2)),
+        over(ball('#7ee04a', 2.6, 6, 4.4), cut('#c5281f', [[0.6, 6.4], [6, 4.8], [11.4, 6.4], [6, 9.2]]))
     ],
     emberportals: [
         flamy('#ff6a1a', '#ffe066'),

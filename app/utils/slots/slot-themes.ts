@@ -2,26 +2,22 @@
 // (SlotControlBar); only these values differ.
 import type { SlotTheme } from '~/utils/slots/slot-controls'
 
-/**
- * Xeno Slot: semantic cockpit controls around the illustrated space stage. The
- * game root defines the old site's --ui-* tokens; the fallbacks (the old dark
- * theme) cover the dialogs teleported to <body>.
- */
+/** Xeno Slot: slime on purple enamel. */
 export const XENO_BAR_THEME: SlotTheme = {
-    accent: 'var(--ui-primary, #00dc82)',
-    accentDeep: 'color-mix(in srgb, var(--ui-primary, #00dc82) 65%, var(--ui-bg, var(--background)))',
-    onAccent: 'var(--ui-bg, var(--background))',
-    surface: 'var(--ui-bg-muted, var(--card))',
-    control: 'var(--ui-bg-elevated, var(--muted))',
-    line: 'var(--ui-border-accented, var(--input))',
-    text: 'var(--ui-text-highlighted, var(--foreground))',
-    muted: 'var(--ui-text-muted, var(--muted-foreground))',
-    win: 'var(--ui-primary, #00dc82)',
-    buy: 'var(--ui-secondary, #51a2ff)',
-    onBuy: 'var(--ui-bg, var(--background))',
-    panel: 'var(--ui-bg, var(--background))',
-    font: '\'Orbitron\', system-ui, sans-serif',
-    numberFont: '\'Chakra Petch\', system-ui, sans-serif'
+    accent: '#7dff3a',
+    accentDeep: '#2f9a2c',
+    onAccent: '#1f0b35',
+    surface: '#34175a',
+    control: 'rgba(255, 241, 210, 0.12)',
+    line: 'rgba(125, 255, 58, 0.45)',
+    text: '#fff1d2',
+    muted: '#c9b3e0',
+    win: '#ffe45a',
+    buy: '#e2291c',
+    onBuy: '#fff1d2',
+    panel: '#2b1149',
+    font: '\'Bricolage Grotesque\', system-ui, sans-serif',
+    numberFont: '\'Bangers\', \'Arial Black\', sans-serif'
 }
 
 /** Candy Madness: bubblegum pink on plum. */

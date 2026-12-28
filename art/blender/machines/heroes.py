@@ -366,27 +366,35 @@ def spellbook():
 
 @hero(30)
 def ufo():
-    """A flying saucer with its pilot, holding still in its own beam."""
-    hull = mat('#dfe8f2', .2, .85) if not S.gold else rich_gold()
-    teal = lacquer('#14b8a6') if not S.gold else lacquer(S.accent)
-    cyl(0, 0, 0, .17, 2, dark_metal(), .01)
-    noink(cyl(0, 0, 2, .14, .6, mat('#7dffe0', .4, emit=2), 0))
-    cyl(0, 0, 2, .035, 14, hull, 0)
-    noink(cyl(0, 0, 2, .15, 15, mat('#6fffe0', .5, emit=1.0, alpha=.28), 0, top=.09))
-    lathe(0, 0, 14, [(0, 0), (.12, .4), (.2, 3), (.43, 8), (.45, 9.4), (.43, 10.8), (.24, 14), (.2, 15), (0, 15)], hull)
-    torus(0, 0, 23.4, .44, .025, teal)
+    """A flying saucer with its pilot, helping itself to a cow."""
+    hull = mat('#e6ecf6', .24, .6) if not S.gold else rich_gold()
+    trim = lacquer('#e2291c') if not S.gold else lacquer(S.accent)
+    cyl(0, 0, 0, .19, 2, dark_metal(), .01)
+    noink(cyl(0, 0, 2, .16, .6, mat('#8dff3c', .4, emit=2), 0))
+    noink(cyl(0, 0, 2, .2, 17, mat('#7dff3a', .5, emit=1.0, alpha=.26), 0, top=.1))
+    # She did not see it coming.
+    white, black = statue('#fff6ea'), statue('#2c2036')
+    blob([(0, 0, 9.4, .085), (0, .03, 11.4, .08)], white, .018)
+    ball(0, .06, 15.2, .075, white)
+    noink(ball(0, .125, 13.6, .048, statue('#ff9fa6'), .8), ball(.045, .075, 10.4, .034, black), ball(-.05, .06, 8.6, .03, black))
+    for s in (-1, 1):
+        capsule((s * .05, .02, 8.4), (s * .13, .05, 5.6), .022, black if s < 0 else white)
+        capsule((s * .05, .05, 16.4), (s * .11, .05, 17.4), .02, black if s > 0 else white)
+        noink(ball(s * .03, .125, 16.2, .018, mat('#160d2a', .1, coat=1)))
+    lathe(0, 0, 18, [(0, 0), (.13, .2), (.2, 1.4), (.43, 5.6), (.46, 7), (.43, 8.4), (.24, 11), (.2, 12), (0, 12)], hull)
+    torus(0, 0, 25, .455, .025, trim)
     for i in range(12):
         a = i / 12 * math.tau
-        noink(ball(math.cos(a) * .34, math.sin(a) * .34, 27, .03, mat('#fff08a' if i % 2 else '#7dffe0', .4, emit=2)))
+        noink(ball(math.cos(a) * .35, math.sin(a) * .35, 27.6, .03, mat('#ffd04a' if i % 2 else '#fff1b0', .4, emit=2)))
     green = statue('#7ee04a')
-    blob([(0, 0, 31, .1), (0, .0, 38, .125), (0, .02, 41, .11)], green, .022)
+    blob([(0, 0, 32, .09), (0, .0, 38.4, .135), (0, .02, 41.4, .115)], green, .022)
     for s in (-1, 1):
-        noink(ball(s * .052, .115, 38.5, .042, mat('#160d2a', .1, coat=1), 1.25))
-        noink(ball(s * .045, .15, 40, .01, mat('#ffffff', .4, emit=1)))
-    torus(0, 0, 29, .205, .018, teal)
-    lathe(0, 0, 29, [(.2, 0), (.2, 6), (.165, 13), (.09, 17.4), (0, 18.6)], glass('#c8fff4', .16))
-    capsule((0, 0, 47), (0, 0, 52), .009, hull)
-    noink(ball(0, 0, 53, .026, mat('#ff4d6d', .4, emit=2)))
+        noink(ball(s * .058, .122, 38.8, .048, mat('#160d2a', .1, coat=1), 1.2))
+        noink(ball(s * .05, .165, 40.4, .011, mat('#ffffff', .4, emit=1)))
+        capsule((s * .05, 0, 44), (s * .1, 0, 48.6), .011, green)
+        noink(ball(s * .105, 0, 49.6, .026, mat('#ffe14a', .4, emit=1.6)))
+    torus(0, 0, 29.6, .205, .02, gold() if not S.gold else trim)
+    lathe(0, 0, 29.6, [(.2, 0), (.205, 7), (.18, 15), (.1, 20.6), (0, 22)], glass('#c8fff4', .16))
 
 
 @hero(18)

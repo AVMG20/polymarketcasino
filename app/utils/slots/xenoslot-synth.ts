@@ -1,571 +1,410 @@
-// Xeno Slot sound design. Every effect is synthesized at play time on the
-// shared SHAPEZZ synth voice (oscillators, filtered noise, envelopes, drive);
-// there are no sample files. Played through app/composables/xenoslot-sound.ts.
-//
-// Palette: A Lydian for anything bright (wins, coins, fanfares), A minor 9
-// for the ambient pad, pitch-dropping sines for reel thunks, band-passed
-// noise sweeps for whooshes and beams, square-tremolo saws for electric zaps.
-//
-// Besides the one-shot recipes this file builds the sustained layers the
-// composable owns: the reel whir and the ambient music bed.
+// Xeno Slot's sound, all synthesised on the shared SynthVoice: a theremin, a ray gun, wet goo, a barn, and cows. Two bands: a
+// creepy little lounge act for the farm and a surf band in a hurry under the mothership. Played by composables/xenoslot-sound.ts.
+import { SynthVoice, synthWarmUp } from './synth-voice'
 
-import { SynthVoice, synthNote, synthWarmUp } from './synth-voice'
+const NOTES: Record<string, number> = { 'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 }
+/** 'D4' → Hz. */
+const hz = (name: string) => 440 * 2 ** ((NOTES[name.slice(0, -1)]! + (Number(name.at(-1)) + 1) * 12 - 69) / 12)
 
-export { SynthVoice as XenoSynthVoice }
+export type XenoSound
+    = 'click' | 'bet' | 'broke' | 'spin' | 'stop' | 'wild' | 'bonus' | 'riser' | 'zap' | 'win' | 'winBig' | 'line' | 'moo' | 'search' | 'land' | 'shine'
+        | 'drum' | 'fizz' | 'burst' | 'grow' | 'circle' | 'lift' | 'aboard' | 'haul' | 'fly' | 'beam' | 'alarm' | 'doors' | 'slam' | 'arrive'
+        | 'launch' | 'whistle' | 'title' | 'tier' | 'tick' | 'finish' | 'cricket' | 'chuckle'
 
-export type XenoSoundEvent
-    = 'click' | 'bet-up' | 'bet-down' | 'toggle' | 'error'
-        | 'spin-start' | 'reel-stop' | 'scatter-land' | 'anticipation'
-        | 'win-small' | 'win-medium' | 'win-big' | 'line-show' | 'tick'
-        | 'tier-up' | 'bigwin-end'
-        | 'bonus-trigger' | 'bonus-end' | 'bonus-spin'
-        | 'coin-land' | 'cell-stop' | 'core-land' | 'core-zap'
-        | 'ufo-land' | 'ufo-beam' | 'collect-coin' | 'board-clear'
-        | 'buy-bonus'
+type Recipe = (v: SynthVoice, k: number) => void
 
-/** Per-event mix levels relative to the player's volume. */
-export const XENO_SOUND_LEVELS: Record<XenoSoundEvent, number> = {
-    'click': 0.22,
-    'bet-up': 0.24,
-    'bet-down': 0.24,
-    'toggle': 0.22,
-    'error': 0.3,
-    'spin-start': 0.34,
-    'reel-stop': 0.5,
-    'scatter-land': 0.42,
-    'anticipation': 0.34,
-    'win-small': 0.34,
-    'win-medium': 0.4,
-    'win-big': 0.46,
-    'line-show': 0.2,
-    'tick': 0.12,
-    'tier-up': 0.5,
-    'bigwin-end': 0.46,
-    'bonus-trigger': 0.52,
-    'bonus-end': 0.46,
-    'bonus-spin': 0.26,
-    'coin-land': 0.34,
-    'cell-stop': 0.16,
-    'core-land': 0.36,
-    'core-zap': 0.34,
-    'ufo-land': 0.4,
-    'ufo-beam': 0.34,
-    'collect-coin': 0.26,
-    'board-clear': 0.3,
-    'buy-bonus': 0.44
+/** A minor with the odd raised seventh: how a flying saucer sounds. */
+const SCALE = ['A3', 'B3', 'C4', 'D4', 'E4', 'F4', 'G#4', 'A4', 'B4', 'C5', 'D5', 'E5', 'F5', 'G#5', 'A5', 'B5', 'C6', 'D6', 'E6']
+const step = (i: number) => hz(SCALE[Math.max(0, Math.min(SCALE.length - 1, Math.round(i)))]!)
+
+/** The hand never quite holds still. */
+function theremin(v: SynthVoice, from: number, to: number, at: number, dur: number, gain: number, glide = 0.12) {
+    const shape = { at, attack: Math.min(0.09, dur * 0.3), hold: dur * 0.5, dur: dur * 0.5, glide, fixed: true, wobble: { rate: 6.1, depth: to * 0.016 } }
+    v.tone({ ...shape, freq: from, to, gain })
+    v.tone({ ...shape, type: 'triangle', freq: from * 2, to: to * 2, gain: gain * 0.16 })
 }
 
-/** Minimum ms between plays of the same event. */
-export const XENO_SOUND_COOLDOWNS: Record<XenoSoundEvent, number> = {
-    'click': 40,
-    'bet-up': 40,
-    'bet-down': 40,
-    'toggle': 60,
-    'error': 400,
-    'spin-start': 120,
-    'reel-stop': 35,
-    'scatter-land': 60,
-    'anticipation': 500,
-    'win-small': 200,
-    'win-medium': 200,
-    'win-big': 400,
-    'line-show': 90,
-    'tick': 42,
-    'tier-up': 250,
-    'bigwin-end': 600,
-    'bonus-trigger': 1200,
-    'bonus-end': 1200,
-    'bonus-spin': 150,
-    'coin-land': 30,
-    'cell-stop': 25,
-    'core-land': 80,
-    'core-zap': 60,
-    'ufo-land': 120,
-    'ufo-beam': 300,
-    'collect-coin': 40,
-    'board-clear': 300,
-    'buy-bonus': 400
+function bell(v: SynthVoice, freq: number, at: number, gain: number, dur = 0.4) {
+    v.tone({ freq, at, dur, gain, fixed: true })
+    v.tone({ freq: freq * 2.76, at, dur: dur * 0.4, gain: gain * 0.3, fixed: true })
+    v.tone({ freq: freq * 5.4, at, dur: dur * 0.16, gain: gain * 0.16, fixed: true })
 }
 
-/** Most voices of one event allowed at once; a new play past the cap steals the oldest. */
-export const XENO_SOUND_VOICE_CAPS: Partial<Record<XenoSoundEvent, number>> = {
-    'tick': 3,
-    'reel-stop': 5,
-    'coin-land': 6,
-    'cell-stop': 5,
-    'collect-coin': 5,
-    'tier-up': 2,
-    'bonus-trigger': 1,
-    'bonus-end': 1,
-    'anticipation': 1,
-    'ufo-beam': 2
+function cluck(v: SynthVoice, freq: number, at: number, gain: number) {
+    // A cowbell: two squares that do not get along.
+    const f = v.filter({ type: 'bandpass', freq: freq * 1.6, q: 2, at })
+    v.tone({ type: 'square', freq, at, dur: 0.16, gain, dest: f, fixed: true })
+    v.tone({ type: 'square', freq: freq * 1.48, at, dur: 0.22, gain: gain * 0.8, dest: f, fixed: true })
 }
 
-export const XENO_SOUND_DEFAULT_VOICE_CAP = 3
-export const XENO_SOUND_MAX_VOICES = 36
-
-/** Random pitch spread per event (cosmetic); ticks and pings vary more. */
-export const XENO_SYNTH_JITTER: Partial<Record<XenoSoundEvent, number>> = {
-    'tick': 0.06,
-    'reel-stop': 0.03,
-    'cell-stop': 0.08,
-    'coin-land': 0.03,
-    'collect-coin': 0,
-    'scatter-land': 0,
-    'win-small': 0,
-    'win-medium': 0,
-    'win-big': 0,
-    'tier-up': 0,
-    'bigwin-end': 0,
-    'bonus-trigger': 0,
-    'bonus-end': 0,
-    'line-show': 0
-}
-export const XENO_SYNTH_DEFAULT_JITTER = 0.02
-
-const note = synthNote
-
-/** A Lydian, semitones above A4, climbing past the octave. */
-const LYDIAN = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26, 28]
-
-type Recipe = (v: SynthVoice, intensity: number) => void
-
-// Shared layers ------------------------------------------------------------
-
-function thump(v: SynthVoice, from: number, to: number, dur: number, gain = 1, at = 0) {
-    v.tone({ freq: from, to, glide: dur * 0.6, dur, gain, at })
+/** `size` 1 is an ordinary cow. */
+function moo(v: SynthVoice, at: number, size: number, gain: number, dur = 0.72) {
+    const low = 132 / size
+    const mouth = v.filter({ type: 'bandpass', freq: 330 / size ** 0.5, to: 760 / size ** 0.5, at, glide: dur * 0.45, q: 1.5 })
+    const nose = v.filter({ freq: 420, to: 1500, at, glide: dur * 0.4, q: 0.7 })
+    const shape = { at, attack: 0.09, hold: dur * 0.45, dur: dur * 0.5, glide: dur, wobble: { rate: 5.2, depth: low * 0.02 } }
+    v.tone({ ...shape, type: 'sawtooth', freq: low * 1.16, to: low * 0.86, gain: gain * 1.5, dest: mouth })
+    v.tone({ ...shape, type: 'sawtooth', freq: low * 1.17, to: low * 0.85, detune: 11, gain: gain * 0.35, dest: nose })
+    v.tone({ ...shape, freq: low * 1.16, to: low * 0.86, gain: gain * 0.7 })
 }
 
-/** Glassy ping: triangle plus a quiet octave-and-a-fifth partial. */
-function ping(v: SynthVoice, freq: number, at: number, dur: number, gain = 0.5) {
-    v.tone({ type: 'triangle', freq, dur, gain, at })
-    v.tone({ freq: freq * 3.01, dur: dur * 0.35, gain: gain * 0.16, at })
+function goo(v: SynthVoice, freq: number, at: number, gain: number) {
+    v.tone({ freq, to: freq * 2.6, at, dur: 0.09, gain })
+    v.tone({ freq: freq * 1.5, to: freq * 0.5, at: at + 0.05, dur: 0.12, gain: gain * 0.7 })
+    v.noise({ filter: 'bandpass', freq: freq * 3, to: freq, q: 4, at, dur: 0.12, gain: gain * 0.8 })
 }
 
-/** Struck metal: fundamental plus inharmonic partials. */
-function bell(v: SynthVoice, freq: number, at: number, dur: number, gain = 0.5) {
-    v.tone({ type: 'triangle', freq, dur, gain, at })
-    v.tone({ freq: freq * 2.76, dur: dur * 0.5, gain: gain * 0.28, at })
-    v.tone({ freq: freq * 5.4, dur: dur * 0.22, gain: gain * 0.12, at })
-}
-
-/** Bright synth chord: detuned saws through a closing low-pass. */
-function stab(v: SynthVoice, freqs: number[], at: number, dur: number, gain = 0.16, hold = 0, bright = 3200) {
-    const filter = v.filter({ freq: bright, to: 700, at, glide: hold + dur, q: 1.4 })
-    for (const freq of freqs) {
-        v.tone({ type: 'sawtooth', freq, detune: -9, dur, hold, gain, at, attack: 0.012, dest: filter })
-        v.tone({ type: 'sawtooth', freq, detune: 9, dur, hold, gain, at, attack: 0.012, dest: filter })
+function brass(v: SynthVoice, notes: readonly string[], at: number, dur: number, gain: number) {
+    const f = v.filter({ freq: 700, to: 3000, at, glide: 0.08, q: 0.9 })
+    for (const n of notes) {
+        for (const detune of [-6, 7]) v.tone({ type: 'sawtooth', freq: hz(n), detune, at, attack: 0.018, hold: dur * 0.5, dur: dur * 0.5, gain, dest: f, fixed: true })
     }
 }
 
-/** Band-pass noise sweep. */
-function whoosh(v: SynthVoice, from: number, to: number, dur: number, at = 0, gain = 0.5, q = 1.2) {
-    v.noise({ filter: 'bandpass', freq: from, to, glide: dur, q, attack: dur * 0.4, dur: dur * 0.6, gain, at })
+function boom(v: SynthVoice, at: number, gain: number, dur = 0.7) {
+    v.tone({ freq: 120, to: 27, at, dur, gain, drive: 4 })
+    v.noise({ freq: 2600, to: 90, at, dur: dur * 0.6, gain: gain * 0.8, drive: 3 })
 }
 
-/** High shimmering sparkle cloud. */
-function sparkle(v: SynthVoice, count: number, spread: number, at = 0, gain = 0.14, base = 24) {
-    for (let i = 0; i < count; i++) {
-        const step = LYDIAN[Math.floor(Math.random() * 8)]!
-        v.tone({ type: 'triangle', freq: note(base + step), dur: 0.18, gain: gain * v.vary(0.3), at: at + Math.random() * spread, fixed: true })
+/** Level, cooldown (ms), recipe. `k` is the caller's hint: reel, count, size. */
+export const XENO_SOUNDS: Record<XenoSound, [number, number, Recipe]> = {
+    click: [0.2, 30, (v) => {
+        v.tone({ freq: 900, to: 420, dur: 0.04, gain: 0.8 })
+        v.noise({ filter: 'highpass', freq: 3000, dur: 0.015, gain: 0.4 })
+    }],
+    bet: [0.24, 30, (v, k) => v.tone({ freq: k ? 420 : 640, to: k ? 760 : 380, dur: 0.1, gain: 0.7, type: 'triangle' })],
+    broke: [0.4, 300, v => theremin(v, 520, 190, 0, 0.6, 0.7, 0.55)],
+    spin: [0.34, 100, (v) => {
+        v.noise({ filter: 'bandpass', freq: 380, to: 1900, q: 1.1, attack: 0.06, dur: 0.22, gain: 0.55 })
+        v.tone({ type: 'triangle', freq: 140, to: 460, attack: 0.01, dur: 0.18, gain: 0.55 })
+        v.tone({ freq: 720, to: 1500, at: 0.03, dur: 0.14, gain: 0.18, wobble: { rate: 24, depth: 120 } })
+    }],
+    // A crate of vegetables on a barn floor.
+    stop: [0.46, 20, (v, k) => {
+        v.tone({ freq: 168 - k * 9, to: 58, dur: 0.14, gain: 1 })
+        v.noise({ freq: 1300, to: 240, dur: 0.06, gain: 0.6 })
+        v.noise({ filter: 'bandpass', freq: 520 + k * 50, q: 3, at: 0.012, dur: 0.06, gain: 0.5 })
+    }],
+    wild: [0.34, 90, (v, k) => {
+        theremin(v, step(7 + k), step(11 + k), 0, 0.32, 0.6, 0.1)
+        bell(v, step(14 + k), 0.08, 0.3, 0.3)
+    }],
+    bonus: [0.5, 60, (v, k) => {
+        cluck(v, 560 + k * 90, 0, 0.8)
+        cluck(v, 560 + k * 90, 0.12, 0.5)
+        theremin(v, step(4 + k * 2), step(9 + k * 2), 0.04, 0.5, 0.5, 0.2)
+    }],
+    riser: [0.44, 300, (v) => {
+        const f = v.filter({ freq: 300, to: 3600, glide: 0.95, q: 4 })
+        v.tone({ type: 'sawtooth', freq: 82, to: 247, glide: 0.95, attack: 0.7, dur: 0.3, gain: 0.35, dest: f, tremolo: { rate: 15, depth: 0.8 } })
+        theremin(v, 330, 880, 0, 1.05, 0.4, 0.95)
+        for (let i = 0; i < 7; i++) v.tone({ freq: 66, to: 42, at: i * 0.15, dur: 0.1, gain: 0.5 })
+    }],
+    zap: [0.32, 80, (v, k) => {
+        v.tone({ type: 'sawtooth', freq: 2300, to: 180, dur: 0.26 + k * 0.03, gain: 0.34, wobble: { rate: 48, depth: 260 } })
+        v.noise({ filter: 'bandpass', freq: 4200, to: 700, q: 2, dur: 0.24, gain: 0.5, tremolo: { rate: 60, depth: 0.8, type: 'square' } })
+    }],
+    win: [0.4, 100, (v, k) => {
+        const n = Math.min(6, 3 + Math.floor(k))
+        for (let i = 0; i < n; i++) {
+            bell(v, step(7 + k + i * 2), i * 0.075, 0.55)
+            v.tone({ type: 'triangle', freq: step(k + i * 2), at: i * 0.075, dur: 0.2, gain: 0.4, fixed: true })
+        }
+    }],
+    winBig: [0.5, 300, (v) => {
+        brass(v, ['A3', 'E4', 'A4'], 0, 0.16, 0.13)
+        brass(v, ['A#3', 'F4', 'A#4'], 0.18, 0.16, 0.13)
+        brass(v, ['A3', 'E4', 'C5', 'E5'], 0.36, 0.62, 0.14)
+        theremin(v, hz('E5'), hz('A5'), 0.36, 0.9, 0.42, 0.2)
+        for (let i = 0; i < 9; i++) bell(v, step(9 + i), 0.4 + i * 0.05, 0.22, 0.3)
+    }],
+    line: [0.26, 100, (v, k) => bell(v, step(7 + k * 2), 0, 0.6)],
+    moo: [0.62, 240, (v, k) => {
+        if (k === 3) {
+            // She has been changed.
+            moo(v, 0, 0.8, 0.8)
+            v.tone({ freq: 700, to: 300, attack: 0.05, dur: 0.8, gain: 0.3, wobble: { rate: 21, depth: 180 } })
+            return
+        }
+        moo(v, 0, [1, 1.16, 1.3][k] ?? 1, 1)
+        if (k === 2) for (let i = 0; i < 4; i++) bell(v, step(11 + i * 2), 0.1 + i * 0.06, 0.2, 0.4)
+    }],
+    search: [0.16, 200, (v) => {
+        v.tone({ freq: 210, to: 260, attack: 0.15, hold: 0.2, dur: 0.25, gain: 0.7, wobble: { rate: 9, depth: 26 } })
+        v.noise({ filter: 'bandpass', freq: 900, to: 1400, q: 5, attack: 0.2, dur: 0.35, gain: 0.35, tremolo: { rate: 17, depth: 0.8 } })
+    }],
+    land: [0.5, 25, (v, k) => {
+        v.tone({ freq: 190 - k * 6, to: 62, dur: 0.15, gain: 1 })
+        v.noise({ color: 'pink', freq: 1500, to: 300, dur: 0.1, gain: 0.8 })
+        cluck(v, 480 + k * 40, 0.05, 0.3)
+    }],
+    shine: [0.36, 60, (v, k) => {
+        for (let i = 0; i < 5 + k; i++) bell(v, step(10 + i), i * 0.045, 0.34, 0.45)
+        if (k === 3) theremin(v, hz('E5'), hz('E6'), 0, 0.7, 0.3, 0.5)
+    }],
+    drum: [0.55, 60, (v) => {
+        v.tone({ freq: 96, to: 50, dur: 0.34, gain: 1, drive: 2 })
+        for (const f of [212, 331, 478, 690]) v.tone({ freq: f, dur: 0.4, gain: 0.24 })
+        v.noise({ freq: 2400, to: 300, dur: 0.08, gain: 0.6 })
+    }],
+    fizz: [0.36, 100, (v) => {
+        for (let i = 0; i < 9; i++) goo(v, 190 + i * 34 + Math.random() * 60, i * 0.05, 0.4)
+        v.noise({ filter: 'highpass', freq: 2600, attack: 0.36, dur: 0.1, gain: 0.5 })
+    }],
+    burst: [0.66, 80, (v, k) => {
+        boom(v, 0, 1, 0.5 + k * 0.03)
+        for (let i = 0; i < 8; i++) goo(v, 130 + Math.random() * 240, 0.05 + i * 0.045, 0.6)
+    }],
+    grow: [0.4, 25, (v, k) => {
+        v.tone({ type: 'triangle', freq: step(k), to: step(k + 5), dur: 0.26, gain: 0.8, wobble: { rate: 15, depth: 18 } })
+        goo(v, 300 + k * 30, 0, 0.5)
+        bell(v, step(9 + k), 0.12, 0.35, 0.25)
+    }],
+    circle: [0.4, 100, (v) => {
+        v.noise({ filter: 'bandpass', freq: 3400, to: 900, q: 1.6, attack: 0.05, dur: 0.5, gain: 0.7, tremolo: { rate: 37, depth: 0.7, type: 'square' } })
+        theremin(v, 660, 990, 0.05, 0.6, 0.35, 0.4)
+        v.tone({ freq: 70, to: 110, attack: 0.1, dur: 0.5, gain: 0.7 })
+    }],
+    lift: [0.3, 40, (v, k) => {
+        v.tone({ freq: 240 + k * 22, to: 980 + k * 50, attack: 0.02, dur: 0.5, gain: 0.5, wobble: { rate: 13, depth: 34 } })
+        if (k % 3 === 0) moo(v, 0, 0.72, 0.5, 0.42)
+    }],
+    aboard: [0.4, 25, (v, k) => {
+        v.tone({ freq: 260, to: 90, dur: 0.1, gain: 0.8 })
+        bell(v, step(6 + k), 0.01, 0.6, 0.3)
+        bell(v, step(8 + k), 0.06, 0.36, 0.3)
+    }],
+    haul: [0.55, 200, (v, k) => {
+        const n = 5 + k * 3
+        for (let i = 0; i < n; i++) bell(v, step(5 + i), i * 0.05, 0.42, 0.4)
+        if (k) brass(v, ['A3', 'E4', 'A4'], 0, 0.14, 0.12)
+        if (k) brass(v, k > 1 ? ['C4', 'E4', 'A4', 'C5'] : ['C4', 'E4', 'A4'], 0.16, 0.4 + k * 0.16, 0.13)
+        if (k > 1) theremin(v, hz('A4'), hz('A5'), 0.16, 0.8, 0.45, 0.3)
+        if (k > 2) boom(v, 0.16, 0.6, 0.9)
+    }],
+    fly: [0.34, 120, (v, k) => {
+        const from = k === 2 ? 620 : 260
+        v.tone({ freq: from, to: k === 2 ? 240 : 640, attack: 0.08, dur: 0.6, gain: 0.7, wobble: { rate: 11, depth: 60 } })
+        v.noise({ color: 'pink', filter: 'bandpass', freq: 500, to: 1300, q: 1, attack: 0.2, dur: 0.4, gain: 0.7 })
+    }],
+    beam: [0.26, 100, (v, k) => {
+        const dur = k || 1.4
+        const f = v.filter({ freq: 500, to: 2000, glide: dur, q: 3 })
+        v.tone({ type: 'sawtooth', freq: 110, to: 138, attack: 0.1, hold: dur * 0.7, dur: 0.3, gain: 0.5, dest: f, tremolo: { rate: 19, depth: 0.8 } })
+        v.tone({ freq: 440, to: 660, attack: 0.1, hold: dur * 0.7, dur: 0.3, gain: 0.35, wobble: { rate: 7, depth: 30 } })
+    }],
+    alarm: [0.46, 400, (v) => {
+        for (let i = 0; i < 3; i++) theremin(v, i % 2 ? 1040 : 520, i % 2 ? 520 : 1040, i * 0.36, 0.38, 0.6, 0.34)
+        for (let i = 0; i < 8; i++) cluck(v, 600, i * 0.12, 0.45)
+    }],
+    doors: [0.4, 200, (v) => {
+        v.noise({ color: 'pink', freq: 500, to: 1100, attack: 0.3, dur: 0.12, gain: 1.2, tremolo: { rate: 26, depth: 0.8 } })
+        v.tone({ type: 'sawtooth', freq: 66, to: 92, attack: 0.2, dur: 0.24, gain: 0.3 })
+    }],
+    slam: [0.8, 200, (v) => {
+        boom(v, 0, 1.1, 0.7)
+        v.noise({ filter: 'bandpass', freq: 700, q: 2, dur: 0.09, gain: 1 })
+        for (let i = 0; i < 4; i++) v.noise({ filter: 'bandpass', freq: 500 + Math.random() * 700, q: 5, at: 0.08 + i * 0.07, dur: 0.05, gain: 0.5 - i * 0.09 })
+    }],
+    arrive: [0.62, 500, (v) => {
+        const f = v.filter({ freq: 160, to: 900, glide: 1.6, q: 2 })
+        for (const n of [36.7, 55, 73.4]) v.tone({ type: 'sawtooth', freq: n, to: n * 1.02, attack: 1.1, dur: 0.9, gain: 0.4, dest: f, fixed: true, tremolo: { rate: 7, depth: 0.6 } })
+        theremin(v, 220, 466, 0.2, 1.6, 0.4, 1.3)
+        v.noise({ color: 'pink', freq: 300, to: 1400, attack: 1.2, dur: 0.6, gain: 0.8 })
+    }],
+    launch: [0.66, 300, (v) => {
+        v.noise({ freq: 300, to: 4200, attack: 0.1, dur: 0.9, gain: 1, drive: 2 })
+        v.tone({ freq: 60, to: 420, glide: 0.8, attack: 0.05, dur: 0.85, gain: 0.8, wobble: { rate: 14, depth: 20 } })
+        for (let i = 0; i < 7; i++) v.noise({ filter: 'bandpass', freq: 400 + Math.random() * 1400, q: 4, at: i * 0.06, dur: 0.05, gain: 0.8 })
+    }],
+    whistle: [0.3, 300, v => v.tone({ freq: 1900, to: 300, attack: 0.03, dur: 0.52, gain: 0.8, wobble: { rate: 8, depth: 22 } })],
+    title: [0.6, 400, (v) => {
+        boom(v, 0, 0.9, 0.8)
+        brass(v, ['A2', 'E3', 'A3'], 0.02, 0.22, 0.14)
+        brass(v, ['A#2', 'F3', 'A#3', 'D4'], 0.28, 0.2, 0.14)
+        brass(v, ['A2', 'E3', 'C4', 'E4', 'G#4'], 0.52, 1.1, 0.14)
+        theremin(v, hz('A4'), hz('G#5'), 0.52, 1.4, 0.42, 0.35)
+    }],
+    tier: [0.64, 300, (v, k) => {
+        boom(v, 0, 0.8 + k * 0.1, 0.6 + k * 0.15)
+        const up = [['A3', 'C4', 'E4'], ['C4', 'E4', 'A4'], ['E4', 'A4', 'C5'], ['A4', 'C#5', 'E5']][Math.min(3, k)]!
+        brass(v, up, 0.02, 0.5 + k * 0.2, 0.15)
+        theremin(v, hz(up[0]!) * 2, hz(up[2]!) * 2, 0.02, 0.8 + k * 0.2, 0.36, 0.3)
+        for (let i = 0; i < 6 + k * 3; i++) bell(v, step(8 + i), 0.08 + i * 0.045, 0.24, 0.35)
+    }],
+    tick: [0.24, 30, (v, k) => bell(v, step(4 + k), 0, 0.6, 0.12)],
+    finish: [0.6, 300, (v, k) => {
+        brass(v, ['A3', 'E4', 'A4'], 0, 0.14, 0.13)
+        brass(v, ['D4', 'F4', 'A4'], 0.17, 0.14, 0.13)
+        brass(v, ['E4', 'G#4', 'B4'], 0.34, 0.14, 0.13)
+        brass(v, ['A3', 'E4', 'A4', 'C#5', 'E5'], 0.51, 1 + k * 0.2, 0.13)
+        for (let i = 0; i < 10 + k * 3; i++) bell(v, step(6 + i % 13), 0.5 + i * 0.05, 0.24, 0.5)
+    }],
+    cricket: [0.12, 200, (v) => {
+        for (let i = 0; i < 6; i++) v.tone({ freq: 4300, at: i * 0.045 + (i > 2 ? 0.14 : 0), dur: 0.026, gain: 0.7, fixed: true })
+    }],
+    chuckle: [0.4, 300, (v) => {
+        for (let i = 0; i < 5; i++) {
+            const f = v.filter({ type: 'bandpass', freq: 1300 - i * 90, q: 2, at: i * 0.11 })
+            v.tone({ type: 'sawtooth', freq: 470 - i * 28, to: 380 - i * 28, at: i * 0.11, attack: 0.01, dur: 0.08, gain: 0.9, dest: f, wobble: { rate: 40, depth: 40 } })
+        }
+    }]
+}
+
+// --- the bands -----------------------------------------------------------------------------------------------------------------
+
+export type XenoTrack = 'farm' | 'raid'
+
+const CHORDS: Record<string, readonly string[]> = {
+    'Am': ['A3', 'C4', 'E4'], 'F': ['A3', 'C4', 'F4'], 'E': ['G#3', 'B3', 'E4'], 'Dm': ['A3', 'D4', 'F4'], 'C': ['G3', 'C4', 'E4'], 'A#': ['A#3', 'D4', 'F4'], 'Bo': ['G#3', 'B3', 'F4']
+}
+const ROOT: Record<string, string> = { 'Am': 'A2', 'F': 'F2', 'E': 'E2', 'Dm': 'D3', 'C': 'C3', 'A#': 'A#2', 'Bo': 'B2' }
+
+/** 'E5:6 C5:2' → by step: the note, how long, and the one before it (a theremin slides). */
+function tune(text: string) {
+    const out = new Map<number, { freq: number, from: number, steps: number }>()
+    let at = 0
+    let last = 0
+    for (const word of text.trim().split(/\s+/)) {
+        const [name, length] = word.split(':') as [string, string]
+        if (name !== '-') {
+            const freq = hz(name)
+            out.set(at, { freq, from: last || freq, steps: Number(length) })
+            last = freq
+        } else last = 0
+        at += Number(length)
     }
+    return out
 }
 
-/** Arpeggio over A Lydian. */
-function arp(v: SynthVoice, steps: number[], at: number, gap: number, dur: number, gain = 0.3, octave = 0) {
-    steps.forEach((s, i) => ping(v, note(LYDIAN[s]! + octave), at + i * gap, dur, gain))
+const FARM = {
+    chords: 'Am Am F E Am Am Dm E F F C C Dm Bo E E'.split(' '),
+    // Eighths, sixteen bars: the thing in the corn hums to itself.
+    lead: tune('E5:6 C5:2 A4:8 F5:4 E5:2 C5:2 B4:6 G#4:2 A4:2 C5:2 E5:4 A5:6 G5:2 F5:3 E5:1 D5:4 E5:8 C5:2 F5:2 A5:4 G5:2 F5:2 C5:4 E5:6 G5:2 E5:8 D5:2 F5:2 A5:4 G#5:4 F5:4 E5:4 D5:2 B4:2 G#4:4 -:4')
 }
-
-/** Crash cymbal: long high-passed white noise. */
-function cymbal(v: SynthVoice, at: number, dur: number, gain = 0.2) {
-    v.noise({ filter: 'highpass', freq: 5200, dur, gain, at })
-    v.noise({ filter: 'bandpass', freq: 8200, q: 0.8, dur: dur * 0.6, gain: gain * 0.6, at })
+const RAID = {
+    chords: 'Am Am A# Am Am Am A# E Dm Dm Am Am F E Am E'.split(' '),
+    // Eighths: a surf guitar running for its life.
+    guitar: tune('A3:1 A3:1 C4:1 A3:1 D4:1 A3:1 D#4:1 E4:1 A3:1 A3:1 C4:1 A3:1 D4:1 C4:1 A3:1 G3:1 A#3:1 A#3:1 D4:1 A#3:1 F4:1 D4:1 A#3:1 D4:1 A3:1 A3:1 C4:1 D4:1 D#4:1 D4:1 C4:1 A3:1 '
+        + 'A3:1 A3:1 C4:1 A3:1 D4:1 A3:1 D#4:1 E4:1 A3:1 A3:1 C4:1 E4:1 A4:1 G4:1 E4:1 C4:1 A#3:1 D4:1 F4:1 A#4:1 A4:1 F4:1 D4:1 A#3:1 E4:2 G#4:2 B4:2 E4:2 '
+        + 'D4:1 D4:1 F4:1 D4:1 A4:1 D4:1 G#4:1 A4:1 D4:1 D4:1 F4:1 A4:1 D5:1 C5:1 A4:1 F4:1 A3:1 A3:1 C4:1 A3:1 E4:1 A3:1 D#4:1 E4:1 A3:1 C4:1 E4:1 A4:1 G4:1 E4:1 C4:1 A3:1 '
+        + 'F4:1 F4:1 A4:1 F4:1 C5:1 A4:1 F4:1 A4:1 E4:1 E4:1 G#4:1 E4:1 B4:1 G#4:1 E4:1 G#4:1 A4:3 A4:1 E4:2 C4:2 E4:1 E4:1 E4:1 E4:1 G#4:1 G#4:1 B4:1 B4:1'),
+    lead: tune('A4:8 E5:8 F5:6 D5:2 E5:8 A4:4 C5:4 E5:4 A5:4 A#5:6 F5:2 G#5:8 A5:6 F5:2 D5:8 E5:6 C5:2 A4:8 C5:4 F5:4 E5:4 G#5:4 A5:8 G#5:4 -:4')
 }
+const PACE: Record<XenoTrack, number> = { farm: 60 / 98 / 2, raid: 60 / 158 / 2 }
 
-// Recipes -----------------------------------------------------------------
+/** A look-ahead scheduler the composable starts and stops. */
+export class XenoBand {
+    private step = 0
+    private at = 0
+    private timer: ReturnType<typeof setInterval> | null = null
+    /** 0 to 1: how full the ship is. More drums, the choir, a touch faster. */
+    heat = 0
 
-const recipes: Record<XenoSoundEvent, Recipe> = {
-    // UI
-    'click': (v) => {
-        v.tone({ type: 'square', freq: 1500, to: 780, glide: 0.03, dur: 0.035, gain: 0.22 })
-        v.noise({ filter: 'highpass', freq: 3800, dur: 0.012, gain: 0.25 })
-    },
-    'bet-up': (v) => {
-        v.tone({ type: 'triangle', freq: note(7), to: note(14), glide: 0.05, dur: 0.09, gain: 0.5 })
-        v.tone({ type: 'square', freq: note(19), dur: 0.03, gain: 0.08, at: 0.04 })
-    },
-    'bet-down': (v) => {
-        v.tone({ type: 'triangle', freq: note(14), to: note(5), glide: 0.05, dur: 0.09, gain: 0.5 })
-        v.tone({ type: 'square', freq: note(2), dur: 0.03, gain: 0.08, at: 0.04 })
-    },
-    'toggle': (v, on) => {
-        const a = on ? 7 : 14
-        const b = on ? 14 : 7
-        ping(v, note(a), 0, 0.08, 0.4)
-        ping(v, note(b), 0.06, 0.12, 0.4)
-    },
-    'error': (v) => {
-        const lp = v.filter({ freq: 1200, q: 0.8 })
-        v.tone({ type: 'square', freq: 196, dur: 0.12, gain: 0.3, dest: lp })
-        v.tone({ type: 'square', freq: 147, dur: 0.2, gain: 0.3, at: 0.13, dest: lp })
-    },
-
-    // base game
-    'spin-start': (v) => {
-        thump(v, 170, 70, 0.14, 0.7)
-        v.noise({ filter: 'bandpass', freq: 3000, q: 2.5, dur: 0.025, gain: 0.45 })
-        whoosh(v, 380, 2600, 0.32, 0.02, 0.35)
-        const lp = v.filter({ freq: 500, to: 2200, glide: 0.3, q: 4 })
-        v.tone({ type: 'sawtooth', freq: 110, to: 220, glide: 0.3, attack: 0.05, dur: 0.28, gain: 0.18, dest: lp })
-    },
-    'reel-stop': (v, index) => {
-        const k = 1 - Math.min(4, Math.max(0, index)) * 0.035
-        // Body: pitch-dropping sine thunk.
-        thump(v, 165 * k * v.vary(0.03), 52, 0.17, 1.1)
-        // Latch: short band-passed click.
-        v.noise({ filter: 'bandpass', freq: 2300, q: 2.2, dur: 0.02, gain: 0.5 })
-        // Felt stop: low-passed pink puff.
-        v.noise({ color: 'pink', freq: 900, to: 180, glide: 0.08, dur: 0.08, gain: 0.45 })
-        // Faint metallic ring of the reel housing.
-        v.tone({ type: 'triangle', freq: 1320 * k, dur: 0.07, gain: 0.05, at: 0.005 })
-    },
-    'scatter-land': (v, count) => {
-        const step = [0, 4, 7, 9, 11][Math.max(0, Math.min(4, Math.round(count)))]!
-        const f = note(LYDIAN[step]! + 12)
-        bell(v, f, 0, 1.1, 0.42)
-        v.tone({ freq: f * 2, dur: 0.6, gain: 0.08, at: 0.02, wobble: { rate: 7, depth: 6 } })
-        thump(v, 120, 50, 0.2, 0.5)
-        sparkle(v, 4, 0.35, 0.05, 0.08, 36)
-    },
-    'anticipation': (v) => {
-        const dur = 1.9
-        const bp = v.filter({ type: 'bandpass', freq: 300, to: 2800, glide: dur, q: 5 })
-        v.tone({ type: 'sawtooth', freq: note(-24), to: note(-12), glide: dur, attack: dur * 0.8, dur: 0.35, gain: 0.34, dest: bp })
-        v.tone({ type: 'sawtooth', freq: note(-17), to: note(-5), glide: dur, attack: dur * 0.8, dur: 0.35, gain: 0.26, dest: bp, detune: 8 })
-        v.noise({ filter: 'highpass', freq: 1800, to: 7000, glide: dur, attack: dur * 0.85, dur: 0.3, gain: 0.16 })
-        // Heartbeat that quickens.
-        const beats = [0, 0.5, 0.9, 1.22, 1.48, 1.68, 1.84]
-        beats.forEach((t, i) => thump(v, 95, 42, 0.16, 0.45 + i * 0.07, t))
-    },
-    'win-small': (v) => {
-        arp(v, [0, 2, 4], 0, 0.075, 0.26, 0.34, 12)
-        ping(v, note(LYDIAN[7]! + 12), 0.24, 0.5, 0.26)
-    },
-    'win-medium': (v) => {
-        arp(v, [0, 2, 4, 6, 7], 0, 0.07, 0.3, 0.32, 12)
-        stab(v, [note(0), note(4), note(7), note(11)], 0.36, 0.7, 0.05, 0.1)
-        sparkle(v, 6, 0.6, 0.36, 0.08, 36)
-    },
-    'win-big': (v) => {
-        stab(v, [note(-12), note(-5), note(0), note(4)], 0, 0.45, 0.07, 0.05, 2600)
-        arp(v, [0, 2, 4, 6, 7, 9, 11, 14], 0.1, 0.06, 0.3, 0.3, 12)
-        stab(v, [note(0), note(4), note(7), note(11), note(14)], 0.62, 1.4, 0.06, 0.25, 4200)
-        cymbal(v, 0.62, 1.4, 0.12)
-        thump(v, 90, 38, 0.5, 0.9, 0.62)
-    },
-    'line-show': (v, line) => {
-        const f = note(LYDIAN[2 + (Math.round(line) % 5)]! + 12)
-        ping(v, f, 0, 0.22, 0.3)
-        v.tone({ freq: f * 2, dur: 0.12, gain: 0.08, at: 0.01 })
-    },
-    'tick': (v) => {
-        v.tone({ type: 'triangle', freq: 2350 * v.vary(0.05), dur: 0.028, gain: 0.34 })
-        v.tone({ freq: 3900, dur: 0.018, gain: 0.12 })
-    },
-    'tier-up': (v, tier) => {
-        const t = Math.max(0, Math.min(3, Math.round(tier)))
-        const root = [0, 2, 4, 7][t]!
-        whoosh(v, 600, 5200, 0.35, 0, 0.4, 0.9)
-        stab(v, [note(root - 12), note(root - 5), note(root), note(root + 4), note(root + 7)], 0.28, 1.1, 0.07, 0.2, 5000)
-        thump(v, 110, 36, 0.55, 1.1, 0.28)
-        cymbal(v, 0.28, 1.6, 0.16)
-        arp(v, [7, 9, 11, 14], 0.3, 0.05, 0.4, 0.2 + t * 0.03, 12)
-    },
-    'bigwin-end': (v) => {
-        stab(v, [note(-12), note(-5), note(0), note(4), note(11)], 0, 2.2, 0.06, 0.4, 3600)
-        bell(v, note(24), 0.02, 1.8, 0.24)
-        sparkle(v, 10, 1.2, 0.05, 0.08, 36)
-        thump(v, 80, 34, 0.7, 0.9)
-    },
-
-    // bonus
-    'bonus-trigger': (v) => {
-        thump(v, 70, 28, 1.2, 1.2)
-        whoosh(v, 200, 4200, 0.8, 0, 0.45, 0.8)
-        arp(v, [0, 2, 4, 6, 7, 9, 11, 14, 16], 0.1, 0.06, 0.4, 0.28, 0)
-        stab(v, [note(-12), note(-5), note(2), note(6), note(9)], 0.72, 1.8, 0.07, 0.3, 5200)
-        cymbal(v, 0.72, 2, 0.16)
-        // Saucer warble over the top.
-        v.tone({ freq: 880, to: 1320, glide: 1.4, dur: 1.6, attack: 0.3, gain: 0.12, at: 0.7, wobble: { rate: 9, depth: 80 } })
-        sparkle(v, 14, 1.6, 0.8, 0.07, 36)
-    },
-    'bonus-end': (v) => {
-        arp(v, [14, 11, 9, 7, 4, 2, 0], 0, 0.07, 0.36, 0.26, 0)
-        stab(v, [note(-12), note(-8), note(-5), note(0), note(4)], 0.5, 1.8, 0.06, 0.2, 3000)
-        bell(v, note(12), 0.5, 1.8, 0.24)
-        thump(v, 80, 34, 0.6, 0.8, 0.5)
-    },
-    'bonus-spin': (v) => {
-        whoosh(v, 500, 2200, 0.22, 0, 0.24)
-        v.tone({ type: 'triangle', freq: note(-5), to: note(7), glide: 0.18, dur: 0.2, gain: 0.2 })
-    },
-    'coin-land': (v, tier) => {
-        const t = Math.max(0, Math.min(3, Math.round(tier)))
-        const f = [1500, 1900, 2300, 2800][t]!
-        bell(v, f, 0, 0.35 + t * 0.12, 0.34)
-        thump(v, 150, 60, 0.1, 0.45)
-        v.noise({ filter: 'bandpass', freq: 4200, q: 3, dur: 0.03, gain: 0.3 })
-        if (t >= 2) sparkle(v, 3 + t, 0.25, 0.04, 0.07, 36)
-    },
-    'cell-stop': (v) => {
-        v.tone({ freq: 240 * v.vary(0.1), to: 110, dur: 0.06, gain: 0.5 })
-        v.noise({ filter: 'bandpass', freq: 1900, q: 2, dur: 0.015, gain: 0.25 })
-    },
-    'core-land': (v, mult) => {
-        const lift = mult >= 10 ? 1.5 : mult >= 5 ? 1.25 : 1
-        v.tone({ freq: 180 * lift, to: 1400 * lift, glide: 0.28, dur: 0.32, gain: 0.34 })
-        v.tone({ type: 'square', freq: 90 * lift, to: 700 * lift, glide: 0.28, dur: 0.3, gain: 0.06 })
-        v.noise({ filter: 'highpass', freq: 3000, dur: 0.25, gain: 0.1, tremolo: { rate: 30, depth: 0.9, type: 'square' } })
-        thump(v, 120, 50, 0.2, 0.5, 0.26)
-    },
-    'core-zap': (v) => {
-        const lp = v.filter({ freq: 4200, to: 600, glide: 0.2, q: 3 })
-        v.tone({ type: 'sawtooth', freq: 1600, to: 180, glide: 0.16, dur: 0.2, gain: 0.3, dest: lp, tremolo: { rate: 48, depth: 0.8 } })
-        v.noise({ filter: 'highpass', freq: 2600, dur: 0.12, gain: 0.26, drive: 2, tremolo: { rate: 60, depth: 0.9, type: 'square' } })
-        ping(v, 2640, 0.06, 0.25, 0.14)
-    },
-    'ufo-land': (v) => {
-        whoosh(v, 3000, 400, 0.4, 0, 0.4, 1)
-        v.tone({ freq: 1180, to: 560, glide: 0.4, dur: 0.6, attack: 0.02, gain: 0.3, wobble: { rate: 11, depth: 90 } })
-        v.tone({ type: 'triangle', freq: 280, to: 140, dur: 0.5, gain: 0.22, wobble: { rate: 6, depth: 18 } })
-        thump(v, 110, 40, 0.3, 0.7, 0.32)
-    },
-    'ufo-beam': (v) => {
-        const dur = 1.1
-        const lp = v.filter({ freq: 400, to: 2400, glide: dur, q: 6 })
-        v.tone({ type: 'sawtooth', freq: 82, attack: 0.08, hold: dur * 0.6, dur: 0.4, gain: 0.3, dest: lp, tremolo: { rate: 14, depth: 0.5 } })
-        v.tone({ type: 'sawtooth', freq: 123, attack: 0.08, hold: dur * 0.6, dur: 0.4, gain: 0.2, dest: lp, detune: 7 })
-        v.tone({ freq: 660, to: 1760, glide: dur, attack: 0.2, hold: dur * 0.4, dur: 0.4, gain: 0.08, wobble: { rate: 12, depth: 30 } })
-    },
-    'collect-coin': (v, index) => {
-        const step = Math.min(LYDIAN.length - 1, Math.max(0, Math.round(index)))
-        const f = note(LYDIAN[step]! + 12)
-        ping(v, f, 0, 0.3, 0.4)
-        v.tone({ freq: f * 2, dur: 0.12, gain: 0.1, at: 0.015 })
-    },
-    'board-clear': (v) => {
-        whoosh(v, 4200, 300, 0.5, 0, 0.35, 0.9)
-        sparkle(v, 8, 0.4, 0.05, 0.07, 36)
-    },
-    'buy-bonus': (v) => {
-        v.noise({ filter: 'bandpass', freq: 3200, q: 1.5, dur: 0.05, gain: 0.5 })
-        bell(v, note(19), 0.04, 0.7, 0.3)
-        bell(v, note(26), 0.13, 0.9, 0.3)
-        for (let i = 0; i < 6; i++) v.tone({ type: 'triangle', freq: 2200 + Math.random() * 1800, dur: 0.05, gain: 0.12, at: 0.08 + Math.random() * 0.25 })
-        thump(v, 140, 50, 0.2, 0.6)
+    constructor(private readonly ctx: AudioContext, private readonly out: AudioNode, readonly track: XenoTrack) {
+        synthWarmUp(ctx)
     }
-}
 
-export const XENO_SYNTH_RECIPES: Readonly<Record<XenoSoundEvent, Recipe>> = recipes
+    start() {
+        if (this.timer) return
+        this.at = this.ctx.currentTime + 0.08
+        this.timer = setInterval(() => this.fill(), 60)
+    }
 
-export function xenoSynthWarmUp(ctx: BaseAudioContext) {
-    synthWarmUp(ctx)
-}
+    stop() {
+        if (this.timer) clearInterval(this.timer)
+        this.timer = null
+    }
 
-// Sustained layers ----------------------------------------------------------
-
-export interface XenoLoopHandle {
-    stop: (fade?: number) => void
-}
-
-function noiseSource(ctx: BaseAudioContext, pink = true) {
-    const kit = synthWarmUp(ctx)
-    const src = ctx.createBufferSource()
-    src.buffer = pink ? kit.pink : kit.white
-    src.loop = true
-    return src
-}
-
-function lfo(ctx: BaseAudioContext, rate: number, depth: number, param: AudioParam, type: OscillatorType = 'sine') {
-    const osc = ctx.createOscillator()
-    osc.type = type
-    osc.frequency.value = rate
-    const amount = ctx.createGain()
-    amount.gain.value = depth
-    osc.connect(amount)
-    amount.connect(param)
-    return { osc, amount }
-}
-
-function teardown(ctx: BaseAudioContext, output: GainNode, sources: AudioScheduledSourceNode[], nodes: AudioNode[], fade: number) {
-    const now = ctx.currentTime
-    output.gain.cancelScheduledValues(now)
-    output.gain.setValueAtTime(output.gain.value, now)
-    output.gain.linearRampToValueAtTime(0, now + fade)
-    for (const src of sources) {
-        try {
-            src.stop(now + fade + 0.02)
-        } catch {
-            // Already stopped.
+    private fill() {
+        // A tab that slept: pick the beat up again instead of playing what it missed.
+        if (this.at < this.ctx.currentTime - 0.3) this.at = this.ctx.currentTime + 0.05
+        while (this.at < this.ctx.currentTime + 0.22) {
+            const v = new SynthVoice(this.ctx, this.out, { level: this.track === 'farm' ? 0.85 : 1, start: this.at })
+            if (this.track === 'farm') {
+                this.farm(v, this.step)
+                // A lazy swing.
+                this.at += PACE.farm * (this.step % 2 ? 0.76 : 1.24)
+            } else {
+                this.raid(v, this.step)
+                this.at += PACE.raid / (1 + this.heat * 0.05)
+            }
+            v.seal()
+            this.step++
         }
     }
-    setTimeout(() => {
-        for (const node of nodes) node.disconnect()
-        output.disconnect()
-    }, (fade + 0.1) * 1000)
-}
 
-/**
- * Reel whir while the reels spin: a band-passed noise bed chopped by a fast
- * square LFO (symbols clicking past) over a low motor hum. `setLevel` scales
- * it down as reels stop.
- */
-export class XenoReelWhir implements XenoLoopHandle {
-    private readonly output: GainNode
-    private readonly sources: AudioScheduledSourceNode[]
-    private readonly nodes: AudioNode[]
-    private stopped = false
-
-    constructor(private readonly ctx: BaseAudioContext, destination: AudioNode, private readonly level: number) {
-        const now = ctx.currentTime
-        this.output = ctx.createGain()
-        this.output.gain.setValueAtTime(0, now)
-        this.output.gain.linearRampToValueAtTime(level, now + 0.12)
-        this.output.connect(destination)
-
-        const noise = noiseSource(ctx, false)
-        const band = ctx.createBiquadFilter()
-        band.type = 'bandpass'
-        band.frequency.value = 1400
-        band.Q.value = 1.1
-        const chop = ctx.createGain()
-        chop.gain.value = 0.3
-        noise.connect(band).connect(chop).connect(this.output)
-        const chopper = lfo(ctx, 22, 0.28, chop.gain, 'square')
-
-        const hum = ctx.createOscillator()
-        hum.type = 'sawtooth'
-        hum.frequency.value = 58
-        const humFilter = ctx.createBiquadFilter()
-        humFilter.type = 'lowpass'
-        humFilter.frequency.value = 240
-        const humGain = ctx.createGain()
-        humGain.gain.value = 0.35
-        hum.connect(humFilter).connect(humGain).connect(this.output)
-        const wow = lfo(ctx, 5.5, 3, hum.frequency)
-
-        this.sources = [noise, hum, chopper.osc, wow.osc]
-        this.nodes = [band, chop, humFilter, humGain, chopper.amount, wow.amount, ...this.sources]
-        noise.start(now, Math.random())
-        for (const src of [hum, chopper.osc, wow.osc]) src.start(now)
+    private bass(v: SynthVoice, freq: number, gain: number, dur: number) {
+        const f = v.filter({ freq: 1000, to: 240, glide: 0.12, q: 1.1 })
+        v.tone({ type: 'triangle', freq, attack: 0.005, dur, gain, dest: f, fixed: true })
+        v.tone({ type: 'sawtooth', freq, attack: 0.005, dur: dur * 0.4, gain: gain * 0.2, dest: f, fixed: true })
+        v.tone({ freq, attack: 0.006, dur, gain: gain * 0.55, fixed: true })
     }
 
-    /** 0..1 share of reels still spinning. */
-    setLevel(share: number) {
-        if (this.stopped) return
-        const target = this.level * Math.max(0, Math.min(1, share))
-        this.output.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04)
+    private farm(v: SynthVoice, at: number) {
+        const i = at % 128
+        const beat = i % 8
+        const bar = Math.floor(i / 8)
+        const round = Math.floor(at / 128)
+        const name = FARM.chords[bar]!
+        const chord = CHORDS[name]!
+        const root = hz(ROOT[name]!)
+        // The walk.
+        if (beat === 0) this.bass(v, root, 0.42, 0.5)
+        else if (beat === 2) this.bass(v, hz(chord[1]!) / 2, 0.32, 0.36)
+        else if (beat === 4) this.bass(v, hz(chord[2]!) / 2, 0.36, 0.42)
+        else if (beat === 6) this.bass(v, root * (bar % 2 ? 1.06 : 1.5), 0.3, 0.32)
+        // Brushes, and a bongo that is a little nervous.
+        if (beat % 4 === 2) v.noise({ filter: 'bandpass', freq: 3000, q: 0.7, attack: 0.01, dur: 0.12, gain: 0.1 })
+        if (beat % 2 === 0 || beat % 4 === 3) v.noise({ filter: 'highpass', freq: 6500, dur: 0.03, gain: beat % 2 ? 0.04 : 0.06 })
+        const bongo = [0, 0, 0, 1, 0, 2, 0, 1][beat]!
+        if (bongo) v.tone({ freq: bongo > 1 ? 410 : 300, to: bongo > 1 ? 360 : 255, dur: 0.1, gain: 0.13 })
+        // Vibes: the chord on the off beat, with its motor on.
+        if (beat === 1 || beat === 5) chord.forEach((n, s) => v.tone({ freq: hz(n) * 2, at: s * 0.014, dur: 1, gain: 0.052, fixed: true, tremolo: { rate: 5.4, depth: 0.7 } }))
+        // Two bars of only the rhythm, and every other round without the hum.
+        const note = FARM.lead.get(i)
+        if (note && (round % 2 === 0 ? at >= 16 : bar >= 8)) theremin(v, note.from, note.freq, 0, note.steps * PACE.farm * 1.02, 0.115, 0.13)
+        else if (round % 2 === 1 && bar < 8 && beat % 2 === 0) v.tone({ freq: hz(chord[beat / 2 % 3]!) * 4, dur: 0.4, gain: 0.05, fixed: true, tremolo: { rate: 5.4, depth: 0.7 } })
     }
 
-    stop(fade = 0.12) {
-        if (this.stopped) return
-        this.stopped = true
-        teardown(this.ctx, this.output, [], this.nodes, fade)
-    }
-}
-
-// Chords of the ambient bed, semitones from A4 (A minor 9 → F maj 7 → C add 9 → E minor 7).
-const PAD_CHORDS = [
-    [0, 7, 10, 14],
-    [-4, 3, 7, 12],
-    [3, 10, 14, 19],
-    [-5, 2, 7, 10]
-]
-const PAD_BONUS_CHORDS = [
-    [0, 7, 11, 18],
-    [2, 9, 14, 18],
-    [-3, 4, 11, 14],
-    [2, 9, 12, 18]
-]
-
-/**
- * Ambient music bed: sparse glassy plinks on the current chord, sent through a
- * feedback delay. There is no sustained pad or bass, so nothing hums under the
- * game. Bonus mode swaps to Lydian voicings and plinks faster.
- */
-export class XenoAmbient implements XenoLoopHandle {
-    private readonly output: GainNode
-    private readonly delay: DelayNode
-    private readonly feedback: GainNode
-    private readonly nodes: AudioNode[] = []
-    private chordTimer: ReturnType<typeof setTimeout> | null = null
-    private plinkTimer: ReturnType<typeof setTimeout> | null = null
-    private chord = 0
-    private bonus = false
-    private stopped = false
-
-    constructor(private readonly ctx: BaseAudioContext, destination: AudioNode, level: number) {
-        const now = ctx.currentTime
-        this.output = ctx.createGain()
-        this.output.gain.setValueAtTime(0, now)
-        this.output.gain.linearRampToValueAtTime(level, now + 3)
-        this.output.connect(destination)
-
-        this.delay = ctx.createDelay(1)
-        this.delay.delayTime.value = 0.42
-        this.feedback = ctx.createGain()
-        this.feedback.gain.value = 0.42
-        const wet = ctx.createGain()
-        wet.gain.value = 0.5
-        this.delay.connect(this.feedback).connect(this.delay)
-        this.delay.connect(wet).connect(this.output)
-        this.nodes.push(this.delay, this.feedback, wet)
-
-        this.scheduleChord()
-        this.schedulePlink()
-    }
-
-    setBonus(bonus: boolean) {
-        if (this.stopped || this.bonus === bonus) return
-        this.bonus = bonus
-    }
-
-    private chords() {
-        return this.bonus ? PAD_BONUS_CHORDS : PAD_CHORDS
-    }
-
-    private scheduleChord() {
-        this.chordTimer = setTimeout(() => {
-            if (this.stopped) return
-            this.chord++
-            this.scheduleChord()
-        }, this.bonus ? 4000 : 8000)
-    }
-
-    private schedulePlink() {
-        const delay = (this.bonus ? 600 : 1800) + Math.random() * (this.bonus ? 900 : 3200)
-        this.plinkTimer = setTimeout(() => {
-            if (this.stopped) return
-            this.plink()
-            this.schedulePlink()
-        }, delay)
-    }
-
-    private plink() {
-        const chord = this.chords()[this.chord % this.chords().length]!
-        const semis = chord[Math.floor(Math.random() * chord.length)]! + 12 + (Math.random() < 0.4 ? 12 : 0)
-        const voice = new SynthVoice(this.ctx, this.delay, { level: 0.1, start: this.ctx.currentTime + 0.01 })
-        voice.output.connect(this.output)
-        voice.tone({ type: 'triangle', freq: note(semis), dur: 0.9, gain: 0.5 })
-        voice.tone({ freq: note(semis) * 2, dur: 0.4, gain: 0.12 })
-        voice.seal()
-    }
-
-    stop(fade = 0.8) {
-        if (this.stopped) return
-        this.stopped = true
-        if (this.chordTimer) clearTimeout(this.chordTimer)
-        if (this.plinkTimer) clearTimeout(this.plinkTimer)
-        teardown(this.ctx, this.output, [], this.nodes, fade)
+    private raid(v: SynthVoice, at: number) {
+        const i = at % 128
+        const beat = i % 8
+        const bar = Math.floor(i / 8)
+        const round = Math.floor(at / 128)
+        const name = RAID.chords[bar]!
+        const chord = CHORDS[name]!
+        const heat = this.heat
+        this.bass(v, hz(ROOT[name]!) * (beat % 4 === 3 ? 1.5 : 1), 0.4, 0.16)
+        if (beat === 0 || beat === 4 || (beat === 5 && bar % 2)) {
+            v.tone({ freq: 130, to: 44, glide: 0.09, dur: 0.17, gain: 0.62, fixed: true })
+            v.noise({ freq: 2400, dur: 0.01, gain: 0.2 })
+        }
+        if (beat === 2 || beat === 6) {
+            v.noise({ filter: 'bandpass', freq: 2200, q: 0.6, dur: 0.12, gain: 0.34 })
+            v.tone({ freq: 240, to: 165, dur: 0.07, gain: 0.3 })
+        }
+        // Toms at the end of every fourth bar.
+        if (bar % 4 === 3 && beat >= 4) v.tone({ freq: 250 - beat * 18, to: 90, dur: 0.16, gain: 0.45 })
+        v.noise({ filter: 'highpass', freq: 7600, dur: beat % 2 ? 0.03 : 0.05, gain: beat % 2 ? 0.06 : 0.09 + heat * 0.04 })
+        const pick = RAID.guitar.get(i)
+        const sings = round % 2 === 1 || heat > 0.55
+        if (pick) {
+            const f = v.filter({ freq: 3400, to: 900, glide: 0.16, q: 1.4 })
+            const gain = sings ? 0.11 : 0.17
+            v.tone({ type: 'sawtooth', freq: pick.freq, dur: 0.2 * pick.steps, gain, dest: f, fixed: true, tremolo: { rate: 11, depth: 0.5 } })
+            v.tone({ type: 'triangle', freq: pick.freq * 2, dur: 0.14 * pick.steps, gain: gain * 0.6, fixed: true })
+        }
+        if (beat === 3 || beat === 6) {
+            const f = v.filter({ freq: 1700, q: 0.8 })
+            for (const n of chord) v.tone({ type: 'square', freq: hz(n) * 2, dur: 0.1, gain: 0.034 + heat * 0.02, dest: f, fixed: true })
+        }
+        const note = RAID.lead.get(i)
+        if (note && sings) theremin(v, note.from, note.freq, 0, note.steps * PACE.raid * 1.02, 0.13 + heat * 0.03, 0.1)
+        if (heat > 0.3 && beat === 0) {
+            // The choir, far up.
+            const f = v.filter({ type: 'bandpass', freq: 900, q: 0.8 })
+            for (const n of chord) v.tone({ type: 'sawtooth', freq: hz(n) * 2, attack: 0.2, hold: 0.7, dur: 0.6, gain: 0.05 * heat, dest: f, fixed: true, wobble: { rate: 5.5, depth: 5 } })
+        }
     }
 }

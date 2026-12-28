@@ -1,4 +1,4 @@
-// Xeno Slot particle and screen effects on a Pixi container: spark and coin
+// Trash Panda Heist particle and screen effects on a Pixi container: spark and coin
 // bursts, a coin fountain for big wins, expanding shockwave rings, lightning
 // arcs and a decaying screen shake. Everything here is cosmetic, so
 // Math.random() is fine. One pooled sprite list, updated from the app ticker.
@@ -38,7 +38,7 @@ interface Bolt {
     life: number
 }
 
-export interface XenoFxTextures {
+export interface TrashFxTextures {
     glow: Texture
     spark: Texture
     coins: Texture[]
@@ -58,7 +58,7 @@ export interface BurstOptions {
 
 const MAX_PARTICLES = 420
 
-export class XenoFx {
+export class TrashFx {
     private readonly particles: Particle[] = []
     private readonly pool: Sprite[] = []
     private readonly rings: Ring[] = []
@@ -75,7 +75,7 @@ export class XenoFx {
         private readonly PIXI: PixiModule,
         private readonly ticker: Ticker,
         private readonly layer: Container,
-        private readonly tex: XenoFxTextures,
+        private readonly tex: TrashFxTextures,
         private readonly width: number,
         private readonly height: number
     ) {

@@ -1,210 +1,224 @@
-// Xeno Slot uses shared vector illustrations for SVGs and Canvas textures.
-// Particle sprites and the deep-space reel backdrop are painted separately.
+// Xeno Slot's pictures: sheets rendered by art/blender/slots/xenoslot.py as Pixi textures, a few glows painted here, and the
+// same pieces as CSS for the console and the menus.
+import type { Container, Sprite, Text, Texture } from 'pixi.js'
+import atlas from './xenoslot-atlas.json'
 
-import type { XsSymbol as SlotSymbol } from '#shared/slots/xenoslot'
-import { paintXenoVector, xenoVectorSvg } from './xenoslot-vectors'
+type Pixi = typeof import('pixi.js')
+/** [x, y, w, h] on the sheet, px from its corner to the drawing's middle, and units a px. */
+type Frame = [number, number, number, number, number, number, number]
+export type XenoCut = 'wide' | 'tall'
+export type XenoTime = 'dusk' | 'night'
 
-export type XenoCoinTier = 'bronze' | 'silver' | 'gold' | 'xenium'
-export type XenoCoreMult = 2 | 5 | 10
+const SHEETS = ['symbols', 'fast', 'cast', 'letters', 'mother'] as const
+export const XENO_FONT = 'Bangers'
+export const XENO_INK = 0x1f0b35
+/** Where the crops' eyes are, in units from the middle of their picture: [x, y, radius]. */
+export const XENO_EYES = atlas.eyes as unknown as Partial<Record<string, [number, number, number][]>>
+/** The windmill's hub on the backdrop, and its radius: parts of the picture's width and height. */
+export const XENO_HUB = atlas.hub
 
-export type XenoArtId
-    = SlotSymbol
-        | `coin-${XenoCoinTier}`
-        | 'ufo' | 'ufo-on'
-        | `core-${XenoCoreMult}`
+export const xenoAsset = (name: string) => `/slots/xenoslot/${name}.webp?v=${atlas.version}`
+const sheet = (name: string) => (atlas as unknown as Record<string, Record<string, Frame>>)[name]!
 
-export const XENO_DISPLAY_FONT = 'Orbitron'
-/** Symbol glyphs (royals, 7, WILD, BONUS, ×N) use a rounder face than the UI. */
-export const XENO_GLYPH_FONT = 'Audiowide'
-/** Amounts: a squared techno face with an unslashed zero. */
-export const XENO_NUMBER_FONT = 'Chakra Petch'
-
-/** Player-facing names and accent colours of the reel symbols. */
-export const XENO_SYMBOLS: Record<SlotSymbol, { name: string, color: string }> = {
-    ten: { name: '10', color: '#22d3ee' },
-    jack: { name: 'J', color: '#a3e635' },
-    queen: { name: 'Q', color: '#c084fc' },
-    king: { name: 'K', color: '#fbbf24' },
-    ace: { name: 'A', color: '#fb7185' },
-    bell: { name: 'Glow Pod', color: '#2dd4bf' },
-    seven: { name: 'Plasma 7', color: '#f97316' },
-    diamond: { name: 'Xeno Crystal', color: '#e879f9' },
-    wild: { name: 'Alien Wild', color: '#a3e635' },
-    bonus: { name: 'Portal', color: '#f0abfc' }
-}
-
-/** Coin metal by value in × bet. */
-export function xenoCoinTier(mult: number): XenoCoinTier {
-    if (mult >= 25) return 'xenium'
-    if (mult >= 5) return 'gold'
-    if (mult >= 1) return 'silver'
-    return 'bronze'
-}
-
-export const XENO_COIN_TIER_INDEX: Record<XenoCoinTier, number> = { bronze: 0, silver: 1, gold: 2, xenium: 3 }
-
-type Ctx = CanvasRenderingContext2D
-
-function canvas(size: number): [HTMLCanvasElement, Ctx] {
-    const c = document.createElement('canvas')
-    c.width = size
-    c.height = size
-    return [c, c.getContext('2d')!]
-}
-
-function font(px: number) {
-    return `400 ${px}px ${XENO_GLYPH_FONT}, 'Arial Black', system-ui, sans-serif`
-}
-
-function linear(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, stops: [number, string][]) {
-    const g = ctx.createLinearGradient(x0, y0, x1, y1)
-    for (const [o, c] of stops) g.addColorStop(o, c)
-    return g
-}
-
-function radial(ctx: Ctx, x: number, y: number, r0: number, x1: number, y1: number, r1: number, stops: [number, string][]) {
-    const g = ctx.createRadialGradient(x, y, r0, x1, y1, r1)
-    for (const [o, c] of stops) g.addColorStop(o, c)
-    return g
-}
-
-function hexPath(ctx: Ctx, cx: number, cy: number, r: number, rot = -Math.PI / 2) {
-    ctx.beginPath()
-    for (let i = 0; i < 6; i++) {
-        const a = rot + i * Math.PI / 3
-        const x = cx + Math.cos(a) * r
-        const y = cy + Math.sin(a) * r
-        if (i === 0) ctx.moveTo(x, y)
-        else ctx.lineTo(x, y)
+/** A piece as a background picture in a box of `size` px. */
+export function xenoCss(from: typeof SHEETS[number], name: string, size: number) {
+    const [x, y, w, h] = sheet(from)[name]!
+    const k = size / Math.max(w, h)
+    const wide = from === 'fast' ? 1024 : from === 'mother' ? 1700 : 2048
+    return {
+        width: `${w * k}px`,
+        height: `${h * k}px`,
+        backgroundImage: `url(${xenoAsset(from)})`,
+        backgroundPosition: `${-x * k}px ${-y * k}px`,
+        backgroundSize: `${wide * k}px auto`
     }
-    ctx.closePath()
 }
 
-function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) {
-    ctx.beginPath()
-    ctx.roundRect(x, y, w, h, r)
+/** The same box: where the drawing's middle is in it, and px a unit. */
+export function xenoSpot(from: typeof SHEETS[number], name: string, size: number) {
+    const [, , w, h, ox, oy, unit] = sheet(from)[name]!
+    const k = size / Math.max(w, h)
+    return { x: ox * k, y: oy * k, k: k / unit }
 }
 
-/** Four-point star sparkle. */
-function star(ctx: Ctx, x: number, y: number, r: number, color = '#ffffff', alpha = 1) {
-    ctx.save()
-    ctx.globalAlpha = alpha
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.moveTo(x, y - r)
-    ctx.quadraticCurveTo(x, y, x + r, y)
-    ctx.quadraticCurveTo(x, y, x, y + r)
-    ctx.quadraticCurveTo(x, y, x - r, y)
-    ctx.quadraticCurveTo(x, y, x, y - r)
-    ctx.fill()
-    ctx.restore()
-}
+/** Games on screen: the files leave the GPU once there are none. */
+let users = 0
+const loaded = new Set<string>()
 
-/** Rasterize the shared vector illustration for Pixi. */
-export function paintXenoArt(id: XenoArtId, px: number): HTMLCanvasElement {
-    const [c, ctx] = canvas(px)
-    ctx.scale(px / 256, px / 256)
-    paintXenoVector(ctx, id)
-    return c
-}
+export class XenoArt {
+    private readonly map = new Map<string, { texture: Texture, x: number, y: number, k: number }>()
+    private readonly own: Texture[] = []
 
-/** Vertical motion-blur copy of a painted symbol, used while the reels spin. */
-export function xenoMotionBlur(src: HTMLCanvasElement): HTMLCanvasElement {
-    const [c, ctx] = canvas(src.width)
-    const spread = src.width * 0.09
-    const taps = 7
-    ctx.globalAlpha = 0.26
-    for (let i = 0; i < taps; i++) {
-        const dy = (i / (taps - 1) - 0.5) * 2 * spread
-        ctx.drawImage(src, 0, dy)
+    private constructor(readonly P: Pixi) {}
+
+    static async load(P: Pixi): Promise<XenoArt> {
+        users++
+        const art = new XenoArt(P)
+        await Promise.all(SHEETS.map(async name => art.cut(await art.file(name), sheet(name))))
+        art.paint()
+        return art
     }
-    return c
-}
 
-/** Soft white radial glow (tinted in Pixi for halos and flares). */
-export function xenoGlowSprite(px = 128): HTMLCanvasElement {
-    const [c, ctx] = canvas(px)
-    const h = px / 2
-    ctx.fillStyle = radial(ctx, h, h, 0, h, h, h, [[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,0.55)'], [0.6, 'rgba(255,255,255,0.12)'], [1, 'rgba(255,255,255,0)']])
-    ctx.fillRect(0, 0, px, px)
-    return c
-}
-
-/** White four-point star for sparks. */
-export function xenoSparkSprite(px = 64): HTMLCanvasElement {
-    const [c, ctx] = canvas(px)
-    const h = px / 2
-    ctx.fillStyle = radial(ctx, h, h, 0, h, h, h * 0.5, [[0, 'rgba(255,255,255,0.9)'], [1, 'rgba(255,255,255,0)']])
-    ctx.fillRect(0, 0, px, px)
-    star(ctx, h, h, h * 0.95, '#ffffff', 1)
-    return c
-}
-
-const urlCache = new Map<string, string>()
-
-/** Crisp SVG UI artwork, sharing its paths with the reel textures. */
-export function xenoArtDataUrl(id: XenoArtId, px = 128): string {
-    const key = `${id}@${px}`
-    let url = urlCache.get(key)
-    if (!url) {
-        url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xenoVectorSvg(id, px))}`
-        urlCache.set(key, url)
+    private async file(name: string): Promise<Texture> {
+        loaded.add(name)
+        const texture = await this.P.Assets.load<Texture>(xenoAsset(name))
+        texture.source.autoGenerateMipmaps = true
+        texture.source.updateMipmaps()
+        return texture
     }
-    return url
-}
 
-/** Load the display font before painting, so canvases don't bake a fallback face. */
-export async function loadXenoFonts(): Promise<void> {
-    if (typeof document === 'undefined' || !document.fonts) return
-    try {
-        await Promise.race([
-            Promise.all([
-                document.fonts.load(font(64)),
-                document.fonts.load(`700 32px ${XENO_DISPLAY_FONT}`),
-                document.fonts.load(`700 32px '${XENO_NUMBER_FONT}'`)
-            ]),
-            new Promise(resolve => setTimeout(resolve, 2500))
-        ])
-    } catch {
-        // Fallback face is fine.
-    }
-    urlCache.clear()
-}
-
-/** Reel window backdrop: deep-space glass, lit reel columns and a faint hex mesh. */
-export function paintXenoReelBackdrop(w: number, h: number, scale: number, cols: number, colX: (i: number) => number, colW: number, top: number, colH: number): HTMLCanvasElement {
-    const c = document.createElement('canvas')
-    c.width = Math.round(w * scale)
-    c.height = Math.round(h * scale)
-    const ctx = c.getContext('2d')!
-    ctx.scale(scale, scale)
-
-    for (let i = 0; i < cols; i++) {
-        const x = colX(i)
-        roundRect(ctx, x, top, colW, colH, 14)
-        ctx.fillStyle = linear(ctx, 0, top, 0, top + colH, [[0, '#100c25'], [0.18, '#191434'], [0.5, '#252044'], [0.82, '#191434'], [1, '#100c25']])
-        ctx.fill()
-        ctx.save()
-        ctx.clip()
-        // Hex mesh.
-        ctx.strokeStyle = 'rgba(146,184,219,0.04)'
-        ctx.lineWidth = 1
-        const r = 14
-        for (let yy = top - r; yy < top + colH + r; yy += r * 1.5) {
-            for (let xx = x - r; xx < x + colW + r; xx += r * Math.sqrt(3)) {
-                const off = Math.round((yy - top) / (r * 1.5)) % 2 ? r * Math.sqrt(3) / 2 : 0
-                hexPath(ctx, xx + off, yy, r)
-                ctx.stroke()
-            }
+    private cut(from: Texture, frames: Record<string, Frame>) {
+        for (const [name, [x, y, w, h, ox, oy, k]] of Object.entries(frames)) {
+            this.map.set(name, { texture: new this.P.Texture({ source: from.source, frame: new this.P.Rectangle(x, y, w, h) }), x: ox / w, y: oy / h, k })
         }
-        // Side shading gives each reel a drum curve.
-        ctx.fillStyle = linear(ctx, x, 0, x + colW, 0, [[0, 'rgba(0,0,0,0.45)'], [0.18, 'rgba(0,0,0,0)'], [0.82, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.45)']])
-        ctx.fillRect(x, top, colW, colH)
-        ctx.restore()
-        ctx.lineWidth = 1.5
-        ctx.strokeStyle = 'rgba(146,184,219,0.18)'
-        roundRect(ctx, x + 0.75, top + 0.75, colW - 1.5, colH - 1.5, 14)
-        ctx.stroke()
     }
-    return c
+
+    /** What one shape of the screen needs: the barn, its door and the pasture. */
+    async set(cut: XenoCut) {
+        const names = [`barn-${cut}`, `field-${cut}`, `door-${cut}`]
+        await Promise.all(names.map(async (name) => {
+            if (!this.map.has(name)) this.cut(await this.file(name), { [name]: sheet('board')[name]! })
+        }))
+    }
+
+    land(time: XenoTime, cut: XenoCut) {
+        return this.file(`${time}-${cut}`)
+    }
+
+    get(name: string): Texture {
+        const piece = this.map.get(name)
+        if (!piece) throw new Error(`xenoslot: no picture ${name}`)
+        return piece.texture
+    }
+
+    /** Show `name` on a sprite, in units, its middle on the drawing's. */
+    wear(sprite: Sprite, name: string) {
+        const piece = this.map.get(name)
+        if (!piece) throw new Error(`xenoslot: no picture ${name}`)
+        sprite.texture = piece.texture
+        sprite.anchor.set(piece.x, piece.y)
+        sprite.scale.set(piece.k)
+        return sprite
+    }
+
+    sprite(name: string, parent?: Container): Sprite {
+        const s = this.wear(new this.P.Sprite(), name)
+        parent?.addChild(s)
+        return s
+    }
+
+    /** Units a px of a picture, to scale it by hand. */
+    unit(name: string) {
+        return this.map.get(name)!.k
+    }
+
+    box(parent?: Container): Container {
+        const c = new this.P.Container()
+        parent?.addChild(c)
+        return c
+    }
+
+    text(text: string, size: number, fill: number, parent?: Container, pen = 0.2): Text {
+        const t = new this.P.Text({
+            text,
+            style: { fontFamily: XENO_FONT, fontSize: size, fill, letterSpacing: size * 0.03, stroke: { color: XENO_INK, width: size * pen, join: 'round' }, padding: Math.ceil(size * 0.25) },
+            resolution: 2
+        })
+        t.anchor.set(0.5)
+        parent?.addChild(t)
+        return t
+    }
+
+    private keep(name: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
+        const el = document.createElement('canvas')
+        el.width = w
+        el.height = h
+        draw(el.getContext('2d')!)
+        const texture = this.P.Texture.from(el, true)
+        this.own.push(texture)
+        this.map.set(name, { texture, x: 0.5, y: 0.5, k: 1 })
+    }
+
+    private paint() {
+        const fall = (c: CanvasRenderingContext2D, r: number, stops: readonly (readonly [number, number])[]) => {
+            const g = c.createRadialGradient(r, r, 0, r, r, r)
+            for (const [at, a] of stops) g.addColorStop(at, `rgba(255,255,255,${a})`)
+            c.fillStyle = g
+            c.fillRect(0, 0, r * 2, r * 2)
+        }
+        this.keep('soft', 128, 128, c => fall(c, 64, [[0, 1], [0.3, 0.5], [0.65, 0.12], [1, 0]]))
+        this.keep('puff', 96, 96, c => fall(c, 48, [[0, 0.9], [0.55, 0.65], [0.85, 0.2], [1, 0]]))
+        this.keep('halo', 256, 256, c => fall(c, 128, [[0, 0], [0.52, 0], [0.68, 0.75], [0.76, 0.3], [1, 0]]))
+        this.keep('spark', 64, 64, (c) => {
+            c.fillStyle = '#fff'
+            c.beginPath()
+            for (let i = 0; i < 8; i++) {
+                const a = i / 8 * Math.PI * 2 - Math.PI / 2
+                const r = i % 2 ? 6 : 31
+                c.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r)
+            }
+            c.fill()
+        })
+        // The tractor beam: bright at the ship, open at the ground, soft at both sides. `flood` opens wider.
+        for (const [name, top] of [['beam', 0.2], ['flood', 0.09]] as const) {
+            this.keep(name, 256, 256, (c) => {
+                const image = c.createImageData(256, 256)
+                for (let y = 0; y < 256; y++) {
+                    const half = top + (0.5 - top) * y / 255
+                    for (let x = 0; x < 256; x++) {
+                        const u = Math.abs(x / 255 - 0.5) / half
+                        const side = u >= 1 ? 0 : (1 - u ** 3) * (0.62 + 0.38 * u ** 2)
+                        const i = (y * 256 + x) * 4
+                        image.data.fill(255, i, i + 3)
+                        image.data[i + 3] = 255 * side * (1 - 0.72 * y / 255) * Math.min(1, (255 - y) / 26, (y + 1) / 5)
+                    }
+                }
+                c.putImageData(image, 0, 0)
+            })
+        }
+        this.keep('shade', 8, 128, (c) => {
+            const g = c.createLinearGradient(0, 0, 0, 128)
+            g.addColorStop(0, 'rgba(16,5,30,0.6)')
+            g.addColorStop(0.12, 'rgba(16,5,30,0.16)')
+            g.addColorStop(0.24, 'rgba(16,5,30,0)')
+            c.fillStyle = g
+            c.fillRect(0, 0, 8, 128)
+        })
+        // Where the ship means to land.
+        this.keep('circle', 256, 256, (c) => {
+            c.strokeStyle = c.fillStyle = '#fff'
+            c.shadowColor = '#fff'
+            c.shadowBlur = 12
+            c.translate(128, 128)
+            for (const [r, w] of [[108, 7], [66, 9], [22, 6]] as const) {
+                c.lineWidth = w
+                c.beginPath()
+                c.arc(0, 0, r, 0, 7)
+                c.stroke()
+            }
+            for (let i = 0; i < 3; i++) {
+                const a = i / 3 * Math.PI * 2 - Math.PI / 2
+                c.beginPath()
+                c.arc(Math.cos(a) * 88, Math.sin(a) * 88, 17, 0, 7)
+                c.fill()
+                c.lineWidth = 6
+                c.beginPath()
+                c.moveTo(Math.cos(a) * 26, Math.sin(a) * 26)
+                c.lineTo(Math.cos(a) * 62, Math.sin(a) * 62)
+                c.stroke()
+            }
+        })
+    }
+
+    destroy() {
+        for (const texture of this.own) texture.destroy(true)
+        this.map.clear()
+        users--
+        // Leaving and coming straight back keeps the files.
+        setTimeout(() => {
+            if (users) return
+            for (const name of loaded) void this.P.Assets.unload(xenoAsset(name)).catch(() => {})
+            loaded.clear()
+        }, 1500)
+    }
 }
