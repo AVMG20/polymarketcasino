@@ -2,8 +2,8 @@ import type { Container } from 'pixi.js'
 
 /**
  * The floor camera: a world point at the centre of the view and a zoom.
- * Drag pans with inertia, the wheel and pinch zoom around the pointer, and
- * the view stays over the owned part of the building.
+ * Drag pans with inertia, the wheel zooms in and out on the middle of the view,
+ * a pinch around the fingers, and the view stays over the owned part of the building.
  */
 export class Camera {
     x = 0
@@ -17,6 +17,8 @@ export class Camera {
     private vx = 0
     private vy = 0
     private tween: { fromX: number, fromY: number, toX: number, toY: number, fromZ: number, toZ: number, t: number, dur: number } | null = null
+    /** Where the wheel is taking the zoom; the view eases towards it. */
+    private zoomGoal: number | null = null
     /** Last time the user moved the camera themselves (performance.now()). */
     lastManual = -Infinity
     /**
@@ -29,7 +31,11 @@ export class Camera {
 
     apply(world: Container) {
         world.scale.set(this.zoom)
-        world.position.set(Math.round(this.viewW / 2 - this.x * this.zoom), Math.round(this.viewH / 2 - this.y * this.zoom))
+        const x = this.viewW / 2 - this.x * this.zoom
+        const y = this.viewH / 2 - this.y * this.zoom
+        // Whole pixels keep the art crisp, but would make a moving zoom tremble.
+        if (this.zoomGoal !== null || this.tween) world.position.set(x, y)
+        else world.position.set(Math.round(x), Math.round(y))
     }
 
     screenToWorld(sx: number, sy: number): { x: number, y: number } {
@@ -51,8 +57,13 @@ export class Camera {
         // Never zoom out past the whole owned area (with some air around it).
         const fit = Math.min(this.viewW / (b.maxX - b.minX), this.viewH / (b.maxY - b.minY))
         this.minZoom = Math.max(0.3, Math.min(0.75, fit * 0.9))
-        this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom))
+        this.zoom = this.limit(this.zoom)
+        if (this.zoomGoal !== null) this.zoomGoal = this.limit(this.zoomGoal)
         this.clamp()
+    }
+
+    private limit(zoom: number): number {
+        return Math.max(this.minZoom, Math.min(this.maxZoom, zoom))
     }
 
     /** A comfortable zoom to show a world-space box. */
@@ -85,10 +96,19 @@ export class Camera {
         this.clamp()
     }
 
+    /** Zoom on the middle of the view, eased: steps that follow each other become one movement. */
+    zoomBy(factor: number) {
+        this.tween = null
+        this.zoomGoal = this.limit((this.zoomGoal ?? this.zoom) * factor)
+        this.lastManual = performance.now()
+    }
+
+    /** Zoom around a point on the screen, at once (fingers). */
     zoomAt(sx: number, sy: number, factor: number) {
         this.tween = null
+        this.zoomGoal = null
         const before = this.screenToWorld(sx, sy)
-        this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, this.zoom * factor))
+        this.zoom = this.limit(this.zoom * factor)
         this.x = before.x - (sx - this.viewW / 2) / this.zoom
         this.y = before.y - (sy - this.viewH / 2) / this.zoom
         this.lastManual = performance.now()
@@ -109,7 +129,8 @@ export class Camera {
     /** Glide to a world point (and optionally a zoom). */
     glideTo(x: number, y: number, zoom = this.zoom, dur = 0.7) {
         this.stopFling()
-        const z = Math.max(this.minZoom, Math.min(this.maxZoom, zoom))
+        this.zoomGoal = null
+        const z = this.limit(zoom)
         if (this.reducedMotion) dur = 0.01
         this.tween = { fromX: this.x, fromY: this.y, toX: x, toY: y, fromZ: this.zoom, toZ: z, t: 0, dur }
     }
@@ -117,7 +138,8 @@ export class Camera {
     /** Snap without animation. */
     jumpTo(x: number, y: number, zoom = this.zoom) {
         this.tween = null
-        this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, zoom))
+        this.zoomGoal = null
+        this.zoom = this.limit(zoom)
         this.x = x
         this.y = y
         this.clamp()
@@ -148,6 +170,17 @@ export class Camera {
             this.y = tw.fromY + (tw.toY - tw.fromY) * e
             this.zoom = tw.fromZ + (tw.toZ - tw.fromZ) * e
             if (tw.t >= tw.dur) this.tween = null
+            this.clamp()
+            moved = true
+        }
+        if (this.zoomGoal !== null) {
+            const left = Math.log(this.zoomGoal / this.zoom)
+            if (this.reducedMotion || Math.abs(left) < 0.001) {
+                this.zoom = this.zoomGoal
+                this.zoomGoal = null
+            } else {
+                this.zoom *= Math.exp(left * (1 - Math.exp(-dt * 12)))
+            }
             this.clamp()
             moved = true
         }
@@ -187,8 +220,8 @@ export interface InputHandlers {
 
 /**
  * Pointer input on the canvas: a tap is a press that barely moved and was
- * short; anything else pans. Two fingers pinch-zoom. A mouse wheel zooms; a
- * trackpad pans with two fingers and zooms with a pinch (ctrl+wheel).
+ * short; anything else pans. Two fingers on a touch screen pinch-zoom.
+ * Scrolling always zooms, with a wheel or a trackpad.
  */
 export class FloorInput {
     private pointers = new Map<number, { x: number, y: number }>()
@@ -199,8 +232,6 @@ export class FloorInput {
     private taken = false
     private takenMoved = false
     private samples: { x: number, y: number, t: number }[] = []
-    /** Until when wheel events count as a trackpad (performance.now()). */
-    private trackpadUntil = 0
     private readonly listeners: [string, EventListener, AddEventListenerOptions?][] = []
 
     constructor(private readonly el: HTMLElement, private readonly camera: Camera, private readonly handlers: InputHandlers) {
@@ -219,7 +250,7 @@ export class FloorInput {
         this.listeners.push([type, fn, opts])
     }
 
-    private local(e: PointerEvent | WheelEvent): { x: number, y: number } {
+    private local(e: PointerEvent): { x: number, y: number } {
         const r = this.el.getBoundingClientRect()
         return { x: e.clientX - r.left, y: e.clientY - r.top }
     }
@@ -365,33 +396,12 @@ export class FloorInput {
         }
     }
 
-    /**
-     * Mouse wheels zoom in notches; trackpads send a stream of small (often
-     * fractional, often two-axis) deltas: two-finger scroll pans, a pinch
-     * arrives as ctrl+wheel and zooms.
-     */
+    /** A notch of a wheel is one big step, a trackpad sends many small ones, and its pinch arrives as ctrl+wheel. */
     private wheel(e: WheelEvent) {
         e.preventDefault()
-        const p = this.local(e)
-        const now = performance.now()
-        const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.camera.viewH : 1
-        const dx = e.deltaX * scale
-        const dy = e.deltaY * scale
-        if (e.ctrlKey) {
-            // Pinch (or ctrl + mouse wheel): smooth zoom around the pointer.
-            this.camera.zoomAt(p.x, p.y, Math.exp(-Math.max(-25, Math.min(25, dy)) * 0.01))
-            return
-        }
-        const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
-        const notch = e.deltaMode !== 0
-            || (dx === 0 && Math.abs(dy) >= 50 && (legacy === undefined || legacy === 0 || Math.abs(legacy) % 120 === 0))
-        const pad = !notch && (dx !== 0 || !Number.isInteger(dy) || Math.abs(dy) < 50)
-        if (pad) this.trackpadUntil = now + 400
-        if (pad || (!notch && now < this.trackpadUntil)) {
-            this.camera.panBy(-dx, -dy)
-            return
-        }
-        this.camera.zoomAt(p.x, p.y, Math.exp(-Math.max(-240, Math.min(240, dy)) * 0.0015))
+        const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.camera.viewH : 1)
+        const step = e.ctrlKey ? Math.max(-25, Math.min(25, dy)) * 0.01 : Math.max(-240, Math.min(240, dy)) * 0.0015
+        if (step) this.camera.zoomBy(Math.exp(-step))
     }
 
     /** Update the mouse cursor (the highlight can change under a resting mouse). */
