@@ -218,7 +218,7 @@ class CardSprite {
 }
 
 interface ChipSprite { sprite: Sprite, value: number }
-interface Pile { spec: PileSpec, node: Container, shadow: Sprite, chips: ChipSprite[], amount: number, held: boolean, incoming: number }
+interface Pile { spec: PileSpec, node: Container, shadow: Sprite, chips: ChipSprite[], amount: number, held: boolean, incoming: number, finish: (() => void) | null }
 
 export class TableStage {
     readonly root: Container
@@ -653,6 +653,8 @@ export class TableStage {
     }
 
     private stackPile(key: string, pile: Pile) {
+        // Chips still in the air land after their pile was cleared off the table.
+        if (pile.node.destroyed) return
         const values = pile.amount > 0 ? chipStack(pile.amount, MAX_CHIPS).map(chip => chip.value) : []
         for (const chip of pile.chips.splice(0)) {
             gsap.killTweensOf(chip.sprite)
@@ -684,7 +686,7 @@ export class TableStage {
             this.ground.addChild(shadow)
             const node = new this.PIXI.Container()
             this.things.addChild(node)
-            this.piles.set(key, pile = { spec, node, shadow, chips: [], amount: 0, held: false, incoming: 0 })
+            this.piles.set(key, pile = { spec, node, shadow, chips: [], amount: 0, held: false, incoming: 0, finish: null })
         }
         return pile
     }
@@ -730,7 +732,7 @@ export class TableStage {
 
     private dropPile(key: string, pile: Pile) {
         this.piles.delete(key)
-        gsap.killTweensOf(pile.chips.map(chip => chip.sprite))
+        gsap.killTweensOf(pile.chips.splice(0).map(chip => chip.sprite))
         pile.node.destroy({ children: true })
         pile.shadow.destroy()
     }
@@ -762,15 +764,16 @@ export class TableStage {
                 duration: this.calm ? 0.08 : 0.3 + reach * 0.03,
                 delay: (options.delay ?? 0) + i * (this.calm ? 0 : 0.055),
                 ease: 'power1.inOut',
-                onStart: () => void (sprite.visible = true),
+                onStart: () => void (sprite.destroyed || (sprite.visible = true)),
                 onUpdate: () => {
+                    if (sprite.destroyed) return
                     const { t } = run
                     const z = 4 * high * t * (1 - t) + level * CHIP_T * s * t
                     this.placeChip(sprite, from.x + (to.x + ox * s - from.x) * t, from.y + (to.y + oy * s - from.y) * t, z, s)
                     sprite.rotation = Math.sin(t * Math.PI) * (i % 2 ? 0.35 : -0.35)
                 },
                 onComplete: () => {
-                    this.hooks.sound('chip', Math.min(1, 0.5 + value / 100_000))
+                    if (!sprite.destroyed) this.hooks.sound('chip', Math.min(1, 0.5 + value / 100_000))
                     if (!options.keep) sprite.destroy()
                     if (i === values.length - 1) options.land?.()
                     this.end()
@@ -791,45 +794,43 @@ export class TableStage {
         const stake = pile.amount
         const { x, y, s } = pile.spec
         const tray = { x: LAYOUT.tray[this.view].x + Math.max(-1.6, Math.min(1.6, x * 0.3)), y: LAYOUT.tray[this.view].y - 0.1 }
-        const clear = () => {
-            pile.amount = 0
-            this.stackPile(key, pile)
-        }
-        this.begin()
-        if (back <= 0) {
-            this.after(delay, () => {
-                this.dealer.sweep()
-                clear()
-                this.hooks.sound('sweep')
-                this.throwChips({ x, y }, tray, stake, s, { high: 0.35 })
-                this.end()
-            })
-            return
-        }
         const won = back - stake
         const side = { x: x + 0.86 * s, y: y + 0.12 * s }
+        let extra: Sprite[] = []
+        this.begin()
+        // Everything leaves the cloth: on its own time, or at once when the next round is already here.
+        pile.finish = () => {
+            pile.finish = null
+            pile.amount = 0
+            this.stackPile(key, pile)
+            for (const sprite of extra) sprite.destroy()
+            if (back <= 0) {
+                this.dealer.sweep()
+                this.hooks.sound('sweep')
+                this.throwChips({ x, y }, tray, stake, s, { high: 0.35 })
+            } else {
+                this.hooks.sound('stack')
+                this.throwChips({ x, y }, owner, stake, s, { high: 0.3 })
+                if (won > 0) this.throwChips(side, owner, won, s, { high: 0.3, max: 8 })
+            }
+            this.end()
+        }
         this.after(delay, () => {
-            let extra: Sprite[] = []
+            if (back <= 0 || !pile.finish) return pile.finish?.()
             if (won > 0) {
                 this.dealer.pay()
                 extra = this.throwChips(tray, side, won, s, { keep: true, max: 8 })
                 this.ring({ x, y }, 0.62 * s, 0xffd65a)
             }
-            this.after(this.calm ? 0.5 : won > 0 ? 1.35 : 0.5, () => {
-                clear()
-                for (const sprite of extra) sprite.destroy()
-                this.hooks.sound('stack')
-                this.throwChips({ x, y }, owner, stake, s, { high: 0.3 })
-                if (won > 0) this.throwChips(side, owner, won, s, { high: 0.3, max: 8 })
-                this.end()
-            })
+            this.after(this.calm ? 0.5 : won > 0 ? 1.35 : 0.5, () => pile.finish?.())
         })
     }
 
-    /** The next round: piles follow the snapshots again. */
+    /** The next round: what is still being paid or swept leaves now, and piles follow the snapshots again. */
     release() {
         for (const [key, pile] of this.piles) {
             if (!pile.held) continue
+            pile.finish?.()
             this.dropPile(key, pile)
         }
     }
