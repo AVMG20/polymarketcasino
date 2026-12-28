@@ -13,7 +13,7 @@ import (
 // levels (one per casino goal reached).
 func (a *App) Manifest() hub.Manifest {
 	// The version gets a new picture (art/blender/cover.py) past the CDN and browser caches.
-	cover := a.Config.PublicURL + "/images/casino-cover.webp?v=2"
+	cover := a.Config.PublicURL + "/images/casino-cover.webp?v=3"
 	stars := make([]hub.ManifestStar, len(rules.StarLevels))
 	for i, level := range rules.StarLevels {
 		stars[i] = hub.ManifestStar{Key: level.Key, Name: level.Name, Description: level.Description}
