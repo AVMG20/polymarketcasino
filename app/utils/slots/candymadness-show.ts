@@ -1,13 +1,15 @@
-// Candy Madness' script: what the stage does with the server's round. A drop and its tumbles, the jar over the win, the sugar
-// rush, and the big win.
+// Candy Madness' script: what the stage does with the server's round. A drop and its tumbles, the sugar rush, and the big
+// win.
 import type { Container } from 'pixi.js'
-import { CM_COLS, CM_FREE_SPINS, CM_SCATTER_TRIGGER, type BonusResult, type Cell, type Cluster, type TumbleSequence } from '#shared/games/candymadness'
+import { CM_COLS, CM_FREE_SPINS, CM_SCATTER_TRIGGER, type BonusResult, type TumbleSequence, type TumbleStep } from '#shared/games/candymadness'
 import { CANDY_HOT, CANDY_JUICE } from './candymadness-art'
 import { CandyDigits } from './candymadness-jar'
 import { type CandyGrid, type CandyStage, cellY } from './candymadness-stage'
 import { CANDY_WIN_TIERS } from './candymadness-ui'
 import { backOut, easeIn, easeOut, elastic, lerp, linear } from './piggyriot-clock'
 
+/** × bet a drop pays before everything else pales for it. */
+const BIG_DROP = 5
 const WORDS = ['yum', 'tasty', 'juicy', 'sweet', 'madness'] as const
 
 interface ShowHooks {
@@ -63,7 +65,7 @@ export class CandyShow {
 
     // --- tumbles ------------------------------------------------------------------------------------------------------
 
-    /** Play a drop's tumbles and pour the jar over what they paid. `offset` is what the meter shows already, × bet. */
+    /** Play a drop's tumbles. `offset` is what the meter shows already, × bet. The jar only counts what lies on the board. */
     async play(seq: TumbleSequence, offset: number, fast: boolean) {
         const { stage, hooks } = this
         const { clock, jar } = stage
@@ -74,32 +76,31 @@ export class CandyShow {
         for (const [i, step] of seq.steps.entries()) {
             const chain = i + 1
             const values = new Map(step.spotsAfter.map(s => [`${s.col}:${s.row}`, s]))
-            // The groups win one after the other: look, see what it pays, pop.
+            await this.look(step, chain, fast)
+            paid += step.stepPay
+            hooks.total(offset + paid, 260)
+            stage.hooks.sound('burst', chain)
+            stage.jolt(0.1 + Math.min(chain, 8) * 0.06 + Math.min(step.winCells.length, 24) * 0.012)
+            stage.gob.boing(0.9 + chain * 0.15)
+            let got = 0
+            const popped = Promise.all(step.clusters.map(cluster => stage.pop(cluster.cells, chain, (cell) => {
+                const spot = values.get(`${cell.col}:${cell.row}`)!
+                stage.hooks.sound('pop', got++ + chain, stage.pan(cell.col))
+                stage.setSpot(spot)
+                if (spot.value > 2) stage.hooks.sound('spot', Math.log2(spot.value), stage.pan(cell.col))
+            })))
+            stage.spotlight(null)
+            await popped
+            // A drop from every group goes to the jar, which counts what lies on the board now.
+            sum = step.spotsAfter.reduce((total, spot) => total + spot.value, 0)
+            const now = sum
             for (const [n, cluster] of step.clusters.entries()) {
-                await this.look(cluster, chain, n > 0 || fast)
-                paid += cluster.pay
-                hooks.total(offset + paid, 260)
-                stage.hooks.sound('burst', chain)
-                stage.jolt(0.1 + Math.min(chain, 8) * 0.06 + Math.min(cluster.size, 20) * 0.012)
-                stage.gob.boing(0.9 + chain * 0.15)
-                let got = 0
-                const popped = stage.pop(cluster.cells, chain, (cell) => {
-                    const spot = values.get(`${cell.col}:${cell.row}`)!
-                    stage.hooks.sound('pop', got++ + chain, stage.pan(cell.col))
-                    stage.setSpot(spot)
-                    if (spot.value > 2) stage.hooks.sound('spot', Math.log2(spot.value), stage.pan(cell.col))
-                })
-                stage.spotlight(null)
-                await popped
-                // One drop a group goes to the jar.
-                sum = [...stage.spots.values()].reduce((total, spot) => total + spot.value, 0)
-                const now = sum
-                void stage.send(stage.centre(cluster.cells), CANDY_JUICE[cluster.symbol], 0, 330, () => {
+                void stage.send(stage.centre(cluster.cells), CANDY_JUICE[cluster.symbol], n * 50, 330, () => {
                     jar.set(now, hooks.sum(String(now)))
                     stage.hooks.sound('jar', n + chain)
                 })
-                await clock.wait(n < step.clusters.length - 1 ? 190 : fast ? 110 : 200)
             }
+            await clock.wait(fast ? 110 : 200)
             // Only then does he have something to say about it, and only then do new sweets fall.
             stage.gob.feel(chain > 2 ? 'love' : 'joy', 700)
             const word = WORDS[Math.min(chain - 3, WORDS.length - 1)]
@@ -111,84 +112,76 @@ export class CandyShow {
             await stage.drop(seq.steps[i + 1]?.grid ?? seq.restGrid)
             await clock.wait(fast ? 40 : 110)
         }
-        sum = seq.multiplierSum
-        jar.set(sum, hooks.sum(String(sum)))
-        await this.pour(seq, offset, fast)
+        if (seq.steps.length > 1 || seq.steps[0]!.clusters.length > 1) await this.tally(seq, fast)
     }
 
-    /** One group and what it pays, and nothing else. */
-    private async look(cluster: Cluster, chain: number, quick: boolean) {
+    /** Every group of a drop at once, and what each pays. The numbers it lies on count for it, and only for it. */
+    private async look({ clusters, stepPay }: TumbleStep, chain: number, fast: boolean) {
         const { stage } = this
-        stage.spotlight(cluster.cells, cluster.symbol)
-        stage.cheer(cluster.cells)
-        stage.hooks.sound('cluster', chain)
-        void stage.pay(stage.hooks.amount(cluster.pay), cluster.cells, 50 + Math.min(cluster.size, 15) * 2, quick ? 170 : 330)
-        await stage.clock.wait(quick ? 400 : 560)
+        const { amount, sound } = stage.hooks
+        const mult = Math.max(...clusters.map(c => c.mult))
+        const big = stepPay >= BIG_DROP
+        const quick = fast && !big
+        stage.spotlight(clusters, big)
+        stage.cheer(clusters.flatMap(c => c.cells))
+        sound('cluster', chain)
+        const places = stage.payAt(clusters)
+        await Promise.all(clusters.map(async (cluster, n) => {
+            const { cells, size, base, pay } = cluster
+            await stage.pay(cluster, places[n]!, { base: amount(base), total: amount(pay) }, 50 + Math.min(size, 15) * 2, quick, i => sound('spot', i + 1, stage.pan(cells[0]!.col)))
+            if (cluster.mult === 1) return
+            const power = Math.min(1, Math.log2(cluster.mult) / 9)
+            const { x, y } = stage.centre(cells)
+            sound('slam', power)
+            stage.jolt(0.15 + power * 0.6)
+            stage.stars(x, y, 8 + Math.round(power * 26), CANDY_HOT, 1 + power)
+        }))
+        if (big) stage.gob.feel('greedy', 900)
+        await stage.clock.wait(mult > 1 ? (quick ? 240 : 420) : quick ? 250 : 330)
     }
 
-    /** What the tumbles paid, times everything in the jar. */
-    private async pour(seq: TumbleSequence, offset: number, fast: boolean) {
-        const { stage, hooks } = this
-        const { clock, jar, art } = stage
+    /** More than one group won: what they paid together. */
+    private async tally(seq: TumbleSequence, fast: boolean) {
+        const { stage } = this
+        const { clock, art } = stage
         const size = Math.min(1, Math.log2(1 + seq.win) / 6)
-        const plain = seq.win < 2
-        stage.stir()
-        stage.hooks.sound('shake', size)
-        const view = new art.P.Container()
+        const digits = new CandyDigits(art, stage.over, 104 + size * 60, 700)
+        const { view } = digits
         view.position.set(0, 330)
-        stage.over.addChild(view)
-        const digits = new CandyDigits(art, view, 118 + size * 50, 660)
-        digits.set(stage.hooks.amount(seq.basePay))
-        stage.spotlight([])
-        void clock.tween(260, k => digits.view.scale.set(k), backOut(2.2), 0, digits.view)
-        await jar.shake(plain ? 170 : 360)
-        const times = new CandyDigits(art, stage.over, 84, 400)
-        times.set(hooks.sum(String(seq.multiplierSum)))
-        times.view.visible = false
-        void jar.pour(size)
-        stage.hooks.sound('pour', size)
-        const from = { ...jar.mouth }
-        await clock.tween(plain ? 230 : 340, (k) => {
-            times.view.visible = true
-            times.view.position.set(lerp(from.x, 0, k), lerp(from.y, 330, k) - Math.sin(k * Math.PI) * 190)
-            times.view.scale.set(lerp(0.5, 1.5, k))
-            times.view.rotation = Math.sin(k * Math.PI) * 0.3
-        }, t => t * t * (2.4 - 1.4 * t), 0, times.view)
-        times.view.destroy({ children: true })
+        digits.set(stage.hooks.amount(0))
+        void clock.tween(240, k => view.scale.set(k), backOut(2.2), 0, view)
         stage.hooks.sound('slam', size)
-        stage.jolt(0.3 + size * 0.7)
-        stage.wave(0, 330, 0xffe27a, 5 + size * 4, 420)
-        stage.stars(0, 330, 10 + Math.round(size * 34), CANDY_HOT, 1.3 + size)
+        stage.jolt(0.2 + size * 0.7)
+        stage.wave(0, 330, 0xffe27a, 4 + size * 4, 420)
+        stage.stars(0, 330, 10 + Math.round(size * 34), CANDY_HOT, 1.2 + size)
         stage.gob.boing(1 + size * 1.4)
         stage.gob.feel(seq.win >= 4 ? 'love' : 'joy', 1300)
-        const ms = plain ? 220 : 380 + size * 900
-        hooks.total(offset + seq.win, ms)
         let tick = 0
-        await clock.tween(ms, (k) => {
-            digits.set(stage.hooks.amount(lerp(seq.basePay, seq.win, k)))
-            digits.view.scale.set(1 + 0.22 * (1 - k) + 0.03 * Math.abs(Math.sin(k * 20)))
+        await clock.tween(240 + size * 800, (k) => {
+            digits.set(stage.hooks.amount(seq.win * k))
             if (++tick % 4 === 0) stage.hooks.sound('tick', Math.floor(k * 10))
-        }, easeOut, 0, digits.view)
+        }, easeOut, 0, digits)
         digits.set(stage.hooks.amount(seq.win))
         stage.hooks.sound('win', size * 6)
-        void clock.tween(420, k => digits.view.scale.set(lerp(1.26, 1, k)), elastic(2, 5), 0, digits.view)
-        await clock.wait(fast ? 200 : plain ? 260 : 380 + size * 420)
-        stage.spotlight(null)
+        void clock.tween(420, k => view.scale.set(lerp(1.2, 1, k)), elastic(2, 5), 0, view)
+        await clock.wait(fast ? 200 : 300 + size * 480)
         void clock.tween(190, (k) => {
             view.alpha = 1 - k
             view.y = 330 - 60 * k
-        }, easeIn, 0, view).then(() => view.destroy({ children: true }))
+        }, easeIn, 0, view).then(() => !view.destroyed && view.destroy({ children: true }))
     }
 
     // --- the sugar rush --------------------------------------------------------------------------------------------------
 
-    /** Three lollipops go down, and the world turns. */
-    async enter(scatters: readonly Cell[], music: () => void) {
+    /** Three lollipops go down, and the world turns. The spots of the spin that won it stay. */
+    async enter(grid: CandyGrid, music: () => void) {
+        // Lollipops never pop: they fell with the rest.
+        const scatters = grid.flatMap((column, col) => column.flatMap((s, row) => (s === 'scatter' ? [{ col, row }] : [])))
         const { stage } = this
         const { clock, gob } = stage
         await stage.art.rush()
         stage.say('')
-        stage.spotlight(scatters, 'scatter')
+        stage.spotlight([{ cells: scatters, symbol: 'scatter' }], true)
         stage.cheer(scatters)
         stage.hooks.sound('trigger')
         gob.feel('love', 1400)
@@ -202,8 +195,6 @@ export class CandyShow {
         await Promise.all([stage.feedEye(three[0]!, -1, 0), stage.feedEye(three[2]!, 1, 330), stage.feedEye(three[1]!, 0, 700)])
         stage.spotlight(null)
         void stage.swallow()
-        void stage.melt()
-        stage.jar.set(0, this.hooks.sum('0'))
         gob.feel('mad', 6000)
         stage.hooks.sound('riser', 3)
         // He holds it for a moment, and then he can't.

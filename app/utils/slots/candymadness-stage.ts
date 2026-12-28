@@ -46,6 +46,12 @@ interface Piece {
 
 interface Spot { view: Container, tile: Sprite, tag: Sprite, value: number }
 
+/** The number of a square a group lies on, over its cut-out. */
+interface Bonus { tag: Sprite, value: number }
+
+/** Sweets that belong together: a win, or the lollipops. */
+export interface Group { cells: readonly Cell[], symbol: CandySymbol }
+
 /** Where a sweet's eyes sit, from its middle: half their distance, y, size. */
 const EYES: Record<CandySymbol, [number, number, number]> = { grape: [17, -14, 13], blue: [15, -4, 14], banana: [13, 1, 13], green: [14, -3, 13], orange: [14, -5, 14], red: [16, -9, 14], scatter: [15, -9, 14] }
 const key = (col: number, row: number) => col * CM_ROWS + row
@@ -70,6 +76,7 @@ export class CandyStage {
     readonly top: Container
     readonly pieces: (Piece | null)[] = Array(CM_COLS * CM_ROWS).fill(null)
     readonly spots = new Map<number, Spot>()
+    private readonly bonuses = new Map<number, Bonus>()
     width = 1
     height = 1
     scale = 1
@@ -496,12 +503,6 @@ export class CandyStage {
         this.layout()
     }
 
-    /** The first drop comes back up, with the lollipops that started it all. */
-    async show(grid: CandyGrid) {
-        await Promise.all([this.swallow(), this.melt()])
-        await this.deal(grid, () => 0, () => {})
-    }
-
     /** Swallow: what is on the board falls down his throat. */
     async swallow() {
         this.hooks.sound('gulp')
@@ -630,22 +631,28 @@ export class CandyStage {
     // --- clusters ---------------------------------------------------------------------------------------------------------
 
     /**
-     * One group at a time: it lies on a white cut-out with one outline round all of it, everything else pales. An empty
-     * list pales the whole board, null brings it back.
+     * Every group of a win lies on a white cut-out with one outline round all of it, and the numbers of its squares on that.
+     * `big` pales everything else; null takes it all away.
      */
-    spotlight(cells: readonly Cell[] | null, symbol?: CandySymbol) {
-        const on = cells && new Set(cells.map(c => key(c.col, c.row)))
+    spotlight(groups: readonly Group[] | null, big = false) {
+        const on = new Set(groups?.flatMap(g => g.cells.map(c => key(c.col, c.row))))
         const pale = (thing: Container, to: number) => {
             const from = thing.alpha
             if (from !== to) void this.clock.tween(110, k => (thing.alpha = lerp(from, to, k)), linear, 0, thing)
         }
+        const dim = !!groups && big
         this.pieces.forEach((piece, at) => {
-            if (piece) pale(piece.view, !on || on.has(at) ? 1 : 0.26)
+            if (piece) pale(piece.view, !dim || on.has(at) ? 1 : 0.26)
         })
-        pale(this.spotLayer, on ? 0.3 : 1)
-        pale(this.tagLayer, on ? 0.22 : 1)
+        pale(this.spotLayer, dim ? 0.3 : 1)
+        pale(this.tagLayer, dim ? 0.22 : 1)
         this.groupLayer.removeChildren().forEach(child => child.destroy())
-        if (!cells?.length || !symbol) return
+        this.bonuses.clear()
+        for (const group of groups ?? []) this.outline(group)
+    }
+
+    private outline({ cells, symbol }: Group) {
+        const on = new Set(cells.map(c => key(c.col, c.row)))
         const g = new this.art.P.Graphics()
         this.groupLayer.addChild(g)
         for (const [grow, color] of [[9, CANDY_JUICE[symbol]], [0, 0xffffff]] as const) {
@@ -654,11 +661,11 @@ export class CandyStage {
                 const [x, y] = [this.cellX(col), (row + 0.5) * CELL]
                 g.roundRect(x - w, y - h, w * 2, h * 2, 26 + grow)
                 // Grown together with its neighbours, and across the hole four of them would leave.
-                const right = on!.has(key(col + 1, row)) && col + 1 < CM_COLS
-                const under = on!.has(key(col, row + 1)) && row + 1 < CM_ROWS
+                const right = on.has(key(col + 1, row)) && col + 1 < CM_COLS
+                const under = on.has(key(col, row + 1)) && row + 1 < CM_ROWS
                 if (right) g.rect(x, y - h, this.cell, h * 2)
                 if (under) g.rect(x - w, y, w * 2, CELL)
-                if (right && under && on!.has(key(col + 1, row + 1))) g.rect(x, y, this.cell, CELL)
+                if (right && under && on.has(key(col + 1, row + 1))) g.rect(x, y, this.cell, CELL)
             }
             g.fill(color)
         }
@@ -666,6 +673,15 @@ export class CandyStage {
         g.pivot.set(mid.x, mid.y)
         g.position.set(mid.x, mid.y)
         void this.clock.tween(240, k => g.scale.set(lerp(0.9, 1, k)), backOut(2.4), 0, g)
+        for (const { col, row } of cells) {
+            const spot = this.spots.get(key(col, row))
+            if (!spot) continue
+            const { color, alpha } = candySpot(spot.value)
+            g.roundRect(this.cellX(col) - this.cell / 2 + 9, row * CELL + 8, this.cell - 18, CELL - 16, 22).fill({ color, alpha })
+            const tag = this.art.piece(`tag-${spot.value}`, this.groupLayer, TAG)
+            tag.position.set(this.cellX(col), cellY(row) + LABEL)
+            this.bonuses.set(key(col, row), { tag, value: spot.value })
+        }
     }
 
     centre(cells: readonly Cell[]) {
@@ -675,12 +691,64 @@ export class CandyStage {
         }
     }
 
-    /** What a group pays, once: over it, or under it when it reaches the top. */
-    async pay(text: string, cells: readonly Cell[], size: number, hold: number) {
-        const high = Math.min(...cells.map(c => c.row))
-        const low = Math.max(...cells.map(c => c.row))
-        const y = high > 0 ? high * CELL - 32 : low < CM_ROWS - 1 ? (low + 1) * CELL + 34 : cellY(high)
-        return this.float(text, this.centre(cells).x, y, size, hold)
+    /** Where the pays of groups that win together go: over each, or under one that reaches the top, clear of one another. */
+    payAt(groups: readonly Group[]) {
+        const taken: { x: number, y: number }[] = []
+        for (const { cells } of groups) {
+            const high = Math.min(...cells.map(c => c.row))
+            const low = Math.max(...cells.map(c => c.row))
+            const { x } = this.centre(cells)
+            let y = high > 0 ? high * CELL - 32 : low < CM_ROWS - 1 ? (low + 1) * CELL + 34 : cellY(high)
+            for (let i = 0; i < 8 && taken.some(t => Math.abs(t.x - x) < 230 && Math.abs(t.y - y) < 74); i++) y += y > BOARD - 110 ? -400 : 76
+            taken.push({ x, y })
+        }
+        return taken
+    }
+
+    /**
+     * What a group pays. On squares with a number those fly to it one by one, add up there, and multiply it. Resolves when
+     * it is up; it floats off by itself.
+     */
+    async pay({ cells }: Group, at: { x: number, y: number }, text: { base: string, total: string }, size: number, quick: boolean, hit: (i: number) => void) {
+        const digits = new CandyDigits(this.art, this.over, size)
+        const { view } = digits
+        const write = (value: string) => {
+            digits.set(value)
+            const edge = Math.max(0, CM_COLS / 2 * this.cell - digits.width / 2)
+            view.position.set(clamp(at.x, -edge, edge), clamp(at.y, 34, BOARD - 34))
+        }
+        const bonuses = cells.flatMap(c => this.bonuses.get(key(c.col, c.row)) ?? [])
+        write(text.base)
+        await this.clock.tween(quick ? 150 : 230, k => view.scale.set(k), backOut(2.6), 0, view)
+        if (bonuses.length) {
+            const gap = Math.min(quick ? 45 : 85, 500 / bonuses.length)
+            let sum = 0
+            await Promise.all(bonuses.map(async ({ tag, value }, i) => {
+                this.over.addChild(tag)
+                const from = { x: tag.x, y: tag.y }
+                await this.clock.tween(quick ? 170 : 260, (k) => {
+                    tag.position.set(lerp(from.x, view.x, k), lerp(from.y, view.y, k) - Math.sin(k * Math.PI) * 34)
+                    tag.scale.set(TAG * lerp(1, 1.8, Math.sin(k * Math.PI * 0.75)))
+                }, easeIn, i * gap, tag)
+                if (tag.destroyed || view.destroyed) return
+                tag.destroy()
+                sum += value
+                write(`${text.base}×${sum}`)
+                hit(i)
+                void this.clock.tween(200, k => view.scale.set(lerp(1.22, 1, k)), backOut(2), 0, view)
+            }))
+            await this.clock.wait(quick ? 100 : 210)
+            if (view.destroyed) return
+            write(text.total)
+            void this.clock.tween(420, k => view.scale.set(lerp(1.55, 1.12, k)), elastic(2, 5), 0, view)
+        }
+        void this.clock.wait(quick ? 330 : 560).then(() => {
+            const from = view.y
+            return this.clock.tween(240, (k) => {
+                view.alpha = 1 - k
+                view.y = from - 46 * k
+            }, easeIn, 0, view)
+        }).then(() => !view.destroyed && view.destroy({ children: true }))
     }
 
     /** The group wakes up: it jumps and sees what is coming. */
@@ -827,33 +895,7 @@ export class CandyStage {
         hit?.()
     }
 
-    /** Every number hops: they are about to count. */
-    stir() {
-        let i = 0
-        for (const [at, { tag }] of this.spots) {
-            const y = cellY(at % CM_ROWS) + LABEL
-            void this.clock.tween(340, k => (tag.y = y - 12 * Math.sin(k * Math.PI)), linear, Math.min(i++ * 10, 220), tag)
-        }
-    }
-
     // --- words and numbers ----------------------------------------------------------------------------------------------------------
-
-    /** A number that pops up over the board and floats off. */
-    async float(text: string, x: number, y: number, size = 58, hold = 420) {
-        const digits = new CandyDigits(this.art, this.over, size)
-        digits.set(text)
-        const edge = Math.max(0, CM_COLS / 2 * this.cell - digits.width / 2)
-        const at = { x: clamp(x, -edge, edge), y: clamp(y, 34, BOARD - 34) }
-        const { view } = digits
-        view.position.set(at.x, at.y)
-        await this.clock.tween(240, k => view.scale.set(k), backOut(2.8), 0, view)
-        await this.clock.wait(hold)
-        await this.clock.tween(240, (k) => {
-            view.alpha = 1 - k
-            view.y = at.y - 46 * k
-        }, easeIn, 0, view)
-        view.destroy({ children: true })
-    }
 
     /** What a chain makes him shout. */
     async word(name: string, size: number) {

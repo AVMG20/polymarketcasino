@@ -2,15 +2,14 @@
 // cluster-pays tumble slot with multiplier spots.
 //
 // Clusters of 4+ touching candies pay and pop, the rest falls and new candies drop
-// in. Every position in a win gets a multiplier spot: ×2, doubling on every further
-// win there. When the tumbles stop, the sum of all spots multiplies the sequence's
-// win. Three lollipops on the first drop start free spins in which the spots never
-// reset. All amounts are × bet.
+// in. A win leaves a ×2 spot on every square it popped on. The next win on such squares
+// is multiplied by the spots under it, added up, and only then do they double. Three
+// lollipops on the first drop start free spins, which begin with the spots of that spin
+// and never reset them. All amounts are × bet.
 package candymadness
 
 import (
 	"math"
-	"slices"
 
 	"polynuxcasino/internal/apierr"
 	"polynuxcasino/internal/money"
@@ -23,18 +22,18 @@ const (
 	maxWin         = 5000
 	minCluster     = 4
 	spotStart      = 2
-	spotMax        = 2048
+	spotMax        = 1024
 	freeSpins      = 10
 	scatterTrigger = 3
 
 	buySpins     = "buyFreeSpins"
-	buySpinsCost = 38.25
+	buySpinsCost = 41
 	// Bonus Hunter guarantees a lollipop on the first drop.
 	bonusHunt     = "bonusHunt"
-	bonusHuntCost = 3.6
+	bonusHuntCost = 4.5
 
-	// payScale is the RTP knob (scripts/candymadness-rtp.ts).
-	payScale = 0.386
+	// payScale is the RTP knob (cmd/rtp).
+	payScale = 4.18
 )
 
 type symbol string
@@ -51,7 +50,7 @@ var (
 
 	// brackets holds the smallest cluster size of each paytable column.
 	brackets = [...]int{4, 5, 6, 7, 8, 9, 10, 12, 15}
-	// paytable is deliberately tiny: the sum of the spots is where the money is.
+	// paytable is before payScale.
 	paytable = map[symbol][len(brackets)]float64{
 		"grape":  {0.008, 0.012, 0.018, 0.026, 0.038, 0.055, 0.084, 0.144, 0.300},
 		"blue":   {0.009, 0.013, 0.019, 0.029, 0.042, 0.060, 0.094, 0.162, 0.336},
@@ -71,7 +70,9 @@ type cluster struct {
 	Symbol symbol  `json:"symbol"`
 	Cells  []cell  `json:"cells"`
 	Size   int     `json:"size"`
-	Pay    float64 `json:"pay"` // before the spots
+	Base   float64 `json:"base"`
+	Mult   int     `json:"mult"` // the spots under it before it popped, added up
+	Pay    float64 `json:"pay"`  // base × mult
 }
 
 type spot struct {
@@ -89,12 +90,10 @@ type step struct {
 }
 
 type sequence struct {
-	Steps         []step     `json:"steps"`
-	RestGrid      [][]symbol `json:"restGrid"`
-	SpotsBefore   []spot     `json:"spotsBefore"`
-	BasePay       float64    `json:"basePay"`
-	MultiplierSum int        `json:"multiplierSum"`
-	Win           float64    `json:"win"` // basePay × max(1, multiplierSum)
+	Steps       []step     `json:"steps"`
+	RestGrid    [][]symbol `json:"restGrid"`
+	SpotsBefore []spot     `json:"spotsBefore"`
+	Win         float64    `json:"win"`
 }
 
 type bonusSpin struct {
@@ -163,16 +162,17 @@ func playRound(r rng.Rng, feature *string) result {
 			}
 		}
 		res.Base = sequence{Steps: []step{}, RestGrid: res.Grid, SpotsBefore: []spot{}}
-		res.Bonus = runBonus(r)
+		res.Bonus = runBonus(r, &spots{})
 	} else {
 		res.Grid = fullDrop(r, drop)
 		if feature != nil {
 			col := rng.Int(r, 0, cols-1)
 			res.Grid[col][rng.Int(r, 0, rows-1)] = scatter
 		}
-		res.Base = runSequence(r, res.Grid, &spots{})
+		on := &spots{}
+		res.Base = runSequence(r, res.Grid, on)
 		if len(scattersOn(res.Grid)) >= scatterTrigger {
-			res.Bonus = runBonus(r)
+			res.Bonus = runBonus(r, on)
 		}
 	}
 	res.ScatterCells = scattersOn(res.Grid)
@@ -184,11 +184,10 @@ func playRound(r rng.Rng, feature *string) result {
 	return res
 }
 
-func runBonus(r rng.Rng) *bonus {
+func runBonus(r rng.Rng, on *spots) *bonus {
 	b := &bonus{}
-	var on spots
 	for round := 1; round <= freeSpins; round++ {
-		seq := runSequence(r, fullDrop(r, candies), &on)
+		seq := runSequence(r, fullDrop(r, candies), on)
 		b.BonusPayout += seq.Win
 		b.Spins = append(b.Spins, bonusSpin{Round: round, Sequence: seq, SpinWin: seq.Win})
 	}
@@ -197,15 +196,30 @@ func runBonus(r rng.Rng) *bonus {
 }
 
 // spots are the multiplier spots, in the order they first won.
-type spots struct{ on []spot }
+type spots struct {
+	on []spot
+	at [cols][rows]int // where a cell's spot is in on, plus one
+}
 
 func (s *spots) win(c cell) {
-	i := slices.IndexFunc(s.on, func(on spot) bool { return on.Col == c.Col && on.Row == c.Row })
-	if i < 0 {
+	i := s.at[c.Col][c.Row]
+	if i == 0 {
 		s.on = append(s.on, spot{c.Col, c.Row, spotStart})
+		s.at[c.Col][c.Row] = len(s.on)
 		return
 	}
-	s.on[i].Value = min(s.on[i].Value*2, spotMax)
+	s.on[i-1].Value = min(s.on[i-1].Value*2, spotMax)
+}
+
+// under adds up the spots these cells lie on.
+func (s *spots) under(cells []cell) int {
+	sum := 0
+	for _, c := range cells {
+		if i := s.at[c.Col][c.Row]; i > 0 {
+			sum += s.on[i-1].Value
+		}
+	}
+	return sum
 }
 
 func (s *spots) list() []spot { return append([]spot{}, s.on...) }
@@ -214,7 +228,7 @@ func (s *spots) list() []spot { return append([]spot{}, s.on...) }
 func runSequence(r rng.Rng, grid [][]symbol, on *spots) sequence {
 	seq := sequence{Steps: []step{}, SpotsBefore: on.list()}
 	for {
-		clusters := findClusters(grid)
+		clusters := findClusters(grid, on)
 		if len(clusters) == 0 {
 			break
 		}
@@ -223,7 +237,7 @@ func runSequence(r rng.Rng, grid [][]symbol, on *spots) sequence {
 			s.StepPay += c.Pay
 			s.WinCells = append(s.WinCells, c.Cells...)
 		}
-		seq.BasePay += s.StepPay
+		seq.Win += s.StepPay
 		for _, c := range s.WinCells {
 			on.win(c)
 		}
@@ -232,10 +246,6 @@ func runSequence(r rng.Rng, grid [][]symbol, on *spots) sequence {
 		grid = tumble(r, grid, s.WinCells)
 	}
 	seq.RestGrid = grid
-	for _, s := range on.on {
-		seq.MultiplierSum += s.Value
-	}
-	seq.Win = float64(seq.BasePay * float64(max(1, seq.MultiplierSum)))
 	return seq
 }
 
@@ -274,7 +284,8 @@ func tumble(r rng.Rng, grid [][]symbol, winners []cell) [][]symbol {
 	return next
 }
 
-func findClusters(grid [][]symbol) []cluster {
+// findClusters prices every cluster on the spots as they lie now.
+func findClusters(grid [][]symbol, on *spots) []cluster {
 	var seen [cols][rows]bool
 	var out []cluster
 	for col := range cols {
@@ -299,7 +310,8 @@ func findClusters(grid [][]symbol) []cluster {
 				}
 			}
 			if len(cells) >= minCluster {
-				out = append(out, cluster{Symbol: sym, Cells: cells, Size: len(cells), Pay: clusterPay(sym, len(cells))})
+				base, mult := clusterPay(sym, len(cells)), max(1, on.under(cells))
+				out = append(out, cluster{Symbol: sym, Cells: cells, Size: len(cells), Base: base, Mult: mult, Pay: float64(base * float64(mult))})
 			}
 		}
 	}

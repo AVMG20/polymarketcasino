@@ -7,6 +7,8 @@ import {
     CM_FREE_SPINS,
     CM_MAX_WIN_MULT,
     CM_MIN_CLUSTER,
+    CM_MULT_CAP,
+    CM_MULT_START,
     CM_ROWS,
     findClusters,
     parseCandyMadnessOptions,
@@ -127,30 +129,45 @@ describe('candy madness', () => {
         expect(() => parseCandyMadnessOptions({ feature: 'free' })).toThrow(RangeError)
         expect(candyMadnessStake(100, null)).toBe(100)
         expect(candyMadnessStake(100, 'buyFreeSpins')).toBe(100 * CM_BUY_FREESPINS_COST)
-        expect(candyMadnessStake(100, 'bonusHunt')).toBe(360)
-        expect(candyMadnessStake(101, 'bonusHunt')).toBe(363.6)
-        expect(candyMadnessStake(10.0001, 'bonusHunt')).toBe(36.0004)
+        expect(candyMadnessStake(100, 'bonusHunt')).toBe(450)
+        expect(candyMadnessStake(101, 'bonusHunt')).toBe(454.5)
+        expect(candyMadnessStake(10.0001, 'bonusHunt')).toBe(45.0005)
         expect(isCoinAmount(candyMadnessStake(1_000_000, 'bonusHunt'))).toBe(true)
     })
 
-    it('pays clusters of 4+, tumbles until no win, and multiplies by the spot sum', () => {
+    it('pays clusters of 4+, tumbles until no win, and multiplies each by the spots under it', () => {
         const rng = seededRng(8)
         for (let i = 0; i < 500; i++) {
             const result = playCandyMadness(rng, { feature: i % 10 === 0 ? 'bonusHunt' : null })
             let total = 0
             for (const seq of sequences(result)) {
+                let paid = 0
+                let spots = new Map(seq.spotsBefore.map(s => [`${s.col}:${s.row}`, s.value]))
                 for (const step of seq.steps) {
                     expect(step.clusters.length).toBeGreaterThan(0)
                     for (const cluster of step.clusters) expect(cluster.size).toBeGreaterThanOrEqual(CM_MIN_CLUSTER)
-                    expect(findClusters(step.grid)).toEqual(step.clusters)
+                    expect(findClusters(step.grid, spots)).toEqual(step.clusters)
+                    const after = new Map(step.spotsAfter.map(s => [`${s.col}:${s.row}`, s.value]))
+                    for (const { cells, base, mult, pay } of step.clusters) {
+                        const under = cells.map(c => spots.get(`${c.col}:${c.row}`) ?? 0)
+                        expect(mult).toBe(Math.max(1, under.reduce((a, b) => a + b, 0)))
+                        expect(pay).toBe(base * mult)
+                        paid += pay
+                        // They count first and double after.
+                        cells.forEach((c, i) => expect(after.get(`${c.col}:${c.row}`)).toBe(Math.min(CM_MULT_CAP, under[i]! * 2 || CM_MULT_START)))
+                    }
+                    expect(after.size).toBe(new Set([...spots.keys(), ...step.winCells.map(c => `${c.col}:${c.row}`)]).size)
+                    spots = after
                 }
                 expect(findClusters(seq.restGrid)).toEqual([])
-                const basePay = seq.steps.reduce((sum, s) => sum + s.stepPay, 0)
-                expect(seq.win).toBeCloseTo(basePay > 0 ? basePay * Math.max(1, seq.multiplierSum) : 0, 9)
+                expect(seq.win).toBeCloseTo(paid, 9)
                 total += seq.win
             }
             expect(result.win).toBeCloseTo(Math.min(CM_MAX_WIN_MULT, total), 9)
             expect(result.capped).toBe(total > CM_MAX_WIN_MULT)
+            // The free spins go on with the spots the spin left, and never lose one.
+            const all = sequences(result)
+            all.slice(1).forEach((seq, i) => expect(seq.spotsBefore).toEqual(all[i]!.steps.at(-1)?.spotsAfter ?? all[i]!.spotsBefore))
             // Free spins start on 3+ lollipops on the first drop, never otherwise.
             expect(!!result.bonus).toBe(result.scatterCells.length >= 3)
             if (result.feature === 'bonusHunt') expect(result.scatterCells.length).toBeGreaterThanOrEqual(1)

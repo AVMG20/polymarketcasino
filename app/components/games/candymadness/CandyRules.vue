@@ -25,15 +25,15 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
       </section>
       <section class="cr">
         <span class="cr-art is-pile"><i v-for="(color, i) in ['#c9d0ea', '#8f9bd2', '#4f59a5']" :key="color" :style="{ background: color }">×{{ [2, 16, 256][i] }}</i></span>
-        <div><h3>Spots that double</h3><p>Every square a sweet pops on becomes a <b>×{{ CM_MULT_START }}</b> spot. Each next pop there doubles it, up to <b>×{{ formatNumber(CM_MULT_CAP, false) }}</b>.</p></div>
+        <div><h3>Spots that double</h3><p>Every square a sweet pops on becomes a <b>×{{ CM_MULT_START }}</b> spot. Win on it again and it <b>multiplies that win</b>, then doubles, up to <b>×{{ formatNumber(CM_MULT_CAP, false) }}</b>. A win on several spots gets them <b>added up</b>.</p></div>
       </section>
       <section class="cr">
         <span class="cr-art is-jar"><CandyPic sheet="props" name="jar" :size="92" /></span>
-        <div><h3>The jar</h3><p>All spots <b>add up</b> in the jar. When the board comes to rest, the jar is poured over the spin: everything it won, times that number.</p></div>
+        <div><h3>The jar</h3><p>It shows what all spots on the board <b>add up</b> to now. Only the spots under a win count for that win.</p></div>
       </section>
       <section class="cr is-rush">
         <span class="cr-art"><CandyPic name="scatter" :size="96" /></span>
-        <div><h3>Sugar Rush</h3><p><b>{{ CM_SCATTER_TRIGGER }} lollipops</b> on the first drop, anywhere, give <b>{{ CM_FREE_SPINS }} free spins</b> (about 1 in {{ formatNumber(CANDY_BONUS_ODDS, false) }} spins). The spots <b>stay</b> from spin to spin and keep doubling, so the last spins can pay far more than the first.</p></div>
+        <div><h3>Sugar Rush</h3><p><b>{{ CM_SCATTER_TRIGGER }} lollipops</b> on the first drop, anywhere, give <b>{{ CM_FREE_SPINS }} free spins</b> (about 1 in {{ formatNumber(CANDY_BONUS_ODDS, false) }} spins). The spots of the spin that won them <b>come along</b>, stay from spin to spin and keep doubling, so the last spins can pay far more than the first.</p></div>
       </section>
       <section class="cr is-plain">
         <h3>The sweet shop</h3>
@@ -47,7 +47,7 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
       </dl>
     </template>
     <template v-else>
-      <p>What one cluster pays, in × your bet, by its size and before the jar.</p>
+      <p>What one cluster pays, in × your bet, by its size, before the spots under it.</p>
       <div class="cr-table">
         <table>
           <thead><tr><th><span class="sr-only">Sweet</span></th><th v-for="(n, i) in CANDY_PAY_SIZES" :key="n" scope="col">{{ n }}{{ i === CANDY_PAY_SIZES.length - 1 ? '+' : '' }}</th></tr></thead>
@@ -59,7 +59,7 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
           </tbody>
         </table>
       </div>
-      <p>A cluster of 7, 9, 11, 13 or 14 pays at least what the size before it does. At a bet of {{ formatNumber(props.bet) }}, 15 hearts pay {{ formatNumber(props.bet * rows[0]!.pays.at(-1)!) }}, and a jar of ×100 makes that {{ formatNumber(props.bet * rows[0]!.pays.at(-1)! * 100) }}.</p>
+      <p>A cluster of 7, 9, 11, 13 or 14 pays at least what the size before it does. At a bet of {{ formatNumber(props.bet) }}, 15 hearts pay {{ formatNumber(props.bet * rows[0]!.pays.at(-1)!) }}, and spots of ×100 under them make that {{ formatNumber(props.bet * rows[0]!.pays.at(-1)! * 100) }}.</p>
     </template>
   </CandyDialog>
 </template>

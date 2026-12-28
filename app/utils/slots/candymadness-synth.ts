@@ -11,7 +11,7 @@ function hz(name: string): number {
 
 export type CandySound
     = 'click' | 'bet' | 'broke' | 'gulp' | 'drop' | 'lolly' | 'riser' | 'aww' | 'cluster' | 'burst' | 'pop' | 'spot' | 'jar' | 'word'
-        | 'shake' | 'pour' | 'slam' | 'tick' | 'win' | 'trigger' | 'whoosh' | 'rush' | 'title' | 'cookie' | 'spin' | 'burp' | 'tier' | 'end' | 'fanfare' | 'giggle' | 'hunt'
+        | 'slam' | 'tick' | 'win' | 'trigger' | 'whoosh' | 'rush' | 'title' | 'cookie' | 'spin' | 'burp' | 'tier' | 'end' | 'fanfare' | 'giggle' | 'hunt'
 
 type Recipe = (v: SynthVoice, k: number) => void
 
@@ -119,15 +119,6 @@ export const CANDY_SOUNDS: Record<CandySound, [number, number, Recipe]> = {
         voice(v, 0, 0.16, 180 + up * 30, 260 + up * 45, 0.8, [500, 1700])
         voice(v, 0.17, 0.3, 280 + up * 45, 210 + up * 30, 0.8, [1500, 600])
         for (let i = 0; i < 4 + up; i++) clink(v, step(6 + up + i), 0.05 + i * 0.045, 0.3, 0.2)
-    }],
-    shake: [0.34, 100, (v, k) => {
-        const n = 6 + Math.round(k * 7)
-        for (let i = 0; i < n; i++) clink(v, 1300 + Math.random() * 1500, i * 0.036, 0.3 + i / n * 0.3, 0.05)
-    }],
-    pour: [0.42, 100, (v, k) => {
-        v.tone({ freq: 300, to: 1100, dur: 0.07, gain: 0.8 })
-        for (let i = 0; i < 6 + k * 12; i++) clink(v, step(6 + Math.random() * 12), 0.05 + i * 0.03, 0.3, 0.1)
-        v.noise({ filter: 'bandpass', freq: 900, to: 3400, q: 1.2, attack: 0.12, dur: 0.2, gain: 0.4 })
     }],
     slam: [0.56, 60, (v, k) => {
         v.tone({ freq: 150, to: 36, dur: 0.3 + k * 0.4, gain: 1.1, drive: 2 + k * 3 })

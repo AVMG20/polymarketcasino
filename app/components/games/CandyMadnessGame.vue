@@ -57,8 +57,8 @@ const mode = computed(() => {
 
 const TIPS = [
     'Four of a kind that touch pop',
-    'Pop on the same square again and it doubles',
-    'The jar multiplies the whole spin',
+    'A pop leaves a multiplier on its square',
+    'Win on a multiplier: it counts, then doubles',
     'Three lollipops and the sugar kicks in',
     'On a Sugar Rush the spots stay',
     'Tickle Gob. He likes it'
@@ -279,13 +279,11 @@ async function present(result: CandyMadnessResult, payout: number) {
     if (isBigWin(base.win)) await timing.moment(() => s.celebrate(first, first / bet.value, format, autoplay.active, result.capped && !bonus))
     if (!bonus) return
 
-    // The lollipops of the first drop may have been covered by what fell since: they come from the drop itself.
-    if (base.steps.length) await stage!.show(result.grid)
     autoplay.bonusHit()
     await timing.moment(async () => {
         calm()
         sound.duck(0.2, 0.3)
-        await s.enter(result.scatterCells, () => {
+        await s.enter(base.restGrid, () => {
             sound.setMusic('rush')
             sound.duck(1, 0.4)
         })

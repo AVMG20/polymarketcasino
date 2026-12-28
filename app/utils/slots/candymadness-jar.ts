@@ -1,4 +1,4 @@
-// The jar Gob holds: every multiplier spot adds to it, and when the board stops it is poured over the win.
+// The jar Gob holds: it shows what all multiplier spots on the board add up to. It counts nothing towards a win.
 import type { Container, Graphics, Sprite } from 'pixi.js'
 import { type CandyArt, CANDY_HOT } from './candymadness-art'
 import { backOut, easeIn, easeOut, elastic, lerp, linear, type Clock } from './piggyriot-clock'
@@ -123,24 +123,5 @@ export class CandyJar {
             const q = Math.sin(k * Math.PI * 2) * (1 - k) * 0.07
             this.glass.scale.set(K * (1 + q), K * (1 - q))
         }, linear, 0, this.glass)
-    }
-
-    /** The lid jumps off and a fountain comes out. Resolves at its height. */
-    async pour(power: number) {
-        void this.clock.tween(620, (k) => {
-            this.lid.y = -295 - Math.sin(k * Math.PI) * 130 * (0.5 + power * 0.5)
-            this.lid.rotation = Math.sin(k * Math.PI) * 0.5
-        }, linear, 0, this.lid)
-        void this.clock.tween(700, k => (this.glow.alpha = Math.sin(k * Math.PI) * 0.8), linear, 0, this.glow)
-        const { x, y } = this.mouth
-        const n = this.quiet ? 4 : 10 + Math.round(power * 26)
-        this.fx.spray({ texture: ['banana-0', 'grape-0', 'green-1', 'red-0', 'orange-0', 'blue-0'].map(b => this.art.get(`bit-${b}`)), count: n, x, y, spread: 30, speed: [300, 640 + power * 300], angle: [-2.1, -1.05], scale: [0.34, 0.75], gravity: 1500, spin: 8, life: [0.6, 1.1], stagger: 0.16 })
-        this.fx.spray({ texture: this.art.get('spark'), count: Math.ceil(n / 2), x, y, spread: 30, speed: [160, 520], angle: [-2.4, -0.7], scale: [0.12, 0.36], life: [0.4, 0.8], drag: 1.5, add: true, tint: CANDY_HOT })
-        await this.clock.wait(150)
-    }
-
-    async shake(ms: number) {
-        await this.clock.tween(ms, k => (this.view.rotation = this.quiet ? 0 : Math.sin(k * 40) * 0.05 * k), easeIn, 0, this.view)
-        void this.clock.tween(260, k => (this.view.rotation = (1 - k) * 0.06), backOut(3), 0, this.view)
     }
 }

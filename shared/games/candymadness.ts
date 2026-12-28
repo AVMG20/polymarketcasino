@@ -7,12 +7,13 @@ import type { Rng } from '../rng'
  * - Clusters of 4+ matching candies touching up, down, left or right pay
  *   `paytable[symbol][size] × bet`. Winners pop, the rest fall and new candies
  *   drop in; tumbling repeats until a drop has no win.
- * - Every grid position that takes part in a win gets a multiplier spot: ×2,
- *   doubling on every further win there (up to ×2048). When the tumbles stop,
- *   the sum of all spots multiplies the whole sequence's win. In the base game
- *   the spots reset every spin.
+ * - A win leaves a multiplier spot of ×2 on every square it popped on. The next
+ *   win on such squares is multiplied by the spots under it, added up, and only
+ *   then do those spots double (up to ×1024). A spot nothing wins on does
+ *   nothing. In the base game the spots reset every spin.
  * - 3+ lollipop scatters on the first drop award CM_FREE_SPINS free spins, in
- *   which the spots never reset.
+ *   which the spots never reset. They start with the spots of the spin that won
+ *   them.
  * - Feature buys: the free spins straight away, or Bonus Hunter (a lollipop
  *   guaranteed on the first drop). The round pays at most CM_MAX_WIN_MULT × bet.
  */
@@ -24,19 +25,19 @@ export const CM_MAX_WIN_MULT = 5000 // hard cap on total win, in × bet
 export const CM_MIN_CLUSTER = 4    // candies needed for a winning cluster
 
 export const CM_MULT_START = 2
-export const CM_MULT_CAP = 2048
+export const CM_MULT_CAP = 1024
 export const CM_FREE_SPINS = 10
 export const CM_SCATTER_TRIGGER = 3
 
 // --- feature buys -----------------------------------------------------------
 // Cost (× bet) the player pays instead of a normal spin, tuned with
-// scripts/candymadness-rtp.ts.
+// cmd/rtp.
 //
 //   buyFreeSpins: pay up front to jump straight into the free spins.
 //   bonusHunt: a spin that is guaranteed to drop one lollipop, sharply
 //              raising the odds of triggering the bonus.
-export const CM_BUY_FREESPINS_COST = 38.25
-export const CM_BONUS_HUNT_COST = 3.6
+export const CM_BUY_FREESPINS_COST = 41
+export const CM_BONUS_HUNT_COST = 4.5
 
 export type CandyFeature = 'buyFreeSpins' | 'bonusHunt'
 
@@ -75,16 +76,15 @@ export const CANDY_WEIGHTS: Record<Exclude<CandySymbol, 'scatter'>, number> = {
 export const SCATTER_WEIGHT = 0.05
 
 // Global scale applied to every paytable value, the RTP knob
-// (scripts/candymadness-rtp.ts). RTP scales linearly with it until the max
-// win cap binds (rare), so retune by ratio.
-const PAY_SCALE = 0.386
+// (`go run ./cmd/rtp`). RTP scales linearly with it until the max win cap
+// binds (rare), so retune by ratio.
+const PAY_SCALE = 4.18
 
 // Cluster size brackets (lower bound, inclusive). A cluster of `n` candies uses
 // the highest bracket whose bound is ≤ n.
 const SIZE_BRACKETS = [4, 5, 6, 7, 8, 9, 10, 12, 15] as const
 
-// Payout (× total bet) per symbol, indexed by SIZE_BRACKETS. Deliberately tiny:
-// the multiplier-spot sum is where the money is.
+// Payout (× total bet) per symbol, indexed by SIZE_BRACKETS, before PAY_SCALE.
 const PAYTABLE: Record<Exclude<CandySymbol, 'scatter'>, number[]> = {
     //          4       5       6       7       8       9      10      12      15+
     grape:  [0.008, 0.012, 0.018, 0.026, 0.038, 0.055, 0.084, 0.144, 0.300],
@@ -143,7 +143,9 @@ export interface Cluster {
     symbol: Exclude<CandySymbol, 'scatter'>
     cells: Cell[]
     size: number
-    pay: number // won by this cluster (× bet, pre multiplier-spots)
+    base: number // what the paytable gives (× bet)
+    mult: number // the spots under it before it popped, added up (1 without any)
+    pay: number // won by this cluster (× bet) = base × mult
 }
 
 export interface MultSpot { col: number, row: number, value: number }
@@ -155,7 +157,7 @@ export interface TumbleStep {
     grid: CandySymbol[][] // [col][row] state at the start of this step
     clusters: Cluster[]
     winCells: Cell[] // every winning cell this step (union of clusters)
-    stepPay: number // Σ cluster pay (× bet, pre multiplier-spots)
+    stepPay: number // Σ cluster pay (× bet)
     spotsAfter: MultSpot[] // multiplier spots after this step's upgrades
 }
 
@@ -163,9 +165,7 @@ export interface TumbleSequence {
     steps: TumbleStep[]
     restGrid: CandySymbol[][] // final settled grid (no winners) the client lands on
     spotsBefore: MultSpot[] // spots present before this sequence (bonus carry-over)
-    basePay: number // Σ all cluster pay (× bet, pre multiplier-spots)
-    multiplierSum: number // Σ of every spot value at sequence end
-    win: number // paid by this sequence (× bet) = basePay × max(1, multiplierSum)
+    win: number // paid by this sequence (× bet) = Σ stepPay
 }
 
 export interface BonusSpin {
@@ -211,8 +211,9 @@ function fullDrop(rng: Rng, draw: (rng: Rng) => CandySymbol): CandySymbol[][] {
     return grid
 }
 
-// Flood-fill every cluster of 4+ matching candies (scatters never match).
-export function findClusters(grid: CandySymbol[][]): Cluster[] {
+// Flood-fill every cluster of 4+ matching candies (scatters never match) and
+// price it on the spots as they lie now.
+export function findClusters(grid: CandySymbol[][], spots: ReadonlyMap<string, number> = new Map()): Cluster[] {
     const seen: boolean[][] = grid.map(col => col.map(() => false))
     const clusters: Cluster[] = []
 
@@ -245,7 +246,9 @@ export function findClusters(grid: CandySymbol[][]): Cluster[] {
             }
 
             if (cells.length >= CM_MIN_CLUSTER) {
-                clusters.push({ symbol: sym, cells, size: cells.length, pay: clusterPayMult(sym, cells.length) })
+                const base = clusterPayMult(sym, cells.length)
+                const mult = Math.max(1, cells.reduce((sum, c) => sum + (spots.get(key(c.col, c.row)) ?? 0), 0))
+                clusters.push({ symbol: sym, cells, size: cells.length, base, mult, pay: base * mult })
             }
         }
     }
@@ -284,10 +287,10 @@ function runSequence(rng: Rng, startGrid: CandySymbol[][], spots: Map<string, nu
     const spotsBefore = snapshotSpots(spots)
     let grid = startGrid
     const steps: TumbleStep[] = []
-    let basePay = 0
+    let win = 0
 
     for (;;) {
-        const clusters = findClusters(grid)
+        const clusters = findClusters(grid, spots)
         if (!clusters.length) break
 
         const winCells: Cell[] = []
@@ -296,7 +299,7 @@ function runSequence(rng: Rng, startGrid: CandySymbol[][], spots: Map<string, nu
             stepPay += cl.pay
             for (const c of cl.cells) winCells.push(c)
         }
-        basePay += stepPay
+        win += stepPay
 
         for (const c of winCells) {
             const k = key(c.col, c.row)
@@ -315,12 +318,7 @@ function runSequence(rng: Rng, startGrid: CandySymbol[][], spots: Map<string, nu
         grid = tumble(rng, grid, winCells)
     }
 
-    let multiplierSum = 0
-    for (const v of spots.values()) multiplierSum += v
-
-    const win = basePay > 0 ? basePay * Math.max(1, multiplierSum) : 0
-
-    return { steps, restGrid: grid, spotsBefore, basePay, multiplierSum, win }
+    return { steps, restGrid: grid, spotsBefore, win }
 }
 
 // --- scatter detection ------------------------------------------------------
@@ -337,8 +335,7 @@ function findScatters(grid: CandySymbol[][]): Cell[] {
 
 // --- bonus ------------------------------------------------------------------
 
-function runBonus(rng: Rng): BonusResult {
-    const spots = new Map<string, number>()
+function runBonus(rng: Rng, spots: Map<string, number>): BonusResult {
     const spins: BonusSpin[] = []
     let bonusPayout = 0
 
@@ -357,7 +354,7 @@ function runBonus(rng: Rng): BonusResult {
 // An empty sequence — used as the (visual-only) base for a bought bonus, where
 // the player skips the paid spin and lands straight in free spins.
 function emptySequence(grid: CandySymbol[][]): TumbleSequence {
-    return { steps: [], restGrid: grid, spotsBefore: [], basePay: 0, multiplierSum: 0, win: 0 }
+    return { steps: [], restGrid: grid, spotsBefore: [], win: 0 }
 }
 
 export function playCandyMadness(rng: Rng, options: CandyMadnessOptions): CandyMadnessResult {
@@ -379,13 +376,14 @@ export function playCandyMadness(rng: Rng, options: CandyMadnessOptions): CandyM
             grid[col]![row] = 'scatter'
         }
         base = emptySequence(grid)
-        bonus = runBonus(rng)
+        bonus = runBonus(rng, new Map())
     } else {
         grid = fullDrop(rng, drawCell)
         // Bonus Hunter guarantees at least one lollipop on the first drop.
         if (feature === 'bonusHunt') grid[Math.floor(rng.next() * CM_COLS)]![Math.floor(rng.next() * CM_ROWS)] = 'scatter'
-        base = runSequence(rng, grid, new Map())
-        bonus = findScatters(grid).length >= CM_SCATTER_TRIGGER ? runBonus(rng) : null
+        const spots = new Map<string, number>()
+        base = runSequence(rng, grid, spots)
+        bonus = findScatters(grid).length >= CM_SCATTER_TRIGGER ? runBonus(rng, spots) : null
     }
 
     const total = base.win + (bonus?.bonusPayout ?? 0)

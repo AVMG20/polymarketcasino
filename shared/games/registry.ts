@@ -137,9 +137,9 @@ export const GAMES: readonly GameInfo[] = [
         slug: 'candymadness',
         name: 'Candy Madness',
         kind: 'slot',
-        tagline: 'Cluster pops on a 7×7 board leave multiplier spots that double and stack',
+        tagline: 'Pops leave multipliers on a 7×7 board: win on them again and they count, then double',
         cover: '/images/games/candymadness.webp',
-        rtp: 0.975,
+        rtp: 0.97,
         volatility: 'high',
         minBet: MIN_BET,
         maxBet: MAX_BET
