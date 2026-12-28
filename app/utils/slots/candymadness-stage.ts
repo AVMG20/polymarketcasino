@@ -2,7 +2,7 @@
 // and his lollipop, and everything that flies in front. The show (candymadness-show.ts) decides what happens, the stage does it.
 import type { Application, Container, Graphics, Sprite, Text } from 'pixi.js'
 import { CM_COLS, CM_ROWS, type CandySymbol, type Cell, type MultSpot } from '#shared/games/candymadness'
-import { CANDY_HOT, CANDY_JUICE, CANDY_SPOT, type CandyArt, type GobMood } from './candymadness-art'
+import { CANDY_HOT, CANDY_JUICE, type CandyArt, candySpot, type GobMood } from './candymadness-art'
 import { Gob, GOB_EYE } from './candymadness-gob'
 import { CandyDigits, CandyJar } from './candymadness-jar'
 import type { CandySound } from './candymadness-synth'
@@ -10,15 +10,19 @@ import { CandyWorld } from './candymadness-world'
 import { backOut, clamp, Clock, type Ease, easeIn, easeInOut, easeOut, elastic, lerp, linear, rand } from './piggyriot-clock'
 import { PigFx } from './piggyriot-fx'
 
-/** Units: a cell is 100 × 100, x 0 the middle of the board, y 0 its top edge. */
+/** Units: a cell is 100 high, x 0 the middle of the board, y 0 its top edge. How wide a cell is follows the screen. */
 const CELL = 100
 export const BOARD = CM_ROWS * CELL
-export const cellX = (col: number) => (col - (CM_COLS - 1) / 2) * CELL
-export const cellY = (row: number) => (row + 0.5) * CELL
-/** Render px a cell of the sweets, and of the spots. */
-const SWEET = CELL / 176
-const SPOT = CELL / 150
-const PROP = CELL / 116
+/** A sweet sits a little high in its cell: the strip under it is for the square's number. */
+export const cellY = (row: number) => (row + 0.41) * CELL
+/** The sweets are rendered 256 px a cell. */
+const SWEET = CELL / 256 * 0.87
+/** A square's number: its scale, and how far under the sweet's middle. */
+const TAG = 0.36
+const LABEL = 45
+const PROP = CELL / 170
+/** The logo, his things: modest next to the board. */
+const THINGS = 0.8
 
 export type CandyGrid = CandySymbol[][]
 export interface CandyInset { top: number, right: number, bottom: number, left: number }
@@ -40,11 +44,10 @@ interface Piece {
     eyes: { view: Container, pupils: Sprite[], open: number } | null
 }
 
-interface Spot { view: Container, tile: Sprite, glow: Sprite, tag: Sprite, value: number, phase: number }
+interface Spot { view: Container, tile: Sprite, tag: Sprite, value: number }
 
 /** Where a sweet's eyes sit, from its middle: half their distance, y, size. */
-const EYES: Record<CandySymbol, [number, number, number]> = { grape: [11, -32, 11], blue: [13, -1, 13], banana: [13, 10, 12], green: [15, -27, 12], orange: [12, 8, 12], red: [15, -5, 13], scatter: [16, -18, 14] }
-const sizeOf = (symbol: CandySymbol) => SWEET * (symbol === 'scatter' ? 0.88 : 1)
+const EYES: Record<CandySymbol, [number, number, number]> = { grape: [17, -14, 13], blue: [15, -4, 14], banana: [13, 1, 13], green: [14, -3, 13], orange: [14, -5, 14], red: [16, -9, 14], scatter: [15, -9, 14] }
 const key = (col: number, row: number) => col * CM_ROWS + row
 
 /** A tween keyed by something that was destroyed meanwhile (a skipped show) runs out without touching it. */
@@ -73,12 +76,17 @@ export class CandyStage {
     /** The middle of what the console leaves free, CSS px. */
     middle = { x: 0, y: 0 }
     mood: GobMood = 'day'
+    /** How wide a cell is now, units. */
+    cell = 118
 
     private readonly root: Container
     private readonly set: Container
     private readonly inside: Container
     private readonly spotLayer: Container
-    private readonly glowLayer: Container
+    private readonly groupLayer: Container
+    private readonly pane: Sprite
+    private readonly lines: Graphics
+    private readonly mask: Graphics
     private readonly pieceLayer: Container
     private readonly tagLayer: Container
     private readonly beam: Sprite
@@ -87,6 +95,7 @@ export class CandyStage {
     private readonly cookie: { view: Container, number: CandyDigits }
     private readonly note: Text
     private readonly dim: Graphics
+    private readonly topBits: Container
     private readonly white: Graphics
     private inset: CandyInset = { top: 0, right: 0, bottom: 0, left: 0 }
     /** He holds his things; else they stand in the corners. */
@@ -96,7 +105,6 @@ export class CandyStage {
     private shake = 0
     private time = 0
     private peekIn = 1800
-    private sparkIn = 0
     private pointer: { x: number, y: number } | null = null
     private dead = false
 
@@ -120,41 +128,44 @@ export class CandyStage {
             s.scale.set(PROP)
         }
         const cookie = new P.Container({ children: [biscuit], visible: false })
-        this.cookie = { view: cookie, number: new CandyDigits(art, cookie, 82, 118) }
+        this.cookie = { view: cookie, number: new CandyDigits(art, cookie, 74, 96) }
         const sparks = new P.Container()
         this.fx = new PigFx(P, sparks)
         this.jar = new CandyJar(art, this.clock, this.fx, quiet)
         this.set.addChild(this.lolly, cookie, this.jar.view, left, right, this.gob.back)
 
         this.inside = box(this.set)
-        const mask = new P.Graphics().roundRect(-377, -36, 754, 774, 78).fill(0xffffff)
-        this.set.addChild(mask)
-        this.inside.mask = mask
+        this.mask = new P.Graphics()
+        this.set.addChild(this.mask)
+        this.inside.mask = this.mask
+        this.pane = new P.Sprite(art.get('pane-day'))
+        this.lines = new P.Graphics()
+        this.inside.addChild(this.pane, this.lines)
         this.beam = new P.Sprite(art.get('streak'))
         this.beam.anchor.set(0.5, 0)
-        this.beam.tint = 0xffd9f4
-        this.beam.blendMode = 'add'
+        this.beam.tint = 0xff8cc4
         this.beam.alpha = 0
         this.inside.addChild(this.beam)
         this.spotLayer = box(this.inside)
-        this.glowLayer = box(this.inside)
-        this.pieceLayer = box(this.inside)
         this.tagLayer = box(this.inside)
+        this.groupLayer = box(this.inside)
+        this.pieceLayer = box(this.inside)
         this.inside.addChild(this.gob.teeth)
         this.set.addChild(this.gob.front)
 
         this.logo = art.piece('logo', this.set)
-        this.note = new P.Text({ text: '', style: { fontFamily: 'Bagel Fat One', fontSize: 27, fill: 0xffffff, stroke: { color: 0x7a0a4a, width: 7, join: 'round' }, padding: 8 } })
+        this.note = new P.Text({ text: '', style: { fontFamily: 'Bagel Fat One', fontSize: 25, fill: 0xffffff, padding: 8 } })
         this.note.anchor.set(0.5)
         this.note.resolution = 2
-        this.note.position.set(0, BOARD + 60)
+        this.note.position.set(0, BOARD + 33)
         this.set.addChild(this.note)
         this.over = box(this.set)
         this.set.addChild(sparks)
         this.dim = new P.Graphics()
         this.dim.alpha = 0
         this.root.addChild(this.dim)
-        this.fxTop = new PigFx(P, box(this.root))
+        this.topBits = box(this.root)
+        this.fxTop = new PigFx(P, this.topBits)
         this.top = box(this.root)
         this.white = new P.Graphics()
         this.white.alpha = 0
@@ -180,14 +191,18 @@ export class CandyStage {
         const h = height - inset.top - inset.bottom
         const wide = w > h * 1.12 && w >= 460
         const low = wide && h < 420
-        // Head above the board, chin under it.
-        const head = low ? 1.86 : 2.62
-        const chin = low ? 0.36 : 0.86
-        const s = wide ? Math.min(h / (CM_ROWS + head + chin), w / 9) : Math.min(w / 7.42, h / (CM_ROWS + head + chin))
+        // His eyes above the board, his lower lip under it. On a phone the logo and the jar need room next to them.
+        const head = low ? 1.44 : wide ? 1.7 : 1.95
+        const chin = low ? 0.4 : 0.64
+        const rows = CM_ROWS + head + chin
+        // Cells are wider than high when there is room for it; on a phone his rim runs to the edge of the screen.
+        this.cell = wide ? 118 : clamp((w / h * rows - 0.5) / CM_COLS, 0.84, 1.18) * CELL
+        const across = CM_COLS * this.cell / CELL
+        const s = Math.min(h / rows, w / (across + (wide ? 1.1 : 0.5)))
         const u = s / CELL
         this.scale = u
-        const spare = h / s - (CM_ROWS + head + chin)
-        const y = inset.top + (head + spare * (wide ? 0.6 : 0.72)) * s
+        const spare = h / s - rows
+        const y = inset.top + (head + spare * (wide ? 0.6 : 0.7)) * s
         const x = inset.left + w / 2
         const { x: oldX, y: oldY } = this.middle
         this.middle = { x, y: inset.top + h / 2 }
@@ -195,51 +210,83 @@ export class CandyStage {
         for (const title of this.top.children) title.position.set(title.x + x - oldX, title.y + this.middle.y - oldY)
         this.set.scale.set(u)
         this.set.position.set(x, y)
+        this.gob.fit(this.cell)
+        this.line()
 
         const side = w / 2 / u
-        this.holding = wide && side >= 772
-        const { left, right } = this.gob.arms.view
-        left.visible = right.visible = this.holding
-        // In his hands they go behind him; in the corners before him.
+        const rim = CM_COLS / 2 * this.cell + 56
+        this.holding = wide && side >= rim + 330
         const things = [this.lolly, this.cookie.view, this.jar.view]
         if (this.holding) {
             things.forEach((t, i) => this.set.setChildIndex(t, i))
-            this.jar.view.scale.set(1)
-            this.lolly.scale.set(PROP)
-            this.cookie.view.scale.set(1)
-            const room = side - 505
-            this.logo.scale.set(Math.min(0.62, (room - 30) / 800))
-            this.logo.position.set(-505 - room / 2 - 6, -head * CELL + 118)
+            this.jar.view.scale.set(THINGS)
+            this.cookie.view.scale.set(THINGS)
+            const room = side - rim
+            this.logo.scale.set(Math.min(0.5, (room - 60) / 800))
+            this.logo.position.set(-rim - room / 2 - 14, -20)
         } else {
             const over = this.set.getChildIndex(this.logo) - 1
             things.forEach(t => this.set.setChildIndex(t, over))
-            const free = wide ? side - 480 : 0
-            const beside = free > 130
-            this.jar.view.scale.set(beside ? 0.82 : 0.6)
-            this.cookie.view.scale.set(beside ? 0.8 : 0.62)
-            const lift = Math.min(1.2, Math.max(0, spare * 0.72)) * CELL
-            if (beside) {
-                const at = Math.min(480 + free / 2, 640)
-                this.jar.view.position.set(at, low ? 330 : 430)
-                this.cookie.view.position.set(-at, 250)
-                this.logo.scale.set(Math.min(0.42, (free - 16) / 800))
-                this.logo.position.set(-Math.min(480 + free / 2, 700), low ? 40 : 60)
+            const free = wide ? side - rim : 0
+            const lift = Math.min(1.2, Math.max(0, spare * 0.7)) * CELL
+            if (free > 120) {
+                const at = rim + free / 2
+                this.jar.view.scale.set(Math.min(0.8, free / 260))
+                this.cookie.view.scale.set(Math.min(0.8, free / 260))
+                this.jar.view.position.set(at, 420)
+                this.cookie.view.position.set(-at, 300)
+                this.logo.scale.set(Math.min(0.42, (free - 24) / 800))
+                this.logo.position.set(-at, 90)
             } else {
-                this.jar.view.position.set(282, -72 - lift * 0.4)
-                this.cookie.view.position.set(-282, -178 - lift * 0.4)
-                // Above him when there is room, else in the corner he leaves.
+                const at = Math.min(285, side - 70)
+                this.jar.view.scale.set(0.46)
+                this.cookie.view.scale.set(0.62)
+                this.jar.view.position.set(at, -62 - lift * 0.4)
+                this.cookie.view.position.set(-at, -130 - lift * 0.4)
+                // Its stick goes down behind his rim.
+                this.set.setChildIndex(this.cookie.view, 0)
                 const above = lift > 95
-                this.logo.scale.set(above ? 0.55 : 0.33)
-                this.logo.position.set(above ? 0 : -246, above ? -head * CELL - lift + 105 : -head * CELL + 78 - lift * 0.5)
+                this.logo.scale.set(above ? 0.5 : 0.27)
+                this.logo.position.set(above ? 0 : -at + 22, above ? -head * CELL - lift + 95 : -118 - lift * 0.4)
             }
         }
         this.dress()
         this.fit()
     }
 
+    /** The pane under the sweets, a hair line between its columns, and everything on it back in its place. */
+    private line() {
+        const half = CM_COLS / 2 * this.cell
+        this.mask.clear().roundRect(-half - 8, -8, half * 2 + 16, BOARD + 16, 55).fill(0xffffff)
+        this.pane.position.set(-half - 10, -10)
+        this.pane.setSize(half * 2 + 20, BOARD + 20)
+        this.lines.clear()
+        for (let col = 1; col < CM_COLS; col++) this.lines.rect(-half + col * this.cell - 1, -8, 2, BOARD + 16)
+        this.lines.fill({ color: 0x8fa3d8, alpha: 0.3 })
+        this.pieces.forEach((piece, at) => {
+            if (!piece) return
+            piece.view.x = this.cellX(Math.floor(at / CM_ROWS))
+            piece.art.scale.set(this.sizeOf(piece.symbol))
+        })
+        for (const [at, spot] of this.spots) this.settle(at, spot)
+    }
+
+    /** Narrow columns on a phone get smaller sweets: there is always air between two. */
+    private sizeOf(symbol: CandySymbol) {
+        return SWEET * (symbol === 'scatter' ? 0.86 : 1) * Math.min(1, this.cell / 94)
+    }
+
+    /** The middle of a column. */
+    cellX(col: number) {
+        return (col - (CM_COLS - 1) / 2) * this.cell
+    }
+
     /** Which of his things are out. */
     private dress() {
-        this.lolly.visible = this.holding && !this.rushing
+        // His left hand only comes up when it has something to show.
+        this.lolly.visible = this.holding && this.hunting && !this.rushing
+        this.gob.arms.view.left.visible = this.holding && (this.hunting || this.rushing)
+        this.gob.arms.view.right.visible = this.holding
         this.cookie.view.visible = this.rushing
         this.logo.visible = this.holding || !this.rushing
     }
@@ -283,10 +330,6 @@ export class CandyStage {
         this.gob.tick(ms)
         this.hold(t)
         for (const piece of this.pieces) if (piece) this.live(piece, t, ms)
-        for (const spot of this.spots.values()) {
-            const hot = Math.max(0, Math.log2(spot.value) - 3) / 8
-            spot.glow.alpha = hot ? (0.2 + hot * 0.65) * (this.quiet ? 0.8 : 0.75 + 0.25 * Math.sin(t * (3 + hot * 6) + spot.phase)) : 0
-        }
         if (!this.quiet) this.idle(ms)
         this.shake = Math.max(0, this.shake - ms / 440 * Math.max(0.3, this.shake))
         const jolt = this.quiet ? 0 : this.shake ** 1.8 * 12
@@ -301,16 +344,16 @@ export class CandyStage {
                 const [c, s] = [Math.cos(arm.rotation), Math.sin(arm.rotation)]
                 return { x: arm.x + x * c - y * s, y: arm.y + x * s + y * c }
             }
-            const fist = at(left, -160, -262)
+            const fist = at(left, -160 * THINGS, -250 * THINGS)
             for (const thing of [this.lolly, this.cookie.view]) {
                 thing.position.set(fist.x, fist.y)
                 thing.rotation = left.rotation * 1.4 + (this.quiet ? 0 : Math.sin(t * 1.1) * 0.03)
             }
-            const palm = at(right, 196, 34)
+            const palm = at(right, 196 * THINGS, 34 * THINGS)
             this.jar.view.position.set(palm.x, palm.y)
         } else this.cookie.view.rotation = this.quiet ? 0 : Math.sin(t * 1.3) * 0.05
         const glee = this.hunting && !this.quiet ? 0.07 * Math.sin(t * 5) : 0
-        this.lolly.scale.set(PROP * (this.hunting ? 1.1 : 1) * (1 + glee))
+        this.lolly.scale.set(PROP * THINGS * (1 + glee))
     }
 
     private live(piece: Piece, t: number, ms: number) {
@@ -340,23 +383,10 @@ export class CandyStage {
     private idle(ms: number) {
         this.peekIn -= ms
         if (this.peekIn < 0) {
-            this.peekIn = rand(900, 2600)
+            this.peekIn = rand(1600, 4200)
             const awake = this.pieces.filter(p => p && !p.eyes)
             const piece = awake[Math.floor(Math.random() * awake.length)]
             if (piece) this.openEyes(piece, rand(900, 2200))
-        }
-        this.sparkIn -= ms
-        if (this.sparkIn < 0) {
-            this.sparkIn = 170
-            const hot = [...this.spots.entries()].filter(([, s]) => s.value >= 128)
-            const pick = hot[Math.floor(Math.random() * hot.length)]
-            if (pick) {
-                const [at, spot] = pick
-                this.fx.spray({ texture: this.art.get('spark'), count: 1, x: cellX(Math.floor(at / CM_ROWS)), y: cellY(at % CM_ROWS), spread: 46, speed: [10, 60], angle: [-2.2, -0.9], scale: [0.12, 0.34], life: [0.4, 0.8], add: true, tint: CANDY_SPOT[spot.value] })
-            } else if (Math.random() < 0.3) {
-                const at = { x: rand(-this.width / 2, this.width / 2) / this.scale, y: rand(-200, BOARD) }
-                this.fx.spray({ texture: this.art.get('grain'), count: 1, x: at.x, y: at.y, speed: [8, 26], angle: [1.1, 2.1], scale: [0.25, 0.6], life: [2.5, 5], alpha: 0.7, spin: 2, tint: this.mood === 'day' ? 0xffffff : 0xffb8f0 })
-            }
         }
     }
 
@@ -369,14 +399,13 @@ export class CandyStage {
     /** Is this CSS px on his face? */
     onFace(x: number, y: number) {
         const at = { x: (x - this.set.x) / this.scale, y: (y - this.set.y) / this.scale }
-        return Math.abs(at.x) < 330 && Math.abs(at.y - GOB_EYE.y) < 110
+        return Math.abs(at.x) < 200 && Math.abs(at.y - GOB_EYE.y) < 95
     }
 
     // --- light and shake -----------------------------------------------------------------------------------------
 
     jolt(power: number) {
         this.shake = Math.min(1.6, Math.max(this.shake, power))
-        this.world.thump(power * 0.7)
     }
 
     darken(alpha: number, ms = 300) {
@@ -391,7 +420,7 @@ export class CandyStage {
     }
 
     stars(x: number, y: number, count: number, tint: number | number[] = 0xffffff, power = 1) {
-        this.fx.spray({ texture: this.art.get('spark'), count: this.quiet ? Math.ceil(count / 3) : count, x, y, spread: 18, speed: [110 * power, 420 * power], scale: [0.1, 0.32], drag: 1.6, life: [0.35, 0.75], add: true, tint })
+        this.fx.spray({ texture: this.art.get('spark'), count: this.quiet ? Math.ceil(count / 3) : count, x, y, spread: 18, speed: [110 * power, 420 * power], scale: [0.1, 0.32], drag: 1.6, life: [0.35, 0.75], tint })
     }
 
     // --- sweets -------------------------------------------------------------------------------------------------------
@@ -401,7 +430,7 @@ export class CandyStage {
         const view = new P.Container()
         const body = new P.Container()
         view.addChild(body)
-        const art = this.art.piece(symbol, body, sizeOf(symbol))
+        const art = this.art.piece(symbol, body, this.sizeOf(symbol))
         this.pieceLayer.addChild(view)
         return { view, body, art, symbol, phase: rand(0, 6), eyes: null }
     }
@@ -413,7 +442,7 @@ export class CandyStage {
             return
         }
         const { P } = this.art
-        const [apart, y, r] = EYES[piece.symbol]
+        const [apart, y, r] = EYES[piece.symbol].map(v => v * 0.88 * Math.min(1, this.cell / 94)) as [number, number, number]
         const view = new P.Container()
         const pupils = [-1, 1].map((side) => {
             const eye = new P.Container()
@@ -448,7 +477,7 @@ export class CandyStage {
                 const at = key(col, row)
                 this.lift(at)
                 const piece = this.pieces[at] = this.make(grid[col]![row]!)
-                piece.view.position.set(cellX(col), cellY(row))
+                piece.view.position.set(this.cellX(col), cellY(row))
             }
         }
         this.clearSpots()
@@ -459,7 +488,7 @@ export class CandyStage {
     async reset(grid: CandyGrid) {
         this.over.removeChildren().forEach(child => child.destroy({ children: true }))
         this.top.removeChildren().forEach(child => child.destroy({ children: true }))
-        this.gob.fat = this.gob.dance = this.world.heat = 0
+        this.gob.fat = this.gob.dance = 0
         this.rushing = false
         this.dim.alpha = 0
         await this.turn('day', 200)
@@ -488,7 +517,7 @@ export class CandyStage {
             const turn = rand(-0.7, 0.7)
             return this.clock.tween(215, (k) => {
                 view.y = from + (BOARD + 120 - from) * k * k + (CM_ROWS - row) * 6 * k
-                view.x = lerp(cellX(col), cellX(col) * 0.72, k * k)
+                view.x = lerp(this.cellX(col), this.cellX(col) * 0.72, k * k)
                 view.rotation = turn * k
             }, linear, Math.abs(col - 3) * 13 + (CM_ROWS - 1 - row) * 11, view).then(() => this.throwAway(piece!))
         }))
@@ -523,7 +552,7 @@ export class CandyStage {
                 const at = key(col, row)
                 const piece = this.pieces[at] = this.make(grid[col]![row]!)
                 const up = CM_ROWS - 1 - row
-                piece.view.x = cellX(col)
+                piece.view.x = this.cellX(col)
                 last = this.land(piece, cellY(row), -120 - up * 30, 225, wait + up * 24, () => this.touch(piece, col, row))
             }
             jobs.push(last.then(() => landed(col)))
@@ -534,9 +563,9 @@ export class CandyStage {
 
     /** A column everyone watches. */
     private shine(col: number, ms: number) {
-        this.beam.position.set(cellX(col), -30)
-        this.beam.setSize(210, BOARD + 60)
-        this.gob.look(cellX(col), 240, ms + 300)
+        this.beam.position.set(this.cellX(col), -30)
+        this.beam.setSize(this.cell * 1.5, BOARD + 60)
+        this.gob.look(this.cellX(col), 240, ms + 300)
         void this.clock.tween(ms, k => (this.beam.alpha = 0.32 + 0.3 * Math.abs(Math.sin(k * Math.PI * 4))), linear, 0, this.beam)
     }
 
@@ -544,12 +573,12 @@ export class CandyStage {
         if (row === CM_ROWS - 1) {
             this.hooks.sound('drop', col, this.pan(col))
             this.gob.boing(0.35)
-            this.fx.spray({ texture: this.art.get('grain'), count: this.quiet ? 0 : 4, x: cellX(col), y: BOARD - 8, spread: 26, speed: [60, 200], angle: [-2.8, -0.35], scale: [0.25, 0.6], gravity: 700, spin: 6, life: [0.25, 0.45] })
+            this.fx.spray({ texture: this.art.get('grain'), count: this.quiet ? 0 : 4, x: this.cellX(col), y: BOARD - 8, spread: 26, speed: [60, 200], angle: [-2.8, -0.35], scale: [0.25, 0.6], gravity: 700, spin: 6, life: [0.25, 0.45] })
         }
         if (piece.symbol === 'scatter') {
-            void this.clock.tween(620, k => piece.art.scale.set(sizeOf('scatter') * lerp(1.7, 1, k)), elastic(2.4, 5), 0, piece.art)
-            this.stars(cellX(col), cellY(row), 12, CANDY_HOT)
-            this.wave(cellX(col), cellY(row), 0xff8ad0, 2.2)
+            void this.clock.tween(620, k => piece.art.scale.set(this.sizeOf('scatter') * lerp(1.7, 1, k)), elastic(2.4, 5), 0, piece.art)
+            this.stars(this.cellX(col), cellY(row), 12, CANDY_HOT)
+            this.wave(this.cellX(col), cellY(row), 0xff8ad0, 2.2)
             this.pieceLayer.addChild(piece.view)
             this.openEyes(piece, 2600)
         }
@@ -559,7 +588,6 @@ export class CandyStage {
         const s = this.art.piece('wave', this.over, 0.2)
         s.position.set(x, y)
         s.tint = tint
-        s.blendMode = 'add'
         void this.clock.tween(ms, (k) => {
             s.scale.set(lerp(0.2, size, k))
             s.alpha = 1 - k
@@ -586,7 +614,7 @@ export class CandyStage {
                 if (old) {
                     if (old.view.y !== y) jobs.push(this.land(old, y, old.view.y, 110 + Math.abs(y - old.view.y) * 0.4, i * 10))
                 } else {
-                    piece.view.x = cellX(col)
+                    piece.view.x = this.cellX(col)
                     const top = fresh === 0
                     jobs.push(this.land(piece, y, -90 - fresh * 62, 235, 40 + col * 14 + fresh * 32, () => {
                         if (top) this.hooks.sound('drop', col, this.pan(col))
@@ -601,32 +629,71 @@ export class CandyStage {
 
     // --- clusters ---------------------------------------------------------------------------------------------------------
 
-    /** The winners show off; the rest steps back. */
-    spotlight(cells: readonly Cell[] | null) {
+    /**
+     * One group at a time: it lies on a white cut-out with one outline round all of it, everything else pales. An empty
+     * list pales the whole board, null brings it back.
+     */
+    spotlight(cells: readonly Cell[] | null, symbol?: CandySymbol) {
         const on = cells && new Set(cells.map(c => key(c.col, c.row)))
+        const pale = (thing: Container, to: number) => {
+            const from = thing.alpha
+            if (from !== to) void this.clock.tween(110, k => (thing.alpha = lerp(from, to, k)), linear, 0, thing)
+        }
         this.pieces.forEach((piece, at) => {
-            if (piece) piece.view.alpha = !on || on.has(at) ? 1 : 0.4
+            if (piece) pale(piece.view, !on || on.has(at) ? 1 : 0.26)
         })
-        for (const child of this.glowLayer.removeChildren()) child.destroy()
+        pale(this.spotLayer, on ? 0.3 : 1)
+        pale(this.tagLayer, on ? 0.22 : 1)
+        this.groupLayer.removeChildren().forEach(child => child.destroy())
+        if (!cells?.length || !symbol) return
+        const g = new this.art.P.Graphics()
+        this.groupLayer.addChild(g)
+        for (const [grow, color] of [[9, CANDY_JUICE[symbol]], [0, 0xffffff]] as const) {
+            const [w, h] = [this.cell / 2 - 7 + grow, CELL / 2 - 6 + grow]
+            for (const { col, row } of cells) {
+                const [x, y] = [this.cellX(col), (row + 0.5) * CELL]
+                g.roundRect(x - w, y - h, w * 2, h * 2, 26 + grow)
+                // Grown together with its neighbours, and across the hole four of them would leave.
+                const right = on!.has(key(col + 1, row)) && col + 1 < CM_COLS
+                const under = on!.has(key(col, row + 1)) && row + 1 < CM_ROWS
+                if (right) g.rect(x, y - h, this.cell, h * 2)
+                if (under) g.rect(x - w, y, w * 2, CELL)
+                if (right && under && on!.has(key(col + 1, row + 1))) g.rect(x, y, this.cell, CELL)
+            }
+            g.fill(color)
+        }
+        const mid = this.centre(cells)
+        g.pivot.set(mid.x, mid.y)
+        g.position.set(mid.x, mid.y)
+        void this.clock.tween(240, k => g.scale.set(lerp(0.9, 1, k)), backOut(2.4), 0, g)
     }
 
-    /** A cluster wakes up: it glows, jumps and sees what is coming. */
-    cheer(symbol: CandySymbol, cells: readonly Cell[], delay = 0) {
+    centre(cells: readonly Cell[]) {
+        return {
+            x: cells.reduce((sum, c) => sum + this.cellX(c.col), 0) / cells.length,
+            y: cells.reduce((sum, c) => sum + cellY(c.row), 0) / cells.length
+        }
+    }
+
+    /** What a group pays, once: over it, or under it when it reaches the top. */
+    async pay(text: string, cells: readonly Cell[], size: number, hold: number) {
+        const high = Math.min(...cells.map(c => c.row))
+        const low = Math.max(...cells.map(c => c.row))
+        const y = high > 0 ? high * CELL - 32 : low < CM_ROWS - 1 ? (low + 1) * CELL + 34 : cellY(high)
+        return this.float(text, this.centre(cells).x, y, size, hold)
+    }
+
+    /** The group wakes up: it jumps and sees what is coming. */
+    cheer(cells: readonly Cell[]) {
         for (const [i, { col, row }] of cells.entries()) {
             const piece = this.pieces[key(col, row)]
             if (!piece) continue
-            const glow = this.art.piece('soft', this.glowLayer, 1.7)
-            glow.position.set(cellX(col), cellY(row))
-            glow.tint = CANDY_JUICE[symbol]
-            glow.blendMode = 'add'
-            glow.alpha = 0
             this.openEyes(piece, 1e6)
             void this.clock.tween(420, (k) => {
-                if (!glow.destroyed) glow.alpha = Math.min(1, k * 3) * 0.75
-                piece.body.scale.set(1 + 0.24 * Math.sin(k * Math.PI), 1 + 0.18 * Math.sin(k * Math.PI))
+                piece.body.scale.set(1 + 0.16 * Math.sin(k * Math.PI), 1 + 0.12 * Math.sin(k * Math.PI))
                 piece.body.rotation = Math.sin(k * Math.PI * 5) * 0.13 * (1 - k)
-                piece.body.y = -16 * Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k)
-            }, linear, delay + i * 9, piece.body)
+                piece.body.y = -10 * Math.abs(Math.sin(k * Math.PI * 2)) * (1 - k)
+            }, linear, i * 9, piece.body)
         }
     }
 
@@ -648,7 +715,7 @@ export class CandyStage {
             const { symbol } = piece
             this.throwAway(piece)
             if (this.dead) return
-            this.splash(symbol, cellX(cell.col), cellY(cell.row), chain)
+            this.splash(symbol, this.cellX(cell.col), cellY(cell.row), chain)
             burst(cell, i)
         }))
     }
@@ -667,10 +734,9 @@ export class CandyStage {
             splat.alpha = k < 0.3 ? 1 : 1 - (k - 0.3) / 0.7
         }, linear, 0, splat).then(() => splat.destroy())
         const few = this.quiet ? 0.35 : 1
-        this.fx.spray({ texture: [0, 1, 2].map(n => art.get(`bit-${symbol}-${n}`)), count: Math.ceil(6 * few), x, y, spread: 18, speed: [190 * power, 560 * power], scale: [0.35, 0.95], gravity: 1500, spin: 12, life: [0.45, 0.85] })
+        this.fx.spray({ texture: [0, 1, 2].map(n => art.get(`bit-${symbol}-${n}`)), count: Math.ceil(6 * few), x, y, spread: 18, speed: [190 * power, 560 * power], scale: [0.24, 0.62], gravity: 1500, spin: 12, life: [0.45, 0.85] })
         this.fx.spray({ texture: art.get('grain'), count: Math.ceil(5 * few), x, y, spread: 22, speed: [120, 420], scale: [0.3, 0.8], gravity: 900, spin: 9, life: [0.35, 0.7], tint: [0xffffff, tint] })
-        this.fx.spray({ texture: art.get('soft'), count: 1, x, y, speed: [0, 0], scale: [1.5, 1.7], grow: 0.4, life: [0.18, 0.22], add: true, tint })
-    }
+            }
 
     // --- multiplier spots -------------------------------------------------------------------------------------------------------
 
@@ -683,47 +749,39 @@ export class CandyStage {
         const fresh = !spot
         if (!spot) {
             const view = new P.Container()
-            view.position.set(cellX(col), cellY(row))
             this.spotLayer.addChild(view)
-            const glow = this.art.piece('soft', view, 1.6)
-            glow.blendMode = 'add'
-            const tile = this.art.piece(`tile-${value}`, view, SPOT)
-            const tag = this.art.piece(`tag-${value}`, this.tagLayer, SPOT)
-            spot = { view, tile, glow, tag, value, phase: rand(0, 6) }
+            spot = { view, tile: this.art.piece('square', view), tag: this.art.piece(`tag-${value}`, this.tagLayer), value }
             this.spots.set(at, spot)
         }
         const { view, tile, tag } = spot
         spot.value = value
-        spot.glow.tint = CANDY_SPOT[value]!
-        tile.texture = this.art.get(`tile-${value}`)
+        const { color, alpha } = candySpot(value)
+        tile.tint = color
+        tile.alpha = alpha
         tag.texture = this.art.get(`tag-${value}`)
-        const [x, y] = [cellX(col), cellY(row)]
-        const small = Math.min(0.84, 84 / tag.texture.trim!.width * 1.5)
-        const rested = () => {
-            tag.position.set(x, y + 35)
-            tag.scale.set(SPOT * small)
-        }
-        if (still) {
-            this.clock.cancel(tag)
-            this.clock.cancel(view)
-            view.scale.set(1)
-            return rested()
-        }
+        this.clock.cancel(tag)
+        this.clock.cancel(view)
+        this.settle(at, spot)
+        if (still) return
+        const [x, y] = [this.cellX(col), cellY(row)]
+        void this.clock.tween(fresh ? 260 : 340, k => view.scale.set(lerp(fresh ? 0.4 : 1.16, 1, k)), fresh ? backOut(2) : elastic(2, 6), 0, view)
+        // The number is big while its square is empty, then goes to its place under the next sweet.
         const level = Math.log2(value)
-        void this.clock.tween(fresh ? 300 : 380, k => view.scale.set(lerp(fresh ? 0.2 : 1.28, 1, k)), fresh ? backOut(2.6) : elastic(2, 5), 0, view)
-        // The number is big while the square is empty, then steps aside for the next sweet.
-        const big = 1.05 + Math.min(level, 9) * 0.05
         void this.clock.tween(520, (k) => {
-            const grow = Math.min(1, k * 3.4)
             const away = easeInOut(clamp((k - 0.62) / 0.38, 0, 1))
-            const pop = backOut(3)(grow)
-            tag.position.set(x, lerp(y, y + 35, away))
-            tag.scale.set(SPOT * lerp(big * pop, small, away))
-        }, linear, 0, tag).then(() => !tag.destroyed && this.spots.get(at)?.tag === tag && rested())
-        if (level >= 4) {
-            this.wave(x, y, CANDY_SPOT[value]!, 0.9 + level * 0.12, 420)
-            this.stars(x, y, 2 + level, CANDY_SPOT[value], 0.8 + level * 0.05)
-        }
+            tag.position.set(x, lerp(y, y + LABEL, away))
+            tag.scale.set(TAG * lerp((1.55 + level * 0.03) * backOut(3)(Math.min(1, k * 3.4)), 1, away))
+        }, linear, 0, tag)
+    }
+
+    /** A square and its number, at rest. */
+    private settle(at: number, { view, tile, tag }: Spot) {
+        const [x, row] = [this.cellX(Math.floor(at / CM_ROWS)), at % CM_ROWS]
+        view.position.set(x, (row + 0.5) * CELL)
+        view.scale.set(1)
+        tile.setSize(this.cell, CELL)
+        tag.position.set(x, cellY(row) + LABEL)
+        tag.scale.set(TAG)
     }
 
     clearSpots() {
@@ -750,14 +808,12 @@ export class CandyStage {
         })))
     }
 
-    /** A drop of light from a cell to the jar. */
-    async send(cell: Cell, tint: number, delay: number, ms: number, hit?: () => void) {
-        const from = { x: cellX(cell.col), y: cellY(cell.row) }
-        const s = this.art.piece('soft', this.over, 0.42)
+    /** A drop of juice flies to the jar. */
+    async send(from: { x: number, y: number }, tint: number, delay: number, ms: number, hit?: () => void) {
+        const s = this.art.piece('soft', this.over, 0.8)
         const core = this.art.piece('spark', s, 0.8)
         s.tint = tint
         core.tint = 0xffffff
-        s.blendMode = core.blendMode = 'add'
         s.position.set(from.x, from.y)
         s.visible = false
         const bend = rand(-140, 60)
@@ -765,18 +821,18 @@ export class CandyStage {
             const to = this.jar.mouth
             s.visible = true
             s.position.set(lerp(from.x, to.x, k), lerp(from.y, to.y, k) - Math.sin(k * Math.PI) * (130 - bend))
-            s.scale.set(0.42 + 0.25 * Math.sin(k * Math.PI))
+            s.scale.set(0.8 + 0.3 * Math.sin(k * Math.PI))
         }, t => t * t * (3 - 2 * t), delay, s)
         s.destroy({ children: true })
         hit?.()
     }
 
-    /** Every tag hops: they are about to count. */
+    /** Every number hops: they are about to count. */
     stir() {
         let i = 0
-        for (const [at, { view }] of this.spots) {
-            const y = cellY(at % CM_ROWS)
-            void this.clock.tween(340, k => (view.y = y - 14 * Math.sin(k * Math.PI)), linear, Math.min(i++ * 10, 220), view)
+        for (const [at, { tag }] of this.spots) {
+            const y = cellY(at % CM_ROWS) + LABEL
+            void this.clock.tween(340, k => (tag.y = y - 12 * Math.sin(k * Math.PI)), linear, Math.min(i++ * 10, 220), tag)
         }
     }
 
@@ -786,8 +842,8 @@ export class CandyStage {
     async float(text: string, x: number, y: number, size = 58, hold = 420) {
         const digits = new CandyDigits(this.art, this.over, size)
         digits.set(text)
-        const edge = Math.max(0, 372 - digits.width / 2)
-        const at = { x: clamp(x, -edge, edge), y: clamp(y, 40, BOARD - 40) }
+        const edge = Math.max(0, CM_COLS / 2 * this.cell - digits.width / 2)
+        const at = { x: clamp(x, -edge, edge), y: clamp(y, 34, BOARD - 34) }
         const { view } = digits
         view.position.set(at.x, at.y)
         await this.clock.tween(240, k => view.scale.set(k), backOut(2.8), 0, view)
@@ -835,7 +891,7 @@ export class CandyStage {
             this.rushing = true
             this.layout()
         }
-        const size = this.holding ? 1 : view.scale.x
+        const size = view.scale.x
         await this.clock.tween(on ? 520 : 200, k => view.scale.set(size * (on ? k : 1 - k)), on ? elastic(2, 5) : easeIn, 0, view)
         if (!on) this.rushing = false
         this.layout()
@@ -847,6 +903,7 @@ export class CandyStage {
         if (this.dead) return
         this.mood = mood
         const at = this.screen(0, BOARD / 2)
+        void this.clock.wait(ms * 0.4).then(() => !this.dead && (this.pane.texture = this.art.get(`pane-${mood}`)))
         await Promise.all([this.world.turn(mood, at.x, at.y, ms), this.gob.flavour(mood, ms * 0.7)])
     }
 
@@ -877,7 +934,15 @@ export class CandyStage {
     /** Hunting for lollipops: he waves his own about. */
     hunt(on: boolean) {
         this.hunting = on
+        this.dress()
         if (on) this.gob.feel('greedy', 1300)
+    }
+
+    /** The party is over: nothing that looks like a sweet falls over the next board. */
+    async sweep() {
+        await this.clock.tween(260, k => (this.topBits.alpha = 1 - k), linear, 0, this.topBits)
+        this.fxTop.clear()
+        this.topBits.alpha = 1
     }
 
     /** Sweets rain down, or shoot up from behind him. */
@@ -885,7 +950,7 @@ export class CandyStage {
         const n = this.quiet ? Math.ceil(count / 5) : count
         const s = Math.max(0.6, this.scale)
         const sweets = ['grape', 'blue', 'banana', 'green', 'orange', 'red'].map(name => this.art.get(name))
-        this.fxTop.spray({ texture: sweets, count: n, x: this.middle.x, y: this.height - this.inset.bottom + 40, spread: this.width * 0.3, speed: [1000 * s * power, 1850 * s * power], angle: [-2.05, -1.1], scale: [0.22 * s, 0.5 * s], gravity: 1900 * s, spin: 5, life: [1.5, 2.3], stagger: 1 })
+        this.fxTop.spray({ texture: sweets, count: n, x: this.middle.x, y: this.height - this.inset.bottom + 40, spread: this.width * 0.3, speed: [1000 * s * power, 1850 * s * power], angle: [-2.05, -1.1], scale: [0.15 * s, 0.34 * s], gravity: 1900 * s, spin: 5, life: [1.5, 2.3], stagger: 1 })
         this.fxTop.spray({ texture: this.art.get('sprinkle'), count: n, x: this.middle.x, y: this.height - this.inset.bottom, spread: this.width * 0.3, speed: [800 * s, 1800 * s], angle: [-2.3, -0.84], scale: [0.4 * s, 0.9 * s], gravity: 1300 * s, spin: 12, life: [1.1, 2], stagger: 1, tint: CANDY_HOT })
     }
 
@@ -895,6 +960,5 @@ export class CandyStage {
         this.clock.destroy()
         this.fx.clear()
         this.fxTop.clear()
-        this.world.destroy()
     }
 }

@@ -308,41 +308,29 @@ def minecart():
 
 @hero(24)
 def gob():
-    """Gob, the gummy monster of Candy Madness: a mouth full of sweets, sweet corn for horns and a lollipop in his fist."""
-    skin = statue('#ff1f8c')
-    white, dark = mat('#fffaf0', .25, coat=.8), mat('#4a0a3c', .5)
-    box(-.31, -.2, 0, .62, .38, 27, skin, .12, 8)
-    # His mouth: dark, with teeth and three rows of sweets.
-    panel([(-.2, 3), (.2, 3), (.235, 5), (.235, 19), (.2, 21), (-.2, 21), (-.235, 19), (-.235, 5)], .19, .05, dark, .01)
-    sweets = ['#ffc814', '#2fd11a', '#1583f5', '#8a2be8', '#ff7414', '#e3061f']
+    """Gob, the gummy monster of Candy Madness: big eyes on a gummy frame, a mouth full of sweets, a lollipop in his fist."""
+    skin, white = statue('#ff4fa0'), mat('#fffaf0', .25, coat=.8)
+    box(-.33, -.18, 0, .66, .34, 26, skin, .12, 8)
+    panel([(-.2, 3), (.2, 3), (.25, 6), (.25, 19), (.2, 22), (-.2, 22), (-.25, 19), (-.25, 6)], .17, .05, mat('#e6f2fd', .5), .01)
+    sweets = ['#ffd01c', '#3ad13c', '#239fff', '#a23dfa', '#ff9120', '#ff2a48']
     for row in range(3):
         for col in range(3):
-            noink(ball((col - 1) * .135, .2, 6.2 + row * 5.2, .056, mat(sweets[(row * 2 + col) % 6], .25, coat=.9)))
-    for i in range(4):
-        noink(box(-.17 + i * .087, .175, 18.4, .078, .05, 2.8, white, .01))
+            noink(ball((col - 1) * .145, .185, 7 + row * 5.6, .058, mat(sweets[(row * 2 + col) % 6], .25, coat=.9)))
     for s in (-1, 1):
-        ball(s * .13, .02, 28.5, .125, skin)
-        ball(s * .13, .075, 29, .108, white)
-        noink(facing(s * .13, .186, 29, .055, .03, mat('#ff2f86', .3)), facing(s * .13, .195, 29, .026, .03, mat(EYE, .3)))
-        with made() as horn:
-            cone(0, 0, 0, .082, 5, mat('#ffc21a', .3, coat=.6), top=.062)
-            cone(0, 0, 4.8, .062, 4.4, mat('#ff6a0c', .3, coat=.6), top=.036)
-            cone(0, 0, 9, .036, 3.6, mat('#fff6e2', .3, coat=.6))
-        horn.place(s * .245, -.03, 25, 1, ry=s * 24)
-    # Whipped cream and a cherry.
-    ball(0, -.06, 29, .07, white)
-    ball(0, -.06, 33.4, .04, statue('#e3061f'))
-    taper([(.28, .02, 14), (.4, .08, 9), (.45, .14, 14)], [.075, .07, .062], skin)
-    ball(.45, .15, 16, .075, skin)
-    taper([(-.28, .02, 14), (-.4, .07, 10), (-.36, .16, 7)], [.075, .07, .062], skin)
+        ball(s * .15, .0, 28, .15, skin)
+        ball(s * .15, .07, 28.8, .135, white)
+        noink(facing(s * .15, .206, 28.8, .066, .03, mat('#17a7c9', .3)), facing(s * .15, .215, 28.8, .036, .03, mat(EYE, .3)))
+    taper([(.3, .02, 13), (.42, .08, 8), (.47, .14, 13)], [.075, .07, .062], skin)
+    ball(.47, .15, 15, .075, skin)
+    taper([(-.3, .02, 13), (-.42, .07, 9), (-.38, .16, 6)], [.075, .07, .062], skin)
     with made() as stick:
         lollipop_disc(0, 0, 0)
-    stick.place(.46, .13, 14, .62)
+    stick.place(.48, .13, 13, .62)
 
 
 def lollipop_disc(gx, gy, z):
     """A swirl on a stick."""
-    white, pink = mat('#fff6fb', .3, coat=.6), statue('#8a2be8')
+    white, pink = mat('#fff6fb', .3, coat=.6), statue('#ff3f97')
     capsule((gx, gy, z), (gx, gy, z + 22), .034, white)
     with made() as d:
         cyl(0, 0, -2.6, .3, 5.2, pink, .045, verts=64)

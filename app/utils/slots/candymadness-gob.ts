@@ -1,21 +1,24 @@
-// Gob, the gummy monster whose mouth is the board of Candy Madness. His skin is a mesh that wobbles round a mouth that keeps
+// Gob, the gummy monster who frames the board of Candy Madness. His skin is a mesh that wobbles round a board that keeps
 // still; eyes, lids, teeth and arms are loose pieces. Units are the stage's: a cell is 100, (0, 0) the middle of the board's top edge.
 import type { Container, MeshPlane, Sprite } from 'pixi.js'
 import type { CandyArt, GobMood } from './candymadness-art'
 import { backOut, clamp, easeInOut, easeOut, elastic, lerp, rand, type Clock } from './piggyriot-clock'
 
-/** Rendered px a unit cell, and where the render's window sits. */
-const PX = 132
+/** Rendered px a unit cell: his body and arms, his eyes, his teeth. The render's window, and how wide its cells are. */
+const PX = 170
 const K = 100 / PX
-const BODY = { w: 1120, h: 1080, y: 280 }
-export const GOB_EYE = { x: 112, y: -102 }
-const SHOULDER = { x: 462, y: 330 }
+const EYE_K = 100 / 200
+const TOOTH_K = 100 / 150
+const BODY = { w: 1080, h: 980, y: 300, cell: 118 }
+/** His rim is plain between his eyes and its corners: that part gives when the cells are narrower. */
+const GIVE = { from: 235, to: 360 }
+export const GOB_EYE = { x: 96, y: -76 }
+const ARM = 0.8
 const TEETH_UP = ['b', 'a', 'a', 'c', 'b', 'a', 'b', 'c', 'a'] as const
 const TEETH_DOWN = ['c', 'b', 'c', 'a', 'c', 'b', 'c'] as const
-
-/** Where the rows of teeth rest. */
-const UP = -42
-const DOWN = 746
+/** Where the rows of teeth rest: behind his lips, until he bites. */
+const UP = -48
+const DOWN = 748
 
 export type GobFace = 'calm' | 'joy' | 'wow' | 'greedy' | 'sad' | 'love' | 'mad'
 type Lid = 'open' | 'calm' | 'half' | 'closed' | 'happy' | 'none'
@@ -60,7 +63,8 @@ export class Gob {
     private readonly skins: { mesh: MeshPlane, mood: GobMood }[] = []
     private readonly rest: Float32Array
     private readonly weight: Float32Array
-    private readonly mouths: Partial<Record<GobMood, Sprite>> = {}
+    /** Half the board he holds. */
+    private half = 3.5 * BODY.cell
     private readonly eyes: Eye[] = []
     private readonly up: Sprite[] = []
     private readonly down: Sprite[] = []
@@ -88,17 +92,11 @@ export class Gob {
         const mesh = this.skin('day')
         this.rest = Float32Array.from(mesh.geometry.getBuffer('aPosition').data)
         this.weight = new Float32Array(this.rest.length / 2)
-        for (let i = 0; i < this.weight.length; i++) {
-            const x = this.rest[i * 2]! * K - BODY.w / 2
-            const y = this.rest[i * 2 + 1]! * K - BODY.h / 2 + BODY.y
-            this.weight[i] = Gob.loose(x, y)
-        }
         const arm = (side: 'left' | 'right') => {
             const view = new P.Container()
-            view.position.set(side === 'left' ? -SHOULDER.x : SHOULDER.x, SHOULDER.y)
             const s = new P.Sprite(art.get(`arm-${side}-day`))
             s.anchor.set(0.5 + (side === 'left' ? 1 : -1) / 4.2, 0.5)
-            s.scale.set(K)
+            s.scale.set(K * ARM)
             view.addChild(s)
             return { view, s }
         }
@@ -109,7 +107,7 @@ export class Gob {
             const widths = { a: 78, b: 65, c: 52 }
             let x = -kinds.reduce((sum, k) => sum + widths[k], 0) / 2
             for (const kind of kinds) {
-                const s = art.piece(`tooth-${kind}`, this.teeth, K)
+                const s = art.piece(`tooth-${kind}`, this.teeth, TOOTH_K)
                 s.position.set(x + widths[kind] / 2, y)
                 x += widths[kind]
                 list.push(s)
@@ -119,48 +117,56 @@ export class Gob {
         teeth(TEETH_DOWN, this.down, DOWN)
         for (const side of [-1, 1]) {
             const view = new P.Container()
-            art.piece('eyeball', view, K)
-            const iris = art.piece('iris-day', view, K)
-            const lid = art.piece('lid-calm-day', view, K)
+            art.piece('eyeball', view, EYE_K)
+            const iris = art.piece('iris-day', view, EYE_K)
+            const lid = art.piece('lid-calm-day', view, EYE_K)
             this.front.addChild(view)
             this.eyes.push({ view, iris, lid, side })
         }
     }
 
-    /** How loose his skin is: 0 at the mouth, 1 at the rim. */
-    private static loose(x: number, y: number) {
-        const dx = Math.max(0, Math.abs(x) - 392)
-        const dy = Math.max(0, -32 - y, y - 732)
-        const k = Math.min(1, Math.hypot(dx, dy) / 150)
-        return k * k * (3 - 2 * k)
+    /** Fit him round a board of seven cells of this width (units). */
+    fit(cell: number) {
+        this.half = 3.5 * cell
+        for (let i = 0; i < this.weight.length; i++) {
+            const { x, y } = this.skinAt(i)
+            // His rim gives, the edge round the sweets does not.
+            const dx = Math.max(0, Math.abs(x) - this.half - 14)
+            const dy = Math.max(0, -14 - y, y - 714)
+            const k = Math.min(1, Math.hypot(dx, dy) / 74)
+            this.weight[i] = k * k * (3 - 2 * k)
+        }
+        // What he holds up in his left hand goes under the logo.
+        this.arms.view.left.position.set(-this.half - 62, 410)
+        this.arms.view.right.position.set(this.half + 62, 300)
+    }
+
+    /** Where a corner of his mesh lies at rest, units. */
+    private skinAt(i: number) {
+        const x = this.rest[i * 2]! * K - BODY.w / 2
+        const give = clamp((Math.abs(x) - GIVE.from) / (GIVE.to - GIVE.from), 0, 1) * (3.5 * BODY.cell - this.half)
+        return { x: x - Math.sign(x) * give, y: this.rest[i * 2 + 1]! * K - BODY.h / 2 + BODY.y }
     }
 
     private skin(mood: GobMood) {
         const { P } = this.art
-        const mesh = new P.MeshPlane({ texture: this.art.get(`body-${mood}`), verticesX: 25, verticesY: 25 })
+        const mesh = new P.MeshPlane({ texture: this.art.get(`body-${mood}`), verticesX: 61, verticesY: 55 })
         mesh.scale.set(K)
         mesh.position.set(-BODY.w / 2, BODY.y - BODY.h / 2)
-        const mouth = this.art.piece(`mouth-${mood}`, this.back, 100 / 120)
-        mouth.position.set(0, 340)
         this.back.addChild(mesh)
         this.skins.push({ mesh, mood })
-        this.mouths[mood] = mouth
         return mesh
     }
 
     /** The other flavour runs through him. */
     async flavour(mood: GobMood, ms: number) {
         if (mood === this.mood) return
-        if (!this.mouths[mood]) this.skin(mood)
-        const next = this.skins.find(s => s.mood === mood)!.mesh
-        const mouth = this.mouths[mood]!
-        // Both skins over both mouths.
-        this.back.addChild(mouth, ...this.skins.map(s => s.mesh).filter(mesh => mesh !== next), next)
+        const next = this.skins.find(s => s.mood === mood)?.mesh ?? this.skin(mood)
+        this.back.addChild(next)
         this.mood = mood
-        next.visible = mouth.visible = true
-        await this.clock.tween(ms, k => (next.alpha = mouth.alpha = k), easeInOut, 0, this.skins)
+        next.visible = true
+        await this.clock.tween(ms, k => (next.alpha = k), easeInOut, 0, this.skins)
         for (const s of this.skins) s.mesh.visible = s.mood === mood
-        for (const [m, sprite] of Object.entries(this.mouths)) sprite.visible = m === mood
         this.arms.left.texture = this.art.get(`arm-left-${mood}`)
         this.arms.right.texture = this.art.get(`arm-right-${mood}`)
     }
@@ -214,9 +220,8 @@ export class Gob {
         const fat = this.fat
         const beat = this.dance * Math.sin(this.time * 11)
         const breath = this.quiet ? 0 : Math.sin(this.time * 1.9) * 0.7
-        const cy = 380
-        const nx = x / 540
-        const ny = (y - cy) / 520
+        const nx = x / (this.half + 60)
+        const ny = (y - 350) / 480
         return {
             x: x + w * (nx * (s * 26 + fat * 52 + breath * 4 - beat * 16) + this.sway.at * 34 * (1 - ny) + j * Math.sin(y * 0.021 + this.time * 9)),
             y: y + w * (ny * (fat * 44 + breath * 5 + beat * 20) + (ny < 0 ? 1 : 0.25) * s * 40 + j * Math.sin(x * 0.019 + this.time * 11))
@@ -236,19 +241,16 @@ export class Gob {
             const buffer = mesh.geometry.getBuffer('aPosition')
             const data = buffer.data
             for (let i = 0; i < this.weight.length; i++) {
-                const w = this.weight[i]!
-                if (!w) continue
-                const x = this.rest[i * 2]! * K - BODY.w / 2
-                const y = this.rest[i * 2 + 1]! * K - BODY.h / 2 + BODY.y
-                const to = this.move(x, y, w)
+                const { x, y } = this.skinAt(i)
+                const to = this.move(x, y, this.weight[i]!)
                 data[i * 2] = (to.x + BODY.w / 2) * PX / 100
                 data[i * 2 + 1] = (to.y + BODY.h / 2 - BODY.y) * PX / 100
             }
             buffer.update()
         }
         this.eyesTick(ms)
-        this.up.forEach((s, i) => (s.y = UP + this.bite * 24 + (this.quiet ? 0 : Math.sin(this.time * 1.6 + i) * 1.5)))
-        this.down.forEach(s => (s.y = DOWN - this.bite * 22))
+        this.up.forEach(s => (s.y = UP + this.bite * 58))
+        this.down.forEach(s => (s.y = DOWN - this.bite * 56))
         const swing = this.quiet ? 0 : Math.sin(this.time * 1.4) * 0.018
         const lift = this.squash.at * 0.12 + this.dance * Math.sin(this.time * 11) * 0.09
         this.arms.view.left.rotation = swing + lift - this.sway.at * 0.12
@@ -280,7 +282,7 @@ export class Gob {
         this.spin += ms / 1000 * (this.quiet ? 0.6 : 5)
         for (const eye of this.eyes) {
             const x = GOB_EYE.x * eye.side
-            const at = this.move(x, GOB_EYE.y, 0.55)
+            const at = this.move(x, GOB_EYE.y, 0.8)
             eye.view.position.set(at.x, at.y)
             eye.view.scale.set(1 + this.fat * 0.12, 1 + this.fat * 0.12)
             const reach = face.iris === 'day' ? 25 : 10
@@ -288,7 +290,7 @@ export class Gob {
             const texture = this.art.get(`iris-${face.iris}`)
             if (eye.iris.texture !== texture) eye.iris.texture = texture
             const pulse = face.iris === 'heart' && !this.quiet ? 1 + 0.12 * Math.sin(this.time * 12) : 1
-            eye.iris.scale.set(K * face.size * pulse)
+            eye.iris.scale.set(EYE_K * face.size * pulse)
             eye.iris.rotation = face.iris === 'spiral' ? this.spin * eye.side : 0
             let lid = face.lid
             if (this.blink > 0 && lid !== 'happy') lid = this.blink > 130 || this.blink < 40 ? 'half' : 'closed'

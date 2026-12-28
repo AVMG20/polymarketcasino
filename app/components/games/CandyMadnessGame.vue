@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Candy Madness: a full-bleed rendered scene (app/utils/slots/candymadness-stage.ts) where Gob the gummy monster holds the board in
-// his mouth, with a sweet-shop counter under it. This component runs the round: it plays the server's result on the stage and
+// Candy Madness: a full-bleed rendered scene (app/utils/slots/candymadness-stage.ts) where Gob the gummy monster frames
+// the board, with a sweet-shop counter under it. This component runs the round: it plays the server's result on the stage and
 // settles once everything has been shown.
 import '@fontsource/bagel-fat-one/latin-400.css'
 import '@fontsource/fredoka/400.css'
@@ -420,7 +420,7 @@ onBeforeUnmount(() => {
   height: calc(100dvh - var(--headroom));
   min-height: 300px;
   overflow: hidden;
-  background: linear-gradient(#ffb21f, #ffe98a 60%, #ff8fc8);
+  background: linear-gradient(#7fc7f5, #e4f1fb 60%, #ffeaf2);
   color: #5b2a1c;
   font-family: 'Fredoka', system-ui, sans-serif;
   user-select: none;

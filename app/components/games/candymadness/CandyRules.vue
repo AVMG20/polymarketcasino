@@ -11,7 +11,7 @@ const open = defineModel<boolean>('open', { default: false })
 
 const TABS = [['play', 'How it plays'], ['pays', 'What it pays']] as const
 const tab = ref<typeof TABS[number][0]>('play')
-const NAMES: Record<Exclude<CandySymbol, 'scatter'>, string> = { grape: 'Gummy bear', blue: 'Bonbon', banana: 'Banana', green: 'Sour ring', orange: 'Candy corn', red: 'Heart' }
+const NAMES: Record<Exclude<CandySymbol, 'scatter'>, string> = { grape: 'Grape', blue: 'Blueberry ring', banana: 'Lemon star', green: 'Apple jelly', orange: 'Orange slice', red: 'Heart' }
 const rows = candyPaytable()
 const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%`
 </script>
@@ -24,11 +24,11 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
         <div><h3>Feed Gob</h3><p>His mouth holds {{ CM_COLS }}×{{ CM_ROWS }} sweets. <b>{{ CM_MIN_CLUSTER }} or more</b> of the same, touching up, down, left or right, pop and pay. What was above falls down, new sweets drop in, and that goes on until nothing matches.</p></div>
       </section>
       <section class="cr">
-        <span class="cr-art is-pile"><CandyPic v-for="v in [2, 8, 64]" :key="v" :name="`tile-${v}`" :size="54" /></span>
+        <span class="cr-art is-pile"><i v-for="(color, i) in ['#c9d0ea', '#8f9bd2', '#4f59a5']" :key="color" :style="{ background: color }">×{{ [2, 16, 256][i] }}</i></span>
         <div><h3>Spots that double</h3><p>Every square a sweet pops on becomes a <b>×{{ CM_MULT_START }}</b> spot. Each next pop there doubles it, up to <b>×{{ formatNumber(CM_MULT_CAP, false) }}</b>.</p></div>
       </section>
       <section class="cr">
-        <span class="cr-art"><CandyPic sheet="props" name="jar" :size="92" /></span>
+        <span class="cr-art is-jar"><CandyPic sheet="props" name="jar" :size="92" /></span>
         <div><h3>The jar</h3><p>All spots <b>add up</b> in the jar. When the board comes to rest, the jar is poured over the spin: everything it won, times that number.</p></div>
       </section>
       <section class="cr is-rush">
@@ -71,7 +71,11 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
 .cr.is-rush :is(h3, b) { color: #fff; }
 .cr.is-plain { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 18px; border-radius: 24px; background: #ffe2bb; }
 .cr-art { display: grid; grid-template-columns: auto auto; place-content: center; place-items: center; gap: 2px 6px; }
-.cr-art.is-pile { grid-template-columns: repeat(3, 24px); gap: 0; justify-content: start; }
+.cr-art.is-pile { grid-template-columns: repeat(2, 44px); gap: 6px; }
+.cr-art.is-pile i { display: grid; width: 44px; height: 38px; place-items: center; border-radius: 10px; font: 15px/1 var(--fat); color: #fff; }
+.cr-art.is-pile i:first-child { color: #4a5296; }
+.cr-art.is-pile i:last-child { grid-column: 1 / -1; }
+.cr-art.is-jar { filter: drop-shadow(0 0 1.5px #8a5a3a); }
 .cr-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
 .cr-facts dt { font-size: 13px; }
 .cr-facts dd { font: 18px/1.2 var(--fat); color: #d3126b; }
@@ -81,5 +85,5 @@ const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%
 .cr-table tbody th { width: 58px; padding: 5px 4px 5px 12px; }
 .cr-table tbody tr:nth-child(odd) { background: rgb(255 255 255 / 0.5); }
 .cr-table td { padding: 5px 10px 5px 4px; font-size: 14.5px; font-weight: 500; text-align: right; white-space: nowrap; }
-@media (max-width: 480px) { .cr { grid-template-columns: 78px minmax(0, 1fr); gap: 10px; } .cr-art { scale: 0.8; } .cr-art.is-pile { margin-left: -8px; } .cr-table td, .cr-table thead th { padding: 5px 5px 5px 0; font-size: 12px; } .cr-table thead th { font-size: 15px; } .cr-table tbody th { width: 40px; padding: 4px 0 4px 5px; } .cr-table :deep(.cp) { scale: 0.86; margin: -3px; } .cr-facts dd { font-size: 15px; } }
+@media (max-width: 480px) { .cr { grid-template-columns: 78px minmax(0, 1fr); gap: 10px; } .cr-art { scale: 0.8; } .cr-table td, .cr-table thead th { padding: 5px 5px 5px 0; font-size: 12px; } .cr-table thead th { font-size: 15px; } .cr-table tbody th { width: 40px; padding: 4px 0 4px 5px; } .cr-table :deep(.cp) { scale: 0.86; margin: -3px; } .cr-facts dd { font-size: 15px; } }
 </style>

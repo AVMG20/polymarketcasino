@@ -1,10 +1,10 @@
 // Candy Madness' script: what the stage does with the server's round. A drop and its tumbles, the jar over the win, the sugar
 // rush, and the big win.
 import type { Container } from 'pixi.js'
-import { CM_COLS, CM_FREE_SPINS, CM_SCATTER_TRIGGER, type BonusResult, type Cell, type TumbleSequence, type TumbleStep } from '#shared/games/candymadness'
+import { CM_COLS, CM_FREE_SPINS, CM_SCATTER_TRIGGER, type BonusResult, type Cell, type Cluster, type TumbleSequence } from '#shared/games/candymadness'
 import { CANDY_HOT, CANDY_JUICE } from './candymadness-art'
 import { CandyDigits } from './candymadness-jar'
-import { type CandyGrid, type CandyStage, cellX, cellY } from './candymadness-stage'
+import { type CandyGrid, type CandyStage, cellY } from './candymadness-stage'
 import { CANDY_WIN_TIERS } from './candymadness-ui'
 import { backOut, easeIn, easeOut, elastic, lerp, linear } from './piggyriot-clock'
 
@@ -73,60 +73,57 @@ export class CandyShow {
         let paid = 0
         for (const [i, step] of seq.steps.entries()) {
             const chain = i + 1
-            await this.cluster(step, chain, fast)
-            paid += step.stepPay
             const values = new Map(step.spotsAfter.map(s => [`${s.col}:${s.row}`, s]))
-            const after = step.spotsAfter.reduce((total, s) => total + s.value, 0)
-            const gain = (after - sum) / step.winCells.length
-            let got = 0
-            let counted = 0
-            stage.hooks.sound('burst', chain)
-            stage.jolt(0.16 + Math.min(chain, 8) * 0.07 + Math.min(step.winCells.length, 20) * 0.012)
-            stage.gob.boing(0.9 + chain * 0.15)
-            const flight = Promise.all(step.clusters.map(cluster => stage.pop(cluster.cells, chain, (cell) => {
-                const spot = values.get(`${cell.col}:${cell.row}`)!
-                stage.hooks.sound('pop', got++ + chain, stage.pan(cell.col))
-                stage.setSpot(spot)
-                if (spot.value > 2) stage.hooks.sound('spot', Math.log2(spot.value), stage.pan(cell.col))
-                void stage.send(cell, CANDY_JUICE[cluster.symbol], 40, 330, () => {
-                    counted++
-                    const now = counted === step.winCells.length ? after : Math.round(sum + gain * counted)
-                    jar.set(now, hooks.sum(String(now)))
-                    stage.hooks.sound('jar', counted)
-                    if (counted === step.winCells.length) sum = after
+            // The groups win one after the other: look, see what it pays, pop.
+            for (const [n, cluster] of step.clusters.entries()) {
+                await this.look(cluster, chain, n > 0 || fast)
+                paid += cluster.pay
+                hooks.total(offset + paid, 260)
+                stage.hooks.sound('burst', chain)
+                stage.jolt(0.1 + Math.min(chain, 8) * 0.06 + Math.min(cluster.size, 20) * 0.012)
+                stage.gob.boing(0.9 + chain * 0.15)
+                let got = 0
+                const popped = stage.pop(cluster.cells, chain, (cell) => {
+                    const spot = values.get(`${cell.col}:${cell.row}`)!
+                    stage.hooks.sound('pop', got++ + chain, stage.pan(cell.col))
+                    stage.setSpot(spot)
+                    if (spot.value > 2) stage.hooks.sound('spot', Math.log2(spot.value), stage.pan(cell.col))
                 })
-            })))
-            hooks.total(offset + paid, 260)
-            await flight
+                stage.spotlight(null)
+                await popped
+                // One drop a group goes to the jar.
+                sum = [...stage.spots.values()].reduce((total, spot) => total + spot.value, 0)
+                const now = sum
+                void stage.send(stage.centre(cluster.cells), CANDY_JUICE[cluster.symbol], 0, 330, () => {
+                    jar.set(now, hooks.sum(String(now)))
+                    stage.hooks.sound('jar', n + chain)
+                })
+                await clock.wait(n < step.clusters.length - 1 ? 190 : fast ? 110 : 200)
+            }
+            // Only then does he have something to say about it, and only then do new sweets fall.
+            stage.gob.feel(chain > 2 ? 'love' : 'joy', 700)
             const word = WORDS[Math.min(chain - 3, WORDS.length - 1)]
             if (word) {
                 stage.hooks.sound('word', chain - 3)
-                stage.gob.feel('love', 900)
                 void stage.word(word, 480 + Math.min(chain - 3, 4) * 40)
+                await clock.wait(fast ? 200 : 380)
             }
-            await clock.wait(fast ? 90 : 170)
             await stage.drop(seq.steps[i + 1]?.grid ?? seq.restGrid)
-            await clock.wait(fast ? 40 : 90)
+            await clock.wait(fast ? 40 : 110)
         }
         sum = seq.multiplierSum
         jar.set(sum, hooks.sum(String(sum)))
         await this.pour(seq, offset, fast)
     }
 
-    private async cluster(step: TumbleStep, chain: number, fast: boolean) {
+    /** One group and what it pays, and nothing else. */
+    private async look(cluster: Cluster, chain: number, quick: boolean) {
         const { stage } = this
-        stage.spotlight(step.winCells)
-        const best = step.clusters.reduce((a, b) => (b.size > a.size ? b : a))
-        stage.gob.feel(chain > 2 || best.size > 8 ? 'greedy' : 'joy', 700)
-        for (const [i, cluster] of step.clusters.entries()) {
-            stage.cheer(cluster.symbol, cluster.cells, i * 50)
-            const at = middle(cluster.cells)
-            void stage.float(stage.hooks.amount(cluster.pay), at.x, at.y, 50 + Math.min(cluster.size, 15) * 2, fast ? 120 : 240)
-            if (cluster === best) stage.gob.look(at.x, at.y, 900)
-        }
+        stage.spotlight(cluster.cells, cluster.symbol)
+        stage.cheer(cluster.cells)
         stage.hooks.sound('cluster', chain)
-        await stage.clock.wait(fast ? 330 : 470)
-        stage.spotlight(null)
+        void stage.pay(stage.hooks.amount(cluster.pay), cluster.cells, 50 + Math.min(cluster.size, 15) * 2, quick ? 170 : 330)
+        await stage.clock.wait(quick ? 400 : 560)
     }
 
     /** What the tumbles paid, times everything in the jar. */
@@ -140,14 +137,10 @@ export class CandyShow {
         const view = new art.P.Container()
         view.position.set(0, 330)
         stage.over.addChild(view)
-        const shade = art.piece('shadow', view, 1)
-        shade.scale.set(7.4, 3.2)
         const digits = new CandyDigits(art, view, 118 + size * 50, 660)
         digits.set(stage.hooks.amount(seq.basePay))
-        void clock.tween(260, (k) => {
-            digits.view.scale.set(k)
-            shade.alpha = Math.min(1, k) * 0.85
-        }, backOut(2.2), 0, digits.view)
+        stage.spotlight([])
+        void clock.tween(260, k => digits.view.scale.set(k), backOut(2.2), 0, digits.view)
         await jar.shake(plain ? 170 : 360)
         const times = new CandyDigits(art, stage.over, 84, 400)
         times.set(hooks.sum(String(seq.multiplierSum)))
@@ -180,6 +173,7 @@ export class CandyShow {
         stage.hooks.sound('win', size * 6)
         void clock.tween(420, k => digits.view.scale.set(lerp(1.26, 1, k)), elastic(2, 5), 0, digits.view)
         await clock.wait(fast ? 200 : plain ? 260 : 380 + size * 420)
+        stage.spotlight(null)
         void clock.tween(190, (k) => {
             view.alpha = 1 - k
             view.y = 330 - 60 * k
@@ -194,13 +188,14 @@ export class CandyShow {
         const { clock, gob } = stage
         await stage.art.rush()
         stage.say('')
-        stage.spotlight(scatters)
-        stage.cheer('scatter', scatters)
+        stage.spotlight(scatters, 'scatter')
+        stage.cheer(scatters)
         stage.hooks.sound('trigger')
         gob.feel('love', 1400)
         stage.jolt(0.5)
-        for (const c of scatters) stage.wave(cellX(c.col), cellY(c.row), 0xff8ad0, 3, 600)
+        for (const c of scatters) stage.wave(stage.cellX(c.col), cellY(c.row), 0xff8ad0, 3, 600)
         await clock.wait(900)
+        stage.spotlight(null)
         const three = [...scatters].sort((a, b) => a.col - b.col).slice(0, CM_SCATTER_TRIGGER)
         gob.feel('wow', 2200)
         gob.look(0, 500, 1500)
@@ -213,19 +208,17 @@ export class CandyShow {
         stage.hooks.sound('riser', 3)
         // He holds it for a moment, and then he can't.
         void clock.tween(1000, k => stage.jolt(0.25 + k * 0.8), linear, 0, this)
-        await gob.swell(1, 1000)
+        await gob.swell(0.55, 1000)
         music()
         stage.hooks.sound('rush')
         void stage.flash(0.9, 700, 0xffd8f4)
         stage.jolt(1.5)
-        stage.world.heat = 1
         const turned = stage.turn('rush', 900)
-        void gob.swell(0.12, 900)
+        void gob.swell(0.05, 900)
         stage.rain(60, 1.1)
         await clock.wait(260)
         await this.title('rush', 1500)
         await turned
-        stage.world.heat = 0.15
         stage.setSpins(CM_FREE_SPINS)
         stage.hooks.sound('cookie')
         await stage.bakeCookie(true)
@@ -242,8 +235,7 @@ export class CandyShow {
             const left = CM_FREE_SPINS - spin.round
             stage.setSpins(left)
             stage.hooks.sound('spin', spin.round)
-            stage.world.heat = 0.15 + 0.85 * (spin.round / CM_FREE_SPINS) ** 1.5
-            stage.gob.fat = 0.1 + 0.3 * spin.round / CM_FREE_SPINS
+            stage.gob.fat = 0.05 + 0.13 * spin.round / CM_FREE_SPINS
             stage.say(left === 0 ? 'Last spin!' : left === 1 ? 'One more after this' : `${left} spins to go`)
             await stage.swallow()
             const { sequence } = spin
@@ -261,7 +253,6 @@ export class CandyShow {
         stage.hooks.sound('burp')
         void stage.gob.swell(0, 700)
         stage.gob.feel('calm', 1200)
-        stage.world.heat = 0
         await stage.bakeCookie(false)
         music()
         await Promise.all([stage.swallow(), stage.melt(), stage.turn('day', 900)])
@@ -343,11 +334,9 @@ export class CandyShow {
         view.position.set(stage.middle.x, stage.middle.y)
         const wide = Math.min(stage.width * 0.92, 980)
         const tall = stage.middle.y * 2
-        const wasHot = stage.world.heat
         void stage.darken(final >= 0 ? 0.48 : 0.45, 350)
         if (final >= 0) {
             gob.dance = 1
-            stage.world.heat = 1
         }
         let tier = -2
         const step = (next: number, name = next < 0 ? 'total' : CANDY_WIN_TIERS[next]!.key as string) => {
@@ -402,7 +391,7 @@ export class CandyShow {
             if (this.taps > before) clock.cancel(view)
         }, linear, 0, view)
         gob.dance = 0
-        stage.world.heat = wasHot
+        void stage.sweep()
         void stage.darken(0, 300)
         await clock.tween(260, (k) => {
             view.alpha = 1 - k
@@ -410,12 +399,5 @@ export class CandyShow {
         }, easeIn, 0, view)
         this.open = false
         view.destroy({ children: true })
-    }
-}
-
-function middle(cells: readonly Cell[]) {
-    return {
-        x: cells.reduce((sum, c) => sum + cellX(c.col), 0) / cells.length,
-        y: cells.reduce((sum, c) => sum + cellY(c.row), 0) / cells.length
     }
 }

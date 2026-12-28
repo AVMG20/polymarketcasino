@@ -51,6 +51,9 @@ export class CandyDigits {
     }
 }
 
+/** Rendered px a unit cell. */
+const K = 100 / 170
+
 /** Units: its base stands on (0, 0), it is 250 high. */
 export class CandyJar {
     readonly view: Container
@@ -64,16 +67,18 @@ export class CandyJar {
 
     constructor(private readonly art: CandyArt, private readonly clock: Clock, private readonly fx: PigFx, private readonly quiet: boolean) {
         const { P } = art
-        const k = 100 / 116
+        const k = K
         this.view = new P.Container()
         this.glow = art.piece('soft', this.view, 4)
         this.glow.y = -125
         this.glow.tint = 0xffe07a
         this.glow.blendMode = 'add'
         this.glow.alpha = 0
-        const back = new P.Graphics().roundRect(-106, -236, 212, 232, 46).fill({ color: 0x4a1040, alpha: 0.4 })
-        this.view.addChild(back)
-        const inside: Graphics = new P.Graphics().roundRect(-105, -212, 210, 208, 44).fill(0xffffff)
+        // The glass from within: straight sides, round shoulders, a neck.
+        const inside: Graphics = new P.Graphics()
+            .moveTo(-76, -4).lineTo(76, -4).quadraticCurveTo(106, -5, 107, -36).lineTo(107, -166)
+            .bezierCurveTo(107, -200, 78, -196, 78, -226).lineTo(-78, -226).bezierCurveTo(-78, -196, -107, -200, -107, -166)
+            .lineTo(-107, -36).quadraticCurveTo(-106, -5, -76, -4).fill(0xffffff)
         this.view.addChild(inside)
         this.fill = new P.Sprite(art.get('jar-fill'))
         this.fill.anchor.set(0.5, 0)
@@ -116,7 +121,7 @@ export class CandyJar {
         void this.clock.tween(420, k => this.number.view.scale.set(lerp(1.5, 1, k)), elastic(2, 6), 0, this.number)
         void this.clock.tween(380, (k) => {
             const q = Math.sin(k * Math.PI * 2) * (1 - k) * 0.07
-            this.glass.scale.set(100 / 116 * (1 + q), 100 / 116 * (1 - q))
+            this.glass.scale.set(K * (1 + q), K * (1 - q))
         }, linear, 0, this.glass)
     }
 
@@ -129,7 +134,7 @@ export class CandyJar {
         void this.clock.tween(700, k => (this.glow.alpha = Math.sin(k * Math.PI) * 0.8), linear, 0, this.glow)
         const { x, y } = this.mouth
         const n = this.quiet ? 4 : 10 + Math.round(power * 26)
-        this.fx.spray({ texture: ['banana-0', 'grape-0', 'green-1', 'red-0', 'orange-0', 'blue-0'].map(b => this.art.get(`bit-${b}`)), count: n, x, y, spread: 30, speed: [300, 640 + power * 300], angle: [-2.1, -1.05], scale: [0.5, 1.1], gravity: 1500, spin: 8, life: [0.6, 1.1], stagger: 0.16 })
+        this.fx.spray({ texture: ['banana-0', 'grape-0', 'green-1', 'red-0', 'orange-0', 'blue-0'].map(b => this.art.get(`bit-${b}`)), count: n, x, y, spread: 30, speed: [300, 640 + power * 300], angle: [-2.1, -1.05], scale: [0.34, 0.75], gravity: 1500, spin: 8, life: [0.6, 1.1], stagger: 0.16 })
         this.fx.spray({ texture: this.art.get('spark'), count: Math.ceil(n / 2), x, y, spread: 30, speed: [160, 520], angle: [-2.4, -0.7], scale: [0.12, 0.36], life: [0.4, 0.8], drag: 1.5, add: true, tint: CANDY_HOT })
         await this.clock.wait(150)
     }

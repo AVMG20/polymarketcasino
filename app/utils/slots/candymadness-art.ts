@@ -1,5 +1,5 @@
 // Candy Madness' textures: the rendered atlases (art/blender/slots/candymadness.py `pack`) plus a few drawn here (light, juice,
-// sugar, the sky).
+// the board, the numbers on its squares).
 import type { Container, Sprite, Texture } from 'pixi.js'
 import type { CandySymbol } from '#shared/games/candymadness'
 import atlas from './candymadness-atlas.json'
@@ -12,18 +12,22 @@ export type GobMood = 'day' | 'rush'
 
 const SHEETS = ['sweets', 'gob-day', 'gob-rush', 'props', 'letters'] as const
 export type CandySheet = typeof SHEETS[number]
-const SCENES = ['valley-day', 'valley-rush'] as const
+const SCENES = ['sky-day', 'sky-rush'] as const
 /** What only the free spins need. */
-const LATE = ['gob-rush', 'valley-rush'] as const
+const LATE = ['gob-rush', 'sky-rush'] as const
 const FIRST = [...SHEETS, ...SCENES].filter(name => !LATE.includes(name as typeof LATE[number]))
 
 export const candyAsset = (name: string) => `/slots/candymadness/${name}.webp?v=${atlas.version}`
 
 /** What a sweet's juice looks like. */
-export const CANDY_JUICE: Record<CandySymbol, number> = { grape: 0xa24dff, blue: 0x3b9dff, banana: 0xffd02e, green: 0x5be03a, orange: 0xff8a2a, red: 0xff3048, scatter: 0xff5cb0 }
+export const CANDY_JUICE: Record<CandySymbol, number> = { grape: 0x9a3df2, blue: 0x2196fb, banana: 0xffbf12, green: 0x2fc437, orange: 0xff8014, red: 0xf52a45, scatter: 0xff4fa3 }
 
-/** The colour a multiplier spot glows in. */
-export const CANDY_SPOT: Record<number, number> = { 2: 0x16d6b4, 4: 0x1fa8ff, 8: 0x4a5dff, 16: 0x9a3dff, 32: 0xf23bd2, 64: 0xff2450, 128: 0xff5a12, 256: 0xffa200, 512: 0xffd21f, 1024: 0xe8f4ff, 2048: 0xff8adf }
+/** A multiplier spot from ×2 up: one slate blue no sweet has, deeper with every doubling. Its colour, how much of it, and its number's. */
+const SPOT_STEPS = [[0xaab4de, 0.34], [0xa2addb, 0.44], [0x99a4d7, 0.54], [0x8e9ad2, 0.64], [0x828ecb, 0.74], [0x6c78bf, 0.88], [0x606cb5, 0.92], [0x5661ad, 0.95], [0x4b55a2, 0.97], [0x424b98, 0.97], [0x363e89, 1]] as const
+export function candySpot(value: number) {
+    const [color, alpha] = SPOT_STEPS[Math.min(SPOT_STEPS.length, Math.max(1, Math.round(Math.log2(value)))) - 1]!
+    return { color, alpha }
+}
 
 export const CANDY_HOT = [0xff2f86, 0xff7414, 0xffcf1a, 0x2fd11a, 0x1fa8ff, 0x9a3dff]
 
@@ -216,12 +220,30 @@ export class CandyArt {
             c.lineTo(0, 34)
             c.fill()
         })
-        this.draw('sky', 4, 256, (c) => {
+        // What the sweets lie on: a pale pane the sky shines through.
+        const pane = (name: string, stops: string[]) => this.draw(name, 4, 256, (c) => {
             const g = c.createLinearGradient(0, 0, 0, 256)
-            for (const [at, color] of [[0, '#ffb21f'], [0.3, '#ffd23f'], [0.62, '#ffe98a'], [1, '#fff6d2']] as const) g.addColorStop(at, color)
+            stops.forEach((color, i) => g.addColorStop(i / (stops.length - 1), color))
             c.fillStyle = g
             c.fillRect(0, 0, 4, 256)
         })
+        pane('pane-day', ['rgba(226,241,253,0.9)', 'rgba(241,247,254,0.9)', 'rgba(255,241,248,0.9)'])
+        pane('pane-rush', ['rgba(222,218,250,0.92)', 'rgba(240,226,250,0.92)', 'rgba(255,232,232,0.92)'])
+        this.draw('square', 236, 200, (c) => {
+            c.fillStyle = '#fff'
+            c.beginPath()
+            c.roundRect(6, 6, 224, 188, 40)
+            c.fill()
+        })
+        for (let step = 1; step <= 11; step++) {
+            this.draw(`tag-${2 ** step}`, 220, 72, (c) => {
+                c.font = '58px "Bagel Fat One", system-ui, sans-serif'
+                c.textAlign = 'center'
+                c.textBaseline = 'middle'
+                c.fillStyle = step > 5 ? '#ffffff' : '#4a5296'
+                c.fillText(`×${2 ** step}`, 110, 40)
+            })
+        }
     }
 
     destroy() {
