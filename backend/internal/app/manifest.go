@@ -12,7 +12,8 @@ import (
 // Manifest is what the casino declares to the hub: one game, "casino", with its ten star
 // levels (one per casino goal reached).
 func (a *App) Manifest() hub.Manifest {
-	cover := a.Config.PublicURL + "/images/casino-cover.webp"
+	// The version gets a new picture (art/blender/cover.py) past the CDN and browser caches.
+	cover := a.Config.PublicURL + "/images/casino-cover.webp?v=2"
 	stars := make([]hub.ManifestStar, len(rules.StarLevels))
 	for i, level := range rules.StarLevels {
 		stars[i] = hub.ManifestStar{Key: level.Key, Name: level.Name, Description: level.Description}

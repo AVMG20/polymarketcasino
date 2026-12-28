@@ -382,7 +382,7 @@ func TestManifest(t *testing.T) {
 		t.Fatalf("%d games", len(m.Games))
 	}
 	g := m.Games[0]
-	if g.Slug != "casino" || g.PlayPath != "/" || *g.Cover != "http://casino.test/images/casino-cover.webp" || len(g.Stars) != rules.MaxStarLevel || len(g.Tagline) > 80 || len(g.Description) > 5_000 {
+	if g.Slug != "casino" || g.PlayPath != "/" || *g.Cover != "http://casino.test/images/casino-cover.webp?v=2" || len(g.Stars) != rules.MaxStarLevel || len(g.Tagline) > 80 || len(g.Description) > 5_000 {
 		t.Errorf("%+v", g)
 	}
 	keys := map[string]bool{}
