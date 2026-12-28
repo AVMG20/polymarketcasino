@@ -374,7 +374,7 @@ def candymadness():
         for s in (-1, 1):
             noink(f.shape([(fw / 2 + s * 3.6, 8.2), (fw / 2 + s * 8, 5), (fw / 2 + s * 8, 11.4)], .035, .03, mat('#ff9fd0', .4), .003))
         noink(f.shape([(fw / 2 - 2.6, 5.2), (fw / 2 - .6, 4.2), (fw / 2 + 2.4, 11), (fw / 2 + .4, 12)], .048, .02, mat('#ffffff', .4), .002))
-    k = Skin('#ff86c6', '#a83bd6', reel='#fff4fb', belly='#aef3ee', header='#fff3a8', trims='#ffffff', front=front, buttons=('#22c6c0', '#ffd23f', '#a855f7'))
+    k = Skin('#ff3d9a', '#5a2618', reel='#fff4e0', belly='#ffd23f', header='#ffb21f', trims='#ffffff', front=front, buttons=('#22c6c0', '#ffd23f', '#a855f7'))
     def dress(x, z0, i, n):
         # Frosting running down over the top edge.
         icing = mat('#fff6fb', .25, coat=.7) if not S.gold else lacquer(lighten(S.accent, .2))
@@ -395,8 +395,8 @@ def candymadness():
         for gx in (.09, 2.91):
             for j in range(11):
                 cyl(gx, .1, z0 + j * 6.6, .085, 6.8, mat('#ffffff', .3, coat=.5) if j % 2 else lacquer('#ff3f9a') if not S.gold else rich_gold(), 0)
-        backdrop(z0, k, '#c06cf0', '#ff4fa3', posts=False)
-    bank_of(k, H.lollipop, back=back, dress=dress, minis=[lambda *a: H.lollipop(*a, flanked=False)] * 3)
+        backdrop(z0, k, '#ffb21f', '#ff2f86', posts=False)
+    bank_of(k, H.gob, back=back, dress=dress, big=1.2, small=.78)
 
 
 def bookofshadows():

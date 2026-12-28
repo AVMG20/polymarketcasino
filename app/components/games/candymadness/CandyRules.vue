@@ -1,450 +1,85 @@
 <script setup lang="ts">
-import '~/assets/css/candy-madness.css'
-// Rules and paytable for Candy Madness. Every figure comes from the live game
-// constants, so this panel can't drift from the maths. Nuxt UI's UModal
-// rebuilt on reka-ui's dialog with the same overlay, panel and sizes.
-import { XIcon } from 'lucide-vue-next'
-import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import {
-    candyMadnessStake,
-    CM_BONUS_HUNT_COST,
-    CM_BUY_FREESPINS_COST,
-    CM_COLS,
-    CM_FREE_SPINS,
-    CM_MAX_WIN_MULT,
-    CM_MIN_CLUSTER,
-    CM_MULT_CAP,
-    CM_MULT_START,
-    CM_ROWS,
-    CM_SCATTER_TRIGGER
-} from '#shared/games/candymadness'
+// How it plays and what it pays. Every number comes from the rules, so this can't drift from them.
+import { candyMadnessStake, CM_BONUS_HUNT_COST, CM_BUY_FREESPINS_COST, CM_COLS, CM_FREE_SPINS, CM_MAX_WIN_MULT, CM_MIN_CLUSTER, CM_MULT_CAP, CM_MULT_START, CM_ROWS, CM_SCATTER_TRIGGER, type CandySymbol } from '#shared/games/candymadness'
 import { findGame } from '#shared/games/registry'
-import { CANDY_INFO, candyDataUrl } from '~/utils/slots/candymadness-art'
-import {
-    CANDY_BONUS_ODDS,
-    CANDY_HUNT_BONUS_ODDS,
-    CANDY_PAY_SIZES,
-    candyPaytable,
-    formatPayMult
-} from '~/utils/slots/candymadness-ui'
+import CandyDialog from '~/components/games/candymadness/CandyDialog.vue'
+import CandyPic from '~/components/games/candymadness/CandyPic.vue'
+import { CANDY_BONUS_ODDS, CANDY_HUNT_BONUS_ODDS, CANDY_PAY_SIZES, candyPaytable, formatPayMult } from '~/utils/slots/candymadness-ui'
 
+const props = defineProps<{ bet: number }>()
 const open = defineModel<boolean>('open', { default: false })
-defineProps<{ bet: number }>()
 
-const rtp = Math.round(findGame('candymadness')!.rtp * 1000) / 10
+const TABS = [['play', 'How it plays'], ['pays', 'What it pays']] as const
+const tab = ref<typeof TABS[number][0]>('play')
+const NAMES: Record<Exclude<CandySymbol, 'scatter'>, string> = { grape: 'Gummy bear', blue: 'Bonbon', banana: 'Banana', green: 'Sour ring', orange: 'Candy corn', red: 'Heart' }
 const rows = candyPaytable()
-const tab = ref<'rules' | 'pays'>('rules')
+const rtp = `${formatNumber((findGame('candymadness')?.rtp ?? 0) * 100, false)}%`
 </script>
 
 <template>
-  <DialogRoot v-model:open="open">
-    <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[100] bg-background/80 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
-      <DialogContent
-        class="candy-theme fixed top-1/2 left-1/2 z-[101] flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-background shadow-lg ring ring-border focus:outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 sm:max-h-[calc(100dvh-4rem)] max-w-[620px]"
-        :aria-describedby="undefined"
-      >
-        <DialogTitle class="sr-only">
-          Candy Madness rules
-        </DialogTitle>
-      <div class="cmr__panel">
-        <header class="cmr__head">
-          <div class="cmr__tabs">
-            <button
-              :class="{ on: tab === 'rules' }"
-              :aria-pressed="tab === 'rules'"
-              @click="tab = 'rules'"
-            >
-              How to play
-            </button>
-            <button
-              :class="{ on: tab === 'pays' }"
-              :aria-pressed="tab === 'pays'"
-              @click="tab = 'pays'"
-            >
-              Paytable
-            </button>
-          </div>
-          <button
-            class="cmr__close"
-            aria-label="Close"
-            @click="open = false"
-          >
-            <XIcon />
-          </button>
-        </header>
-
-        <div
-          v-if="tab === 'rules'"
-          class="cmr__body"
-        >
-          <section class="cmr__step">
-            <span class="cmr__num">1</span>
-            <div>
-              <h3>Match clusters</h3>
-              <p>
-                The board is {{ CM_COLS }}×{{ CM_ROWS }}. Connect <b>{{ CM_MIN_CLUSTER }} or more</b> of the same candy
-                side by side (not diagonally) to win. Bigger clusters pay more.
-              </p>
-            </div>
-          </section>
-          <section class="cmr__step">
-            <span class="cmr__num">2</span>
-            <div>
-              <h3>Tumbles</h3>
-              <p>
-                Winning candies pop, everything above falls down and new candies drop in. This repeats until
-                nothing new matches, so one spin can win several times.
-              </p>
-            </div>
-          </section>
-          <section class="cmr__step">
-            <span class="cmr__num">3</span>
-            <div>
-              <h3>Multiplier spots</h3>
-              <p>
-                Each square where a candy pops lights up as a <b>×{{ CM_MULT_START }}</b> spot. Every later pop on the
-                same square doubles it, up to <b>×{{ formatNumber(CM_MULT_CAP, false) }}</b>. When the tumbles stop,
-                all spots are <b>added together</b> and your spin's total win is multiplied by that sum.
-              </p>
-            </div>
-          </section>
-          <section class="cmr__step cmr__step--bonus">
-            <img
-              :src="candyDataUrl('scatter', 96)"
-              alt=""
-              class="cmr__lolly"
-            >
-            <div>
-              <h3>Free spins</h3>
-              <p>
-                Land <b>{{ CM_SCATTER_TRIGGER }} or more lollipops</b> anywhere for <b>{{ CM_FREE_SPINS }} free spins</b>
-                (about 1 in {{ formatNumber(CANDY_BONUS_ODDS, false) }} spins). During free spins the multiplier spots
-                <b>stay on the board</b> and keep growing, so late spins can pay far more than early ones.
-              </p>
-            </div>
-          </section>
-
-          <div class="cmr__grid">
-            <div class="cmr__card">
-              <h4>Buy Free Spins</h4>
-              <p>Costs <b>{{ formatNumber(CM_BUY_FREESPINS_COST, false) }}× bet</b>. Skips the base game and starts {{ CM_FREE_SPINS }} free spins.</p>
-              <span class="cmr__price">{{ formatNumber(candyMadnessStake(bet, 'buyFreeSpins')) }}</span>
-            </div>
-            <div class="cmr__card">
-              <h4>Bonus Hunter</h4>
-              <p>
-                Each spin costs <b>{{ formatNumber(CM_BONUS_HUNT_COST, false) }}× bet</b> and always drops at least one lollipop. Free spins
-                land about 1 in {{ formatNumber(CANDY_HUNT_BONUS_ODDS, false) }} spins.
-              </p>
-              <span class="cmr__price">{{ formatNumber(candyMadnessStake(bet, 'bonusHunt')) }} / spin</span>
-            </div>
-          </div>
-
-          <ul class="cmr__facts">
-            <li><span>Return to player</span><b>{{ rtp }}%</b></li>
-            <li><span>Max win</span><b>{{ formatNumber(CM_MAX_WIN_MULT, false) }}× bet</b></li>
-            <li><span>Controls</span><b>Space spins</b></li>
-          </ul>
-        </div>
-
-        <div
-          v-else
-          class="cmr__body"
-        >
-          <p class="cmr__note">
-            Wins per cluster, in × your bet, before multiplier spots. Multiplier spots boost the final coin win.
-          </p>
-          <div class="cmr__table-wrap">
-            <table class="cmr__table">
-              <thead>
-                <tr>
-                  <th />
-                  <th
-                    v-for="n in CANDY_PAY_SIZES"
-                    :key="n"
-                  >
-                    {{ n }}{{ n === CANDY_PAY_SIZES[CANDY_PAY_SIZES.length - 1] ? '+' : '' }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in rows"
-                  :key="row.sym"
-                >
-                  <th>
-                    <img
-                      :src="candyDataUrl(row.sym, 96)"
-                      :alt="CANDY_INFO[row.sym].name"
-                      :title="CANDY_INFO[row.sym].name"
-                    >
-                  </th>
-                  <td
-                    v-for="(p, i) in row.pays"
-                    :key="i"
-                    :class="{ top: i === row.pays.length - 1 }"
-                  >
-                    {{ formatPayMult(p) }}×
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="cmr__note">
-            At your current bet of {{ formatNumber(bet) }}, a 15+ cluster of hearts pays
-            {{ formatNumber(bet * (rows[0]?.pays[CANDY_PAY_SIZES.length - 1] ?? 0)) }} before multipliers.
-          </p>
-        </div>
+  <CandyDialog v-model:open="open" v-model:tab="tab" label="Candy Madness" :tabs="TABS" wide>
+    <template v-if="tab === 'play'">
+      <section class="cr">
+        <span class="cr-art"><CandyPic v-for="n in 4" :key="n" name="grape" :size="40" /></span>
+        <div><h3>Feed Gob</h3><p>His mouth holds {{ CM_COLS }}×{{ CM_ROWS }} sweets. <b>{{ CM_MIN_CLUSTER }} or more</b> of the same, touching up, down, left or right, pop and pay. What was above falls down, new sweets drop in, and that goes on until nothing matches.</p></div>
+      </section>
+      <section class="cr">
+        <span class="cr-art is-pile"><CandyPic v-for="v in [2, 8, 64]" :key="v" :name="`tile-${v}`" :size="54" /></span>
+        <div><h3>Spots that double</h3><p>Every square a sweet pops on becomes a <b>×{{ CM_MULT_START }}</b> spot. Each next pop there doubles it, up to <b>×{{ formatNumber(CM_MULT_CAP, false) }}</b>.</p></div>
+      </section>
+      <section class="cr">
+        <span class="cr-art"><CandyPic sheet="props" name="jar" :size="92" /></span>
+        <div><h3>The jar</h3><p>All spots <b>add up</b> in the jar. When the board comes to rest, the jar is poured over the spin: everything it won, times that number.</p></div>
+      </section>
+      <section class="cr is-rush">
+        <span class="cr-art"><CandyPic name="scatter" :size="96" /></span>
+        <div><h3>Sugar Rush</h3><p><b>{{ CM_SCATTER_TRIGGER }} lollipops</b> on the first drop, anywhere, give <b>{{ CM_FREE_SPINS }} free spins</b> (about 1 in {{ formatNumber(CANDY_BONUS_ODDS, false) }} spins). The spots <b>stay</b> from spin to spin and keep doubling, so the last spins can pay far more than the first.</p></div>
+      </section>
+      <section class="cr is-plain">
+        <h3>The sweet shop</h3>
+        <p><b>Sugar Rush</b> costs {{ formatNumber(CM_BUY_FREESPINS_COST, false) }}× your bet ({{ formatNumber(candyMadnessStake(props.bet, 'buyFreeSpins')) }} now) and starts the free spins at once.</p>
+        <p><b>Bonus Hunter</b> makes a spin cost {{ formatNumber(CM_BONUS_HUNT_COST, false) }}× your bet ({{ formatNumber(candyMadnessStake(props.bet, 'bonusHunt')) }} now). It always drops at least one lollipop, and the rush comes about 1 in {{ formatNumber(CANDY_HUNT_BONUS_ODDS, false) }} spins.</p>
+      </section>
+      <dl class="cr-facts">
+        <div><dt>Returns</dt><dd>{{ rtp }}</dd></div>
+        <div><dt>Most a round pays</dt><dd>{{ formatNumber(CM_MAX_WIN_MULT, false) }}× bet</dd></div>
+        <div><dt>Space</dt><dd>spins and skips</dd></div>
+      </dl>
+    </template>
+    <template v-else>
+      <p>What one cluster pays, in × your bet, by its size and before the jar.</p>
+      <div class="cr-table">
+        <table>
+          <thead><tr><th><span class="sr-only">Sweet</span></th><th v-for="(n, i) in CANDY_PAY_SIZES" :key="n" scope="col">{{ n }}{{ i === CANDY_PAY_SIZES.length - 1 ? '+' : '' }}</th></tr></thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.sym">
+              <th scope="row"><CandyPic :name="row.sym" :size="42" /><span class="sr-only">{{ NAMES[row.sym] }}</span></th>
+              <td v-for="(pay, i) in row.pays" :key="i">{{ formatPayMult(pay) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      </DialogContent>
-    </DialogPortal>
-  </DialogRoot>
+      <p>A cluster of 7, 9, 11, 13 or 14 pays at least what the size before it does. At a bet of {{ formatNumber(props.bet) }}, 15 hearts pay {{ formatNumber(props.bet * rows[0]!.pays.at(-1)!) }}, and a jar of ×100 makes that {{ formatNumber(props.bet * rows[0]!.pays.at(-1)! * 100) }}.</p>
+    </template>
+  </CandyDialog>
 </template>
 
 <style scoped>
-.cmr__panel {
-  width: 100%;
-  max-height: inherit;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  color: var(--cmx-text);
-  background: var(--candy-surface);
-  overflow: hidden;
-}
-
-.cmr__head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 18px;
-  border-bottom: 1px solid var(--candy-border);
-}
-
-.cmr__tabs {
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--candy-bg);
-}
-
-.cmr__tabs button {
-  padding: 7px 14px;
-  border-radius: 7px;
-  font-weight: 500;
-  font-size: 14px;
-  color: var(--cmx-text-muted);
-  cursor: pointer;
-}
-
-.cmr__tabs button.on {
-  color: var(--cmx-text-highlighted);
-  background: var(--candy-soft);
-}
-
-.cmr__close {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  color: var(--cmx-text-muted);
-  background: var(--candy-bg);
-  cursor: pointer;
-}
-
-.cmr__close:hover {
-  color: var(--cmx-text-highlighted);
-  background: var(--candy-soft);
-}
-
-.cmr__body {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.cmr__step {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.cmr__step h3 {
-  font-family: 'Lilita One', system-ui, sans-serif;
-  font-size: 19px;
-  letter-spacing: 0.01em;
-  color: var(--cmx-text-highlighted);
-}
-
-.cmr__step p {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--cmx-text-muted);
-}
-
-.cmr__step b {
-  color: var(--cmx-text);
-}
-
-.cmr__num {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  margin-top: 2px;
-  border-radius: 50%;
-  font-weight: 600;
-  color: var(--cmx-text-highlighted);
-  background: var(--candy-soft);
-  border: 1px solid var(--candy-border);
-}
-
-.cmr__step--bonus {
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--candy-soft);
-  border: 1px solid var(--candy-border);
-}
-
-.cmr__lolly {
-  width: 48px;
-  height: 48px;
-  flex: none;
-}
-
-.cmr__grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-@media (max-width: 520px) {
-  .cmr__grid { grid-template-columns: 1fr; }
-}
-
-.cmr__card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px;
-  border-radius: 12px;
-  background: var(--candy-bg);
-  border: 1px solid var(--candy-border);
-}
-
-.cmr__card h4 {
-  font-weight: 600;
-  color: var(--cmx-text-highlighted);
-}
-
-.cmr__card p {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--cmx-text-muted);
-}
-
-.cmr__price {
-  align-self: flex-start;
-  margin-top: auto;
-  padding: 3px 9px;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--cmx-text-highlighted);
-  background: var(--candy-soft);
-}
-
-.cmr__facts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.cmr__facts li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 10px 4px;
-  border-radius: 10px;
-  background: var(--candy-elevated);
-  text-align: center;
-}
-
-.cmr__facts span {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--cmx-text-muted);
-}
-
-.cmr__facts b {
-  font-size: 14px;
-  color: var(--cmx-text-highlighted);
-}
-
-.cmr__note {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--cmx-text-muted);
-}
-
-.cmr__table-wrap {
-  overflow-x: auto;
-  border-radius: 12px;
-  border: 1px solid var(--candy-border);
-  background: var(--candy-bg);
-}
-
-.cmr__table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.cmr__table thead th {
-  padding: 10px 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--cmx-text-highlighted);
-  text-align: right;
-  white-space: nowrap;
-}
-
-.cmr__table tbody th {
-  padding: 4px 8px;
-}
-
-.cmr__table tbody th img {
-  width: 40px;
-  height: 40px;
-  display: block;
-}
-
-.cmr__table tbody tr:nth-child(odd) {
-  background: var(--candy-elevated);
-}
-
-.cmr__table td {
-  padding: 6px 8px;
-  text-align: right;
-  font-size: 13px;
-  color: var(--cmx-text);
-  white-space: nowrap;
-}
-
-.cmr__table td.top {
-  font-weight: 600;
-  color: var(--cmx-text-highlighted);
-}
-
+.cr { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 14px; }
+.cr h3 { font: 21px/1.2 var(--fat); color: #d3126b; }
+.cr.is-rush { padding: 12px 16px 12px 8px; border-radius: 24px; background: linear-gradient(135deg, #7a1fd0, #d81c9a); color: #ffe9fb; }
+.cr.is-rush :is(h3, b) { color: #fff; }
+.cr.is-plain { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px 18px; border-radius: 24px; background: #ffe2bb; }
+.cr-art { display: grid; grid-template-columns: auto auto; place-content: center; place-items: center; gap: 2px 6px; }
+.cr-art.is-pile { grid-template-columns: repeat(3, 24px); gap: 0; justify-content: start; }
+.cr-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
+.cr-facts dt { font-size: 13px; }
+.cr-facts dd { font: 18px/1.2 var(--fat); color: #d3126b; }
+.cr-table { overflow-x: auto; border-radius: 20px; background: #ffe2bb; }
+.cr-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cr-table thead th { padding: 10px 8px 6px; font: 17px/1 var(--fat); color: #d3126b; text-align: right; }
+.cr-table tbody th { width: 58px; padding: 5px 4px 5px 12px; }
+.cr-table tbody tr:nth-child(odd) { background: rgb(255 255 255 / 0.5); }
+.cr-table td { padding: 5px 10px 5px 4px; font-size: 14.5px; font-weight: 500; text-align: right; white-space: nowrap; }
+@media (max-width: 480px) { .cr { grid-template-columns: 78px minmax(0, 1fr); gap: 10px; } .cr-art { scale: 0.8; } .cr-art.is-pile { margin-left: -8px; } .cr-table td, .cr-table thead th { padding: 5px 5px 5px 0; font-size: 12px; } .cr-table thead th { font-size: 15px; } .cr-table tbody th { width: 40px; padding: 4px 0 4px 5px; } .cr-table :deep(.cp) { scale: 0.86; margin: -3px; } .cr-facts dd { font-size: 15px; } }
 </style>

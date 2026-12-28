@@ -1,188 +1,173 @@
-// Candy Madness sound playback. Every effect is synthesized on the fly
-// (app/utils/slots/candymadness-synth.ts); nothing is fetched. Per-event
-// levels, cooldowns and voice caps, persisted enable/volume.
+// Candy Madness sound playback: one-shot recipes and the two-track band of
+// app/utils/slots/candymadness-synth.ts. Everything is synthesised, nothing is fetched.
 //
-// Signal chain: voice (level, pan) -> master gain (player volume) ->
-// compressor -> speakers, so a long tumble chain squashes instead of clipping.
+// effects → effects gain ┐
+// music → fade → music gain ┴→ compressor → speakers
+//
+// Mute, effects volume and music volume persist per browser.
+import { CANDY_SOUNDS, CandyBand, type CandySound, type CandyTrack } from '~/utils/slots/candymadness-synth'
+import { SynthVoice, synthWarmUp } from '~/utils/slots/synth-voice'
 
-import {
-    CANDY_SOUND_COOLDOWNS,
-    CANDY_SOUND_DEFAULT_VOICE_CAP,
-    CANDY_SOUND_LEVELS,
-    CANDY_SOUND_MAX_VOICES,
-    CANDY_SOUND_VOICE_CAPS,
-    CANDY_SYNTH_JITTER,
-    CANDY_SYNTH_RECIPES,
-    CandySynthVoice,
-    type CandySoundEvent
-} from '~/utils/slots/candymadness-synth'
-import { synthWarmUp as shapezzSynthWarmUp } from '~/utils/slots/synth-voice'
+const STORE = { enabled: 'candymadness-sound-enabled', volume: 'candymadness-sound-volume', music: 'candymadness-sound-music' }
+const MAX_VOICES = 26
+const MUSIC_LEVEL = 0.42
 
-const ENABLED_KEY = 'candymadness-sound-enabled'
-const VOLUME_KEY = 'candymadness-sound-volume'
-
-const soundEnabled = ref(true)
-const soundVolume = ref(70)
-
-interface MasterBus {
-    input: GainNode
-    compressor: DynamicsCompressorNode
-}
-
-interface ActiveVoice {
-    event: CandySoundEvent
-    voice: CandySynthVoice
-}
+const soundOn = ref(true)
+const volume = ref(70)
+const musicVolume = ref(50)
 
 let ctx: AudioContext | null = null
-let bus: MasterBus | null = null
-const voices: ActiveVoice[] = []
-const lastPlayedAt = new Map<CandySoundEvent, number>()
+let effects: GainNode | null = null
+let music: GainNode | null = null
+let duckGain: GainNode | null = null
+let band: CandyBand | null = null
+let bandFade: GainNode | null = null
+let wanted: CandyTrack | null = null
+let active = false
 let initialized = false
+const voices: SynthVoice[] = []
+const last = new Map<CandySound, number>()
 
-function ensureContext(): AudioContext | null {
+const effectsLevel = () => (soundOn.value ? volume.value / 100 : 0)
+const musicLevel = () => (soundOn.value ? (musicVolume.value / 100) * MUSIC_LEVEL : 0)
+
+function ensure(): AudioContext | null {
     if (!import.meta.client) return null
-    if (!ctx) {
-        const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-        if (!Ctx) return null
-        ctx = new Ctx()
-    }
+    if (ctx) return ctx
+    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctx) return null
+    ctx = new Ctx()
+    const squash = ctx.createDynamicsCompressor()
+    squash.threshold.value = -13
+    squash.ratio.value = 8
+    squash.attack.value = 0.003
+    squash.release.value = 0.2
+    squash.connect(ctx.destination)
+    effects = ctx.createGain()
+    effects.gain.value = effectsLevel()
+    effects.connect(squash)
+    music = ctx.createGain()
+    music.gain.value = musicLevel()
+    music.connect(squash)
+    duckGain = ctx.createGain()
+    duckGain.connect(music)
+    synthWarmUp(ctx)
     return ctx
 }
 
-function masterLevel(): number {
-    return Math.max(0, Math.min(1, soundVolume.value / 100))
-}
-
-function ensureBus(context: AudioContext): MasterBus {
-    if (bus) return bus
-    const input = context.createGain()
-    input.gain.value = masterLevel()
-    const compressor = context.createDynamicsCompressor()
-    compressor.threshold.value = -14
-    compressor.knee.value = 10
-    compressor.ratio.value = 8
-    compressor.attack.value = 0.003
-    compressor.release.value = 0.2
-    input.connect(compressor)
-    compressor.connect(context.destination)
-    bus = { input, compressor }
-    return bus
-}
-
-function runningContext(): AudioContext | null {
-    if (!import.meta.client || !soundEnabled.value || soundVolume.value <= 0) return null
-    const context = ensureContext()
-    if (!context) return null
-    if (context.state !== 'running') {
-        // Scheduling on a frozen clock would burst everything out on resume.
-        void context.resume().catch(() => {})
-        return null
-    }
-    return context
-}
-
-/** Call from a user gesture so the first real cue can play. */
-function unlock() {
-    if (!import.meta.client || !soundEnabled.value) return
-    const context = ensureContext()
-    if (!context) return
-    if (context.state !== 'running') void context.resume().catch(() => {})
-    shapezzSynthWarmUp(context)
-}
-
-function removeVoice(entry: ActiveVoice) {
-    const index = voices.indexOf(entry)
-    if (index !== -1) voices.splice(index, 1)
-}
-
-function steal(entry: ActiveVoice) {
-    removeVoice(entry)
-    entry.voice.release()
-}
-
-interface PlayOptions {
-    /** Recipe hint: chain level, column, tier... */
-    intensity?: number
-    /** Stereo position -1..1. */
-    pan?: number
-}
-
-function play(event: CandySoundEvent, options: PlayOptions = {}) {
-    const context = runningContext()
-    if (!context) return
+/** Play an effect. `k` is its hint (reel, size, step), `pan` −1 to 1. */
+function play(sound: CandySound, k = 0, pan = 0) {
+    if (!active || !soundOn.value || volume.value <= 0) return
+    const context = ensure()
+    if (!context || !effects || context.state !== 'running') return
+    const [level, cooldown, recipe] = CANDY_SOUNDS[sound]
     const now = performance.now()
-    if (now - (lastPlayedAt.get(event) ?? -Infinity) < CANDY_SOUND_COOLDOWNS[event]) return
-    lastPlayedAt.set(event, now)
-
-    const cap = CANDY_SOUND_VOICE_CAPS[event] ?? CANDY_SOUND_DEFAULT_VOICE_CAP
-    let same = 0
-    for (const entry of voices) if (entry.event === event) same++
-    if (same >= cap) {
-        const oldest = voices.find(entry => entry.event === event)
-        if (oldest) steal(oldest)
+    if (now - (last.get(sound) ?? -Infinity) < cooldown) return
+    last.set(sound, now)
+    while (voices.length >= MAX_VOICES) voices.shift()!.release()
+    const voice = new SynthVoice(context, effects, { level, pan: Math.max(-0.7, Math.min(0.7, pan)), pitch: 1 + (Math.random() - 0.5) * 0.05, start: context.currentTime + 0.004 })
+    voice.onDone = () => {
+        const i = voices.indexOf(voice)
+        if (i >= 0) voices.splice(i, 1)
     }
-    while (voices.length >= CANDY_SOUND_MAX_VOICES) steal(voices[0]!)
-
-    const jitter = CANDY_SYNTH_JITTER[event] ?? 0
-    const voice = new CandySynthVoice(context, ensureBus(context).input, {
-        level: CANDY_SOUND_LEVELS[event],
-        pan: Math.max(-0.8, Math.min(0.8, options.pan ?? 0)),
-        pitch: 1 + (Math.random() * 2 - 1) * jitter,
-        start: context.currentTime + 0.005
-    })
-    const entry: ActiveVoice = { event, voice }
-    voice.onDone = () => removeVoice(entry)
-    voices.push(entry)
+    voices.push(voice)
     try {
-        CANDY_SYNTH_RECIPES[event](voice, Math.max(0, options.intensity ?? 0))
+        recipe(voice, k)
     } catch {
+        // A sound never stops the show.
         voice.release(0)
     }
     voice.seal()
 }
 
-function stopAll() {
-    lastPlayedAt.clear()
-    for (const entry of voices.splice(0)) entry.voice.release(0.03)
+function dropBand(fade = 0.5) {
+    if (!band || !bandFade || !ctx) return
+    const [old, gain] = [band, bandFade]
+    band = null
+    bandFade = null
+    gain.gain.cancelScheduledValues(ctx.currentTime)
+    gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime)
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + fade)
+    old.stop()
+    setTimeout(() => gain.disconnect(), fade * 1000 + 400)
+}
+
+function syncMusic() {
+    const on = active && soundOn.value && musicVolume.value > 0 && !document.hidden && ctx?.state === 'running'
+    if (!on || !wanted) return dropBand(0.25)
+    if (band?.track === wanted) return
+    dropBand()
+    bandFade = ctx!.createGain()
+    bandFade.gain.setValueAtTime(0, ctx!.currentTime)
+    bandFade.gain.linearRampToValueAtTime(1, ctx!.currentTime + 0.5)
+    bandFade.connect(duckGain!)
+    band = new CandyBand(ctx!, bandFade, wanted)
+    band.start()
+}
+
+function setMusic(track: CandyTrack | null) {
+    wanted = track
+    if (import.meta.client) syncMusic()
+}
+
+/** Pull the music down under a moment (1 is full). */
+function duck(level: number, seconds = 0.15) {
+    if (ctx && duckGain) duckGain.gain.setTargetAtTime(level, ctx.currentTime, seconds)
+}
+
+/** Call on a user gesture: browsers start audio muted. */
+function unlock() {
+    const context = ensure()
+    if (!context) return
+    if (context.state === 'running') return syncMusic()
+    void context.resume().then(syncMusic).catch(() => {})
+}
+
+function start() {
+    active = true
+    wanted = 'valley'
+    document.addEventListener('visibilitychange', syncMusic)
+}
+
+function stop() {
+    active = false
+    wanted = null
+    document.removeEventListener('visibilitychange', syncMusic)
+    for (const voice of voices.splice(0)) voice.release(0.05)
+    dropBand(0.1)
+    duck(1)
+    // Nothing plays between visits: let the device sleep.
+    setTimeout(() => {
+        if (!active) void ctx?.suspend().catch(() => {})
+    }, 600)
 }
 
 function initialize() {
     if (!import.meta.client || initialized) return
     initialized = true
     try {
-        const storedEnabled = localStorage.getItem(ENABLED_KEY)
-        const storedVolume = localStorage.getItem(VOLUME_KEY)
-        if (storedEnabled !== null) soundEnabled.value = storedEnabled === 'true'
-        // Number(null) is 0, so check for null before trusting the stored volume.
-        if (storedVolume !== null && Number.isFinite(Number(storedVolume))) {
-            soundVolume.value = Math.max(0, Math.min(100, Number(storedVolume)))
-        }
-    } catch {
-        // Storage blocked: keep defaults.
-    }
-    const persist = (key: string, value: string) => {
-        try {
-            localStorage.setItem(key, value)
-        } catch {
-            // Storage blocked.
-        }
-    }
-    // A detached scope: watchers made in the first caller's setup would stop
-    // when that game unmounts, and the next visit would no longer save.
+        const [on, vol, mus] = [localStorage.getItem(STORE.enabled), localStorage.getItem(STORE.volume), localStorage.getItem(STORE.music)]
+        if (on !== null) soundOn.value = on === 'true'
+        if (vol !== null && Number.isFinite(Number(vol))) volume.value = Math.max(0, Math.min(100, Number(vol)))
+        if (mus !== null && Number.isFinite(Number(mus))) musicVolume.value = Math.max(0, Math.min(100, Number(mus)))
+    } catch { /* storage blocked */ }
+    // A detached scope: watchers of the first visit would stop with it.
     effectScope(true).run(() => {
-        watch(soundEnabled, (enabled) => {
-            persist(ENABLED_KEY, String(enabled))
-            if (!enabled) stopAll()
-        })
-        watch(soundVolume, (volume) => {
-            persist(VOLUME_KEY, String(volume))
-            if (ctx && bus) bus.input.gain.setTargetAtTime(masterLevel(), ctx.currentTime, 0.02)
+        watch([soundOn, volume, musicVolume], () => {
+            try {
+                localStorage.setItem(STORE.enabled, String(soundOn.value))
+                localStorage.setItem(STORE.volume, String(volume.value))
+                localStorage.setItem(STORE.music, String(musicVolume.value))
+            } catch { /* storage blocked */ }
+            if (!ctx) return
+            effects?.gain.setTargetAtTime(effectsLevel(), ctx.currentTime, 0.02)
+            music?.gain.setTargetAtTime(musicLevel(), ctx.currentTime, 0.02)
+            syncMusic()
         })
     })
 }
 
 export function useCandyMadnessSound() {
     initialize()
-    return { soundEnabled, soundVolume, play, unlock, stopAll }
+    return { soundOn, volume, musicVolume, play, setMusic, duck, unlock, start, stop }
 }

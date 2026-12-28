@@ -1,5 +1,5 @@
-// Presentation constants for Candy Madness: win tiers, the bet ladder and the
-// paytable/odds figures the rules panel shows. Everything here is derived from
+// Presentation constants for Candy Madness: win tiers and the paytable/odds
+// figures the rules panel shows. Everything here is derived from
 // the real game constants in shared/games/candymadness.ts.
 import {
     CANDY_KEYS,
@@ -10,27 +10,15 @@ import {
     SCATTER_WEIGHT
 } from '#shared/games/candymadness'
 
-/** Celebration tiers, in × bet. The first one opens the big-win overlay. */
+/** Celebration tiers, in × bet, by their lettering. The first one opens the big win. */
 export const CANDY_WIN_TIERS = [
-    { at: 20, label: 'BIG WIN', from: '#ffe066', to: '#ff8a00', glow: 'rgba(255,170,0,0.8)' },
-    { at: 50, label: 'MEGA WIN', from: '#ffb3e1', to: '#ff2f8f', glow: 'rgba(255,60,150,0.85)' },
-    { at: 150, label: 'EPIC WIN', from: '#d9b8ff', to: '#8a3dff', glow: 'rgba(150,80,255,0.85)' },
-    { at: 500, label: 'LEGENDARY', from: '#b8fff0', to: '#15c8ff', glow: 'rgba(40,210,255,0.9)' }
+    { key: 'big', at: 20 },
+    { key: 'mega', at: 50 },
+    { key: 'epic', at: 150 },
+    { key: 'legend', at: 500 }
 ] as const
 
-export const CANDY_BIG_WIN_AT = CANDY_WIN_TIERS[0].at
-
-/** Bet steps for the − / + buttons. Typed bets can sit between steps. */
-export const CANDY_BET_LADDER: number[] = (() => {
-    const out: number[] = []
-    for (let mag = 100; mag <= 1e6; mag *= 10) {
-        for (const m of [1, 2, 5]) {
-            const v = m * mag
-            if (v <= 1e6) out.push(v)
-        }
-    }
-    return out
-})()
+export const isBigWin = (multiple: number) => multiple >= CANDY_WIN_TIERS[0].at
 
 /** Cluster sizes shown as paytable columns. */
 export const CANDY_PAY_SIZES = [4, 5, 6, 8, 10, 12, 15] as const
@@ -42,10 +30,9 @@ export function candyPaytable() {
     }))
 }
 
-/** Compact × bet figure: 2 significant digits for tiny values. */
+/** A × bet figure in two digits that count, Dutch. */
 export function formatPayMult(x: number): string {
-    if (x >= 1) return x.toFixed(2).replace(/\.?0+$/, '')
-    return Number(x.toPrecision(2)).toString()
+    return x.toLocaleString('nl-NL', { maximumSignificantDigits: 2 })
 }
 
 function choose(n: number, k: number) {

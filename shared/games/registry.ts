@@ -138,7 +138,7 @@ export const GAMES: readonly GameInfo[] = [
         name: 'Candy Madness',
         kind: 'slot',
         tagline: 'Cluster pops on a 7×7 board leave multiplier spots that double and stack',
-        cover: '/images/games/candymadness.jpg',
+        cover: '/images/games/candymadness.webp',
         rtp: 0.975,
         volatility: 'high',
         minBet: MIN_BET,

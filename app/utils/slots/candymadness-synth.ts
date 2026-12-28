@@ -1,284 +1,311 @@
-// Candy Madness sound effects, synthesized at play time on the shared synth
-// voice (app/utils/slots/synth-voice.ts). Nothing is fetched.
-//
-// Palette: C major pentatonic for anything melodic, sine "bloops" that glide
-// up for popping candies, band-passed noise ticks for sugar rattle, detuned
-// saws through a closing low-pass for the brassy fanfares and inharmonic
-// triangle partials for glass bells.
+// Candy Madness' sound, all synthesised on the shared SynthVoice: glassy sweets (marimba and bells), wet pops, Gob's rubber
+// belly and voice (a wah over a buzzy throat), and a toy band that turns into a sugar-high chase in the free spins. Played
+// through app/composables/candymadness-sound.ts.
+import { SynthVoice, synthWarmUp } from './synth-voice'
 
-import { SynthVoice as ShapezzSynthVoice, synthNote as shapezzNote } from '~/utils/slots/synth-voice'
-
-export { ShapezzSynthVoice as CandySynthVoice }
-
-export type CandySoundEvent
-    = | 'click' | 'bet-up' | 'bet-down' | 'bet-max' | 'toggle'
-        | 'spin' | 'drop' | 'scatter-land' | 'anticipation'
-        | 'cluster' | 'pop' | 'tumble' | 'spot' | 'spot-up' | 'mult-apply'
-        | 'tick' | 'win-small' | 'win-medium' | 'win-big'
-        | 'bigwin-tier' | 'bigwin-end'
-        | 'bonus-trigger' | 'bonus-start' | 'bonus-spin' | 'bonus-end' | 'buy'
-
-/** C major pentatonic step → semitones from A4. Step 0 is C5. */
-function penta(step: number): number {
-    const scale = [0, 2, 4, 7, 9]
-    const octave = Math.floor(step / 5)
-    return 3 + octave * 12 + scale[((step % 5) + 5) % 5]!
+const NOTES: Record<string, number> = { 'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 }
+/** 'D4' → Hz. */
+function hz(name: string): number {
+    return 440 * 2 ** ((NOTES[name.slice(0, -1)]! + (Number(name.at(-1)) + 1) * 12 - 69) / 12)
 }
 
-const note = (step: number) => shapezzNote(penta(step))
+export type CandySound
+    = 'click' | 'bet' | 'broke' | 'gulp' | 'drop' | 'lolly' | 'riser' | 'aww' | 'cluster' | 'burst' | 'pop' | 'spot' | 'jar' | 'word'
+        | 'shake' | 'pour' | 'slam' | 'tick' | 'win' | 'trigger' | 'whoosh' | 'rush' | 'title' | 'cookie' | 'spin' | 'burp' | 'tier' | 'end' | 'fanfare' | 'giggle' | 'hunt'
 
-type Recipe = (v: ShapezzSynthVoice, intensity: number) => void
+type Recipe = (v: SynthVoice, k: number) => void
 
-function chime(v: ShapezzSynthVoice, freq: number, at: number, dur: number, gain = 0.5) {
-    v.tone({ type: 'triangle', freq, dur, gain, at })
-    v.tone({ freq: freq * 2.01, dur: dur * 0.5, gain: gain * 0.35, at })
+/** C major pentatonic from C4 up: nothing on it can clash. */
+const PENTA = ['C', 'D', 'E', 'G', 'A']
+const step = (n: number) => {
+    const i = Math.max(0, Math.min(24, Math.round(n)))
+    return hz(`${PENTA[i % 5]}${4 + Math.floor(i / 5)}`)
 }
 
-function glass(v: ShapezzSynthVoice, freq: number, at: number, dur: number, gain = 0.5) {
-    v.tone({ freq, dur, gain, at })
-    v.tone({ type: 'triangle', freq: freq * 2.76, dur: dur * 0.45, gain: gain * 0.28, at })
-    v.tone({ freq: freq * 5.4, dur: dur * 0.2, gain: gain * 0.12, at })
+/** A hard sweet: marimba with a glassy click on top. */
+function clink(v: SynthVoice, freq: number, at: number, gain: number, dur = 0.24) {
+    v.tone({ freq, at, dur, gain, fixed: true })
+    v.tone({ freq: freq * 3.98, at, dur: dur * 0.35, gain: gain * 0.35, fixed: true })
+    v.tone({ freq: freq * 9.1, at, dur: 0.03, gain: gain * 0.2, fixed: true })
 }
 
-function sparkle(v: ShapezzSynthVoice, count: number, spread: number, at = 0, gain = 0.12) {
-    for (let i = 0; i < count; i++) {
-        const f = note(12 + Math.floor(Math.random() * 8))
-        v.tone({ freq: f, dur: 0.12, gain: gain * v.vary(0.4), at: at + Math.random() * spread })
+function bell(v: SynthVoice, freq: number, at: number, gain: number, dur = 0.7) {
+    v.tone({ freq, at, dur, gain, fixed: true })
+    v.tone({ freq: freq * 2.01, at, dur: dur * 0.7, gain: gain * 0.4, fixed: true })
+    v.tone({ freq: freq * 5.43, at, dur: dur * 0.25, gain: gain * 0.22, fixed: true })
+}
+
+/** A bubble that bursts: a quick chirp up and a wet click. */
+function blop(v: SynthVoice, freq: number, at: number, gain: number) {
+    v.tone({ freq, to: freq * 2.7, at, dur: 0.075, gain })
+    v.noise({ filter: 'bandpass', freq: 1900, to: 700, q: 2, at: at + 0.03, dur: 0.045, gain: gain * 0.6 })
+}
+
+/** Rubber: a tone that bends down and wobbles back. */
+function boing(v: SynthVoice, freq: number, at: number, gain: number, dur = 0.4) {
+    v.tone({ type: 'triangle', freq: freq * 1.7, to: freq, at, dur, glide: 0.07, gain, wobble: { rate: 15, depth: freq * 0.16 } })
+}
+
+/** Gob's voice: a buzz through an opening mouth. */
+function voice(v: SynthVoice, at: number, dur: number, from: number, to: number, gain: number, wah: [number, number] = [420, 1300]) {
+    const mouth = v.filter({ type: 'bandpass', freq: wah[0], to: wah[1], at, glide: dur * 0.7, q: 3 })
+    v.tone({ type: 'sawtooth', freq: from, to, at, attack: 0.02, dur, gain, dest: mouth, tremolo: { rate: 27, depth: 0.5 } })
+    v.tone({ type: 'square', freq: from * 0.5, to: to * 0.5, at, attack: 0.02, dur, gain: gain * 0.6, dest: mouth })
+}
+
+function horns(v: SynthVoice, notes: readonly string[], at: number, dur: number, gain: number) {
+    const f = v.filter({ freq: 900, to: 3800, at, glide: 0.08, q: 0.8 })
+    for (const n of notes) {
+        v.tone({ type: 'sawtooth', freq: hz(n), at, attack: 0.014, hold: dur * 0.4, dur: dur * 0.6, gain, dest: f, fixed: true })
+        v.tone({ type: 'square', freq: hz(n), detune: 7, at, attack: 0.014, hold: dur * 0.4, dur: dur * 0.6, gain: gain * 0.5, dest: f, fixed: true })
     }
 }
 
-function rattle(v: ShapezzSynthVoice, count: number, spread: number, at = 0, gain = 0.25) {
-    for (let i = 0; i < count; i++) {
-        v.noise({ filter: 'bandpass', freq: 2400 + Math.random() * 3000, q: 4, dur: 0.02 + Math.random() * 0.025, gain: gain * v.vary(0.4), at: at + Math.random() * spread })
+/** Level, cooldown (ms), recipe. `k` is the hint the caller gives: column, chain, size. */
+export const CANDY_SOUNDS: Record<CandySound, [number, number, Recipe]> = {
+    click: [0.22, 30, v => clink(v, 1180, 0, 0.6, 0.06)],
+    bet: [0.24, 30, (v, k) => clink(v, k ? 880 : 587, 0, 0.7, 0.12)],
+    broke: [0.4, 300, (v) => {
+        voice(v, 0, 0.18, 210, 170, 0.8, [900, 500])
+        voice(v, 0.2, 0.3, 170, 110, 0.8, [800, 350])
+    }],
+    gulp: [0.42, 120, (v) => {
+        v.tone({ freq: 330, to: 95, dur: 0.17, gain: 0.9 })
+        v.noise({ filter: 'bandpass', freq: 700, to: 260, q: 2, attack: 0.04, dur: 0.18, gain: 0.45 })
+        v.tone({ freq: 120, to: 240, at: 0.15, dur: 0.07, gain: 0.7 })
+    }],
+    drop: [0.34, 14, (v, k) => {
+        v.tone({ freq: 170 + k * 9, to: 70, dur: 0.1, gain: 0.8 })
+        clink(v, step(2 + k), 0.004, 0.32, 0.12)
+        clink(v, step(4 + k), 0.03, 0.18, 0.1)
+    }],
+    lolly: [0.5, 60, (v, k) => {
+        const n = [5, 7, 9, 10, 12][Math.min(4, k)]!
+        for (let i = 0; i < 3; i++) bell(v, step(n + i * 2), i * 0.07, 0.5 - i * 0.08, 0.8)
+        v.tone({ freq: 140, to: 60, dur: 0.2, gain: 0.8 })
+    }],
+    riser: [0.4, 300, (v, k) => {
+        const dur = k > 2 ? 1.05 : 0.7
+        const f = v.filter({ freq: 400, to: 5200, glide: dur, q: 4 })
+        v.tone({ type: 'sawtooth', freq: 131, to: 392, attack: dur * 0.7, dur: dur * 0.35, glide: dur, gain: 0.32, dest: f, tremolo: { rate: 17, depth: 0.8 } })
+        for (let i = 0; i < 9; i++) clink(v, step(4 + i), i * dur / 9, 0.14 + i * 0.025, 0.1)
+    }],
+    aww: [0.4, 400, v => voice(v, 0, 0.5, 230, 130, 0.8, [1100, 420])],
+    cluster: [0.36, 60, (v, k) => {
+        const n = Math.min(12, k * 2)
+        for (let i = 0; i < 3; i++) clink(v, step(3 + n + i * 2), i * 0.055, 0.6, 0.26)
+        boing(v, 150 + k * 14, 0, 0.35, 0.24)
+    }],
+    burst: [0.44, 60, (v, k) => {
+        v.tone({ freq: 120 + k * 6, to: 40, dur: 0.2 + k * 0.02, gain: 1, drive: 1 + Math.min(k, 6) * 0.4 })
+        v.noise({ freq: 2600 + k * 350, to: 300, dur: 0.14 + k * 0.02, gain: 0.5 })
+        if (k > 2) v.noise({ filter: 'highpass', freq: 5000, dur: 0.3, gain: 0.12 })
+    }],
+    pop: [0.3, 14, (v, k) => {
+        blop(v, step(k % 18) * 0.75, 0, 0.8)
+        clink(v, step(5 + k % 15), 0.012, 0.2, 0.08)
+    }],
+    spot: [0.24, 30, (v, k) => {
+        bell(v, step(4 + k * 1.4), 0, 0.5, 0.4)
+        bell(v, step(6 + k * 1.4), 0.05, 0.4, 0.5)
+        if (k > 5) v.noise({ filter: 'highpass', freq: 7000, attack: 0.05, dur: 0.3, gain: 0.12 })
+    }],
+    jar: [0.16, 34, (v, k) => {
+        clink(v, 1500 + (k % 9) * 130, 0, 0.6, 0.07)
+        clink(v, 2300 + (k % 7) * 90, 0.02, 0.3, 0.05)
+    }],
+    word: [0.5, 200, (v, k) => {
+        const up = Math.min(4, k)
+        voice(v, 0, 0.16, 180 + up * 30, 260 + up * 45, 0.8, [500, 1700])
+        voice(v, 0.17, 0.3, 280 + up * 45, 210 + up * 30, 0.8, [1500, 600])
+        for (let i = 0; i < 4 + up; i++) clink(v, step(6 + up + i), 0.05 + i * 0.045, 0.3, 0.2)
+    }],
+    shake: [0.34, 100, (v, k) => {
+        const n = 6 + Math.round(k * 7)
+        for (let i = 0; i < n; i++) clink(v, 1300 + Math.random() * 1500, i * 0.036, 0.3 + i / n * 0.3, 0.05)
+    }],
+    pour: [0.42, 100, (v, k) => {
+        v.tone({ freq: 300, to: 1100, dur: 0.07, gain: 0.8 })
+        for (let i = 0; i < 6 + k * 12; i++) clink(v, step(6 + Math.random() * 12), 0.05 + i * 0.03, 0.3, 0.1)
+        v.noise({ filter: 'bandpass', freq: 900, to: 3400, q: 1.2, attack: 0.12, dur: 0.2, gain: 0.4 })
+    }],
+    slam: [0.56, 60, (v, k) => {
+        v.tone({ freq: 150, to: 36, dur: 0.3 + k * 0.4, gain: 1.1, drive: 2 + k * 3 })
+        v.noise({ freq: 3200, to: 240, dur: 0.18 + k * 0.2, gain: 0.6 + k * 0.3, drive: 2 })
+        for (let i = 0; i < 3; i++) bell(v, step(5 + Math.round(k * 6) + i * 2), i * 0.03, 0.4, 0.6)
+    }],
+    tick: [0.18, 30, (v, k) => clink(v, step(8 + (k % 10)), 0, 0.6, 0.09)],
+    win: [0.36, 100, (v, k) => {
+        const n = 3 + Math.round(k)
+        for (let i = 0; i < n; i++) clink(v, step(4 + k + i * 2), i * 0.07, 0.6, 0.34)
+        if (k > 2) horns(v, ['C4', 'E4', 'G4'], n * 0.07, 0.34, 0.1)
+    }],
+    trigger: [0.56, 400, (v) => {
+        for (let i = 0; i < 12; i++) bell(v, step(5 + i), i * 0.055, 0.36, 0.7)
+        horns(v, ['C4', 'E4', 'G4'], 0, 0.16, 0.15)
+        horns(v, ['F4', 'A4', 'C5'], 0.2, 0.16, 0.15)
+        horns(v, ['G4', 'B4', 'D5'], 0.4, 0.5, 0.18)
+        v.tone({ freq: 130, to: 45, dur: 0.5, gain: 1, drive: 2 })
+    }],
+    whoosh: [0.42, 60, (v) => {
+        v.noise({ filter: 'bandpass', freq: 400, to: 3400, q: 1.4, attack: 0.3, dur: 0.24, gain: 0.7 })
+        v.tone({ freq: 300, to: 1400, attack: 0.3, dur: 0.24, gain: 0.25, wobble: { rate: 19, depth: 60 } })
+        boing(v, 170, 0.53, 0.9, 0.35)
+    }],
+    rush: [0.72, 600, (v) => {
+        v.tone({ freq: 170, to: 26, dur: 1.1, gain: 1.2, drive: 5 })
+        v.noise({ freq: 8000, to: 200, dur: 1, gain: 0.8, drive: 3 })
+        for (let i = 0; i < 22; i++) bell(v, step(i), i * 0.028, 0.22, 0.6)
+        v.tone({ type: 'sawtooth', freq: 130, to: 1046, attack: 0.05, dur: 0.7, gain: 0.16, wobble: { rate: 13, depth: 40 } })
+    }],
+    title: [0.6, 300, (v) => {
+        v.tone({ freq: 110, to: 36, dur: 0.6, gain: 1, drive: 3 })
+        horns(v, ['C4', 'G4', 'C5', 'E5'], 0.02, 0.24, 0.15)
+        horns(v, ['A#3', 'F4', 'A#4', 'D5'], 0.3, 0.16, 0.15)
+        horns(v, ['C4', 'G4', 'C5', 'G5'], 0.5, 0.9, 0.17)
+    }],
+    cookie: [0.4, 200, (v) => {
+        boing(v, 220, 0, 0.7, 0.5)
+        for (let i = 0; i < 5; i++) clink(v, step(6 + i * 2), 0.1 + i * 0.05, 0.4, 0.3)
+    }],
+    spin: [0.3, 100, (v, k) => {
+        v.noise({ filter: 'bandpass', freq: 500, to: 2600, q: 1.2, attack: 0.08, dur: 0.2, gain: 0.5 })
+        clink(v, step(3 + k), 0, 0.6, 0.2)
+        clink(v, step(5 + k), 0.07, 0.6, 0.2)
+    }],
+    burp: [0.7, 500, (v) => {
+        const mouth = v.filter({ type: 'bandpass', freq: 380, to: 620, glide: 0.4, q: 2.2 })
+        v.tone({ type: 'sawtooth', freq: 96, to: 66, attack: 0.03, dur: 0.75, gain: 1, dest: mouth, tremolo: { rate: 34, depth: 0.9 }, wobble: { rate: 21, depth: 12 } })
+        v.noise({ color: 'pink', filter: 'bandpass', freq: 500, q: 1.5, attack: 0.04, dur: 0.6, gain: 0.5, tremolo: { rate: 34, depth: 0.9 } })
+        blop(v, 500, 0.74, 0.4)
+    }],
+    tier: [0.6, 300, (v, k) => {
+        v.tone({ freq: 140, to: 38, dur: 0.55, gain: 1, drive: 3 })
+        const chords = [['C4', 'E4', 'G4', 'C5'], ['D4', 'F#4', 'A4', 'D5'], ['E4', 'G#4', 'B4', 'E5'], ['G4', 'B4', 'D5', 'G5']]
+        horns(v, chords[Math.min(3, k)]!, 0, 0.8, 0.15)
+        for (let i = 0; i < 12; i++) bell(v, step(6 + k * 2 + i * 0.8), 0.06 + i * 0.04, 0.24, 0.5)
+        voice(v, 0.1, 0.4, 240 + k * 40, 340 + k * 60, 0.5, [600, 2000])
+    }],
+    end: [0.44, 300, (v) => {
+        horns(v, ['C4', 'E4', 'G4'], 0, 0.14, 0.14)
+        horns(v, ['F4', 'A4', 'C5'], 0.17, 0.14, 0.14)
+        horns(v, ['G4', 'C5', 'E5'], 0.34, 0.8, 0.16)
+        for (let i = 0; i < 6; i++) bell(v, step(8 + i), 0.36 + i * 0.06, 0.3, 0.6)
+    }],
+    fanfare: [0.52, 300, (v) => {
+        horns(v, ['C4', 'E4', 'G4'], 0, 0.12, 0.15)
+        horns(v, ['C4', 'E4', 'G4'], 0.14, 0.1, 0.15)
+        horns(v, ['F4', 'A4', 'C5'], 0.28, 0.2, 0.15)
+        horns(v, ['D4', 'G4', 'B4'], 0.52, 0.2, 0.15)
+        horns(v, ['E4', 'G4', 'C5', 'E5'], 0.76, 1.1, 0.17)
+        for (let i = 0; i < 16; i++) bell(v, step(5 + i), 0.76 + i * 0.045, 0.22, 0.7)
+    }],
+    giggle: [0.6, 250, (v) => {
+        for (let i = 0; i < 5; i++) voice(v, i * 0.1, 0.08, 330 - i * 22, 420 - i * 26, 0.8, [800, 1700])
+        boing(v, 190, 0, 0.5, 0.45)
+    }],
+    hunt: [0.36, 100, (v, k) => {
+        for (let i = 0; i < 3; i++) bell(v, step(k ? 6 + i * 2 : 10 - i * 2), i * 0.06, 0.5, 0.4)
+    }]
+}
+
+// --- music ----------------------------------------------------------------------------------------
+
+export type CandyTrack = 'valley' | 'rush'
+
+/** One step is an eighth; '.' rests. Eight bars of four beats. */
+const row = (text: string) => text.trim().split(/\s+/)
+const SONG = {
+    bass: row(`
+        C2 . G2 . C2 . G2 .   A1 . E2 . A1 . E2 .   F2 . C2 . F2 . C2 .   G1 . D2 . G2 . B1 .
+        C2 . G2 . E2 . G2 .   A1 . E2 . C2 . E2 .   D2 . A2 . G1 . D2 .   C2 . G1 . C2 . . .`),
+    chords: row(`
+        . C . C . C . C   . Am . Am . Am . Am   . F . F . F . F   . G . G . G . G
+        . C . C . C . C   . Am . Am . Am . Am   . Dm . Dm . G . G   . C . G C . . .`),
+    lead: row(`
+        E5 . G5 E5 . C5 D5 .   E5 . . A5 . G5 E5 .   F5 . A5 F5 . D5 C5 .   D5 . . . G4 A4 B4 .
+        C5 . E5 G5 . E5 C5 .   A5 . G5 E5 . . C5 .   D5 F5 . A5 G5 . B4 .   C5 . . G4 C5 . . .`)
+}
+const CHORDS: Record<string, string[]> = { C: ['E4', 'G4', 'C5'], Am: ['E4', 'A4', 'C5'], F: ['F4', 'A4', 'C5'], G: ['D4', 'G4', 'B4'], Dm: ['F4', 'A4', 'D5'] }
+
+/** The band: a look-ahead scheduler the composable starts and stops. */
+export class CandyBand {
+    private step = 0
+    private at = 0
+    private timer: ReturnType<typeof setInterval> | null = null
+
+    constructor(private readonly ctx: AudioContext, private readonly out: AudioNode, readonly track: CandyTrack) {
+        synthWarmUp(ctx)
     }
-}
 
-function brass(v: ShapezzSynthVoice, freqs: number[], at: number, dur: number, gain = 0.16, hold = 0) {
-    const filter = v.filter({ freq: 3200, to: 700, at, glide: hold + dur, q: 1.1 })
-    for (const freq of freqs) {
-        v.tone({ type: 'sawtooth', freq, detune: -8, dur, hold, gain, at, attack: 0.015, dest: filter })
-        v.tone({ type: 'sawtooth', freq, detune: 8, dur, hold, gain, at, attack: 0.015, dest: filter })
+    start() {
+        if (this.timer) return
+        this.at = this.ctx.currentTime + 0.08
+        this.timer = setInterval(() => this.fill(), 60)
     }
-}
 
-function bloop(v: ShapezzSynthVoice, freq: number, at = 0, gain = 0.8) {
-    v.tone({ freq: freq * 0.55, to: freq * 1.7, glide: 0.06, dur: 0.11, gain, at })
-    v.tone({ type: 'triangle', freq: freq * 2, to: freq * 3, glide: 0.04, dur: 0.05, gain: gain * 0.25, at })
-}
-
-function arpeggio(v: ShapezzSynthVoice, steps: number[], gap: number, dur: number, gain = 0.45, at = 0) {
-    steps.forEach((s, i) => chime(v, note(s), at + i * gap, dur, gain))
-}
-
-const recipes: Record<CandySoundEvent, Recipe> = {
-    'click': (v) => {
-        v.tone({ type: 'triangle', freq: 1400, to: 900, dur: 0.04, gain: 0.5 })
-        v.noise({ filter: 'highpass', freq: 4000, dur: 0.015, gain: 0.15 })
-    },
-    'bet-up': (v, i) => {
-        const f = note(5 + Math.min(10, i))
-        v.tone({ type: 'triangle', freq: f, to: f * 1.5, glide: 0.06, dur: 0.1, gain: 0.5 })
-    },
-    'bet-down': (v, i) => {
-        const f = note(8 + Math.min(10, i))
-        v.tone({ type: 'triangle', freq: f, to: f * 0.66, glide: 0.06, dur: 0.1, gain: 0.5 })
-    },
-    'bet-max': (v) => {
-        arpeggio(v, [5, 7, 9, 10], 0.04, 0.16, 0.4)
-        rattle(v, 5, 0.15, 0, 0.15)
-    },
-    'toggle': (v, on) => {
-        const a = on ? note(7) : note(9)
-        const b = on ? note(9) : note(7)
-        v.tone({ type: 'square', freq: a, dur: 0.05, gain: 0.12 })
-        v.tone({ type: 'square', freq: b, dur: 0.07, gain: 0.12, at: 0.05 })
-    },
-    'spin': (v) => {
-        v.noise({ filter: 'bandpass', freq: 500, to: 3200, glide: 0.28, q: 1.4, attack: 0.08, dur: 0.24, gain: 0.5 })
-        v.tone({ type: 'triangle', freq: 260, to: 780, glide: 0.2, dur: 0.24, gain: 0.3 })
-        rattle(v, 8, 0.3, 0.02, 0.18)
-    },
-    'drop': (v, col) => {
-        // wooden candy jar "tok", pitched a touch higher per column
-        const f = 180 * Math.pow(1.045, col)
-        v.tone({ type: 'triangle', freq: f * 1.6, to: f, glide: 0.05, dur: 0.09, gain: 0.55 })
-        v.noise({ filter: 'bandpass', freq: 1500, q: 2.5, dur: 0.035, gain: 0.3 })
-        rattle(v, 3, 0.08, 0.02, 0.14)
-    },
-    'scatter-land': (v, i) => {
-        const base = 10 + Math.min(6, i) * 2
-        glass(v, note(base), 0, 0.7, 0.45)
-        glass(v, note(base + 2), 0.07, 0.6, 0.3)
-        sparkle(v, 6, 0.4, 0.05, 0.1)
-    },
-    'anticipation': (v) => {
-        v.tone({ type: 'triangle', freq: note(0), to: note(10), glide: 1.4, attack: 0.3, dur: 1.2, gain: 0.3, tremolo: { rate: 14, depth: 0.6 } })
-        v.noise({ filter: 'bandpass', freq: 800, to: 5000, glide: 1.4, q: 1.2, attack: 1, dur: 0.5, gain: 0.25 })
-    },
-    'cluster': (v, chain) => {
-        const s = Math.min(12, chain - 1) * 1
-        arpeggio(v, [s + 3, s + 5, s + 7], 0.05, 0.28, 0.35)
-    },
-    'pop': (v, chain) => {
-        const f = 420 * Math.pow(2, Math.min(14, chain - 1) * 2 / 12)
-        bloop(v, f, 0, 0.8)
-        bloop(v, f * 1.26, 0.045, 0.5)
-        bloop(v, f * 1.5, 0.09, 0.35)
-        v.noise({ filter: 'highpass', freq: 3000, dur: 0.03, gain: 0.3 })
-        rattle(v, 6, 0.2, 0.03, 0.14)
-    },
-    'tumble': (v) => {
-        v.noise({ filter: 'bandpass', freq: 3000, to: 700, glide: 0.25, q: 1.2, attack: 0.03, dur: 0.22, gain: 0.3 })
-        rattle(v, 7, 0.28, 0.05, 0.16)
-    },
-    'spot': (v, k) => {
-        glass(v, note(8 + Math.min(12, k)), 0, 0.35, 0.4)
-    },
-    'spot-up': (v, k) => {
-        const f = note(8 + Math.min(14, k))
-        glass(v, f, 0, 0.3, 0.35)
-        glass(v, f * 1.5, 0.05, 0.35, 0.3)
-    },
-    'mult-apply': (v) => {
-        v.noise({ filter: 'bandpass', freq: 600, to: 5000, glide: 0.35, q: 1.3, attack: 0.25, dur: 0.12, gain: 0.35 })
-        v.tone({ freq: 90, to: 40, glide: 0.3, dur: 0.35, gain: 0.8, at: 0.36 })
-        brass(v, [note(0), note(2), note(3)].map(f => f / 2), 0.36, 0.5, 0.1, 0.1)
-        arpeggio(v, [10, 12, 13, 15], 0.035, 0.35, 0.3, 0.38)
-    },
-    'tick': (v, i) => {
-        v.tone({ freq: 1500 + (i % 5) * 120, dur: 0.025, gain: 0.35 })
-    },
-    'win-small': (v) => {
-        arpeggio(v, [5, 7], 0.07, 0.3, 0.4)
-    },
-    'win-medium': (v) => {
-        arpeggio(v, [5, 7, 8, 10], 0.07, 0.4, 0.4)
-        sparkle(v, 5, 0.4, 0.2)
-    },
-    'win-big': (v) => {
-        arpeggio(v, [5, 6, 7, 8, 9, 10], 0.06, 0.5, 0.38)
-        brass(v, [note(0), note(2), note(3)], 0.36, 0.9, 0.08, 0.2)
-        sparkle(v, 10, 0.8, 0.3)
-    },
-    'bigwin-tier': (v, tier) => {
-        const t = Math.min(4, Math.max(0, tier))
-        v.tone({ freq: 70, to: 35, glide: 0.35, dur: 0.4, gain: 0.9 })
-        v.noise({ filter: 'highpass', freq: 5000, attack: 0.005, dur: 0.9, gain: 0.25 })
-        brass(v, [note(t * 2), note(t * 2 + 2), note(t * 2 + 3)], 0, 0.9, 0.12, 0.35)
-        arpeggio(v, [t * 2 + 5, t * 2 + 7, t * 2 + 8, t * 2 + 10], 0.05, 0.5, 0.3, 0.05)
-        sparkle(v, 12, 1, 0.1)
-    },
-    'bigwin-end': (v) => {
-        brass(v, [note(0), note(2), note(3), note(5)], 0, 1.3, 0.1, 0.4)
-        glass(v, note(15), 0.05, 1.4, 0.35)
-        sparkle(v, 14, 1.2, 0.1)
-    },
-    'bonus-trigger': (v) => {
-        arpeggio(v, [0, 1, 2, 3, 4, 5, 6, 7, 8, 10], 0.055, 0.45, 0.38)
-        brass(v, [note(0), note(2), note(3), note(5)], 0.56, 1.2, 0.09, 0.4)
-        sparkle(v, 18, 1.4, 0.5)
-        v.noise({ filter: 'highpass', freq: 4500, at: 0.55, attack: 0.01, dur: 1.2, gain: 0.2 })
-    },
-    'bonus-start': (v) => {
-        v.noise({ filter: 'bandpass', freq: 400, to: 4000, glide: 0.5, q: 1.5, attack: 0.4, dur: 0.15, gain: 0.4 })
-        v.tone({ freq: 80, to: 36, glide: 0.4, dur: 0.5, gain: 0.9, at: 0.5 })
-        brass(v, [note(3), note(5), note(7)], 0.5, 1, 0.1, 0.25)
-        glass(v, note(13), 0.5, 1, 0.3)
-    },
-    'bonus-spin': (v, round) => {
-        glass(v, note(5 + Math.min(10, round)), 0, 0.4, 0.3)
-        v.noise({ filter: 'bandpass', freq: 700, to: 2800, glide: 0.2, q: 1.3, attack: 0.05, dur: 0.18, gain: 0.3 })
-    },
-    'bonus-end': (v) => {
-        arpeggio(v, [10, 8, 7, 5, 7, 10], 0.09, 0.5, 0.34)
-        brass(v, [note(0), note(2), note(3)], 0.55, 1.1, 0.09, 0.3)
-    },
-    'buy': (v) => {
-        glass(v, note(12), 0, 0.5, 0.35)
-        glass(v, note(14), 0.07, 0.6, 0.35)
-        rattle(v, 10, 0.3, 0, 0.2)
-        v.tone({ freq: 120, to: 60, glide: 0.15, dur: 0.2, gain: 0.5 })
+    stop() {
+        if (this.timer) clearInterval(this.timer)
+        this.timer = null
     }
-}
 
-export const CANDY_SYNTH_RECIPES: Readonly<Record<CandySoundEvent, Recipe>> = recipes
+    private fill() {
+        // A tab that slept: pick the beat up again instead of playing what it missed.
+        if (this.at < this.ctx.currentTime - 0.3) this.at = this.ctx.currentTime + 0.05
+        while (this.at < this.ctx.currentTime + 0.22) {
+            if (this.track === 'valley') this.stroll(this.step, this.at)
+            else this.race(this.step, this.at)
+            const eighth = 60 / (this.track === 'valley' ? 112 : 158) / 2
+            // The valley skips, the rush runs straight.
+            this.at += this.track === 'valley' ? eighth * (this.step % 2 ? 0.7 : 1.3) : eighth
+            this.step++
+        }
+    }
 
-/** Per-event mix levels relative to the player's volume setting. */
-export const CANDY_SOUND_LEVELS: Record<CandySoundEvent, number> = {
-    'click': 0.22,
-    'bet-up': 0.26,
-    'bet-down': 0.26,
-    'bet-max': 0.3,
-    'toggle': 0.26,
-    'spin': 0.34,
-    'drop': 0.26,
-    'scatter-land': 0.42,
-    'anticipation': 0.4,
-    'cluster': 0.3,
-    'pop': 0.42,
-    'tumble': 0.26,
-    'spot': 0.26,
-    'spot-up': 0.28,
-    'mult-apply': 0.5,
-    'tick': 0.1,
-    'win-small': 0.34,
-    'win-medium': 0.4,
-    'win-big': 0.46,
-    'bigwin-tier': 0.55,
-    'bigwin-end': 0.5,
-    'bonus-trigger': 0.55,
-    'bonus-start': 0.5,
-    'bonus-spin': 0.3,
-    'bonus-end': 0.5,
-    'buy': 0.42
-}
+    /** By day: a tuba, a plucked chord and a toy piano that sits out every other round. */
+    private stroll(n: number, start: number) {
+        const v = new SynthVoice(this.ctx, this.out, { level: 1, start })
+        const i = n % SONG.bass.length
+        const verse = Math.floor(n / SONG.bass.length) % 3
+        const bass = SONG.bass[i]!
+        if (bass !== '.') {
+            v.tone({ type: 'triangle', freq: hz(bass), attack: 0.012, dur: 0.24, gain: 0.6 })
+            v.tone({ freq: hz(bass) * 2, attack: 0.012, dur: 0.14, gain: 0.16 })
+        }
+        const chord = SONG.chords[i]!
+        if (chord !== '.') for (const [j, name] of CHORDS[chord]!.entries()) v.tone({ type: 'triangle', freq: hz(name), at: j * 0.008, dur: 0.12, gain: 0.13 })
+        const lead = SONG.lead[i]!
+        if (lead !== '.' && verse > 0) {
+            const freq = hz(lead) * (verse === 2 ? 2 : 1)
+            v.tone({ freq, dur: 0.42, gain: 0.18 })
+            v.tone({ freq: freq * 4.02, dur: 0.09, gain: 0.06 })
+        }
+        if (i % 4 === 2) v.noise({ filter: 'highpass', freq: 6000, dur: 0.035, gain: 0.07 })
+        v.seal()
+    }
 
-/** Minimum ms between plays of the same event. */
-export const CANDY_SOUND_COOLDOWNS: Record<CandySoundEvent, number> = {
-    'click': 40,
-    'bet-up': 40,
-    'bet-down': 40,
-    'bet-max': 120,
-    'toggle': 60,
-    'spin': 150,
-    'drop': 35,
-    'scatter-land': 60,
-    'anticipation': 800,
-    'cluster': 80,
-    'pop': 90,
-    'tumble': 120,
-    'spot': 45,
-    'spot-up': 45,
-    'mult-apply': 400,
-    'tick': 55,
-    'win-small': 200,
-    'win-medium': 300,
-    'win-big': 600,
-    'bigwin-tier': 300,
-    'bigwin-end': 800,
-    'bonus-trigger': 1500,
-    'bonus-start': 1000,
-    'bonus-spin': 200,
-    'bonus-end': 1000,
-    'buy': 300
-}
-
-/** Most voices of one event at once; the oldest is stolen past this. */
-export const CANDY_SOUND_VOICE_CAPS: Partial<Record<CandySoundEvent, number>> = {
-    'drop': 4,
-    'spot': 4,
-    'spot-up': 4,
-    'tick': 2,
-    'pop': 3
-}
-
-export const CANDY_SOUND_DEFAULT_VOICE_CAP = 2
-export const CANDY_SOUND_MAX_VOICES = 32
-
-/** Pitch jitter (±) per event; melodic cues stay in tune. */
-export const CANDY_SYNTH_JITTER: Partial<Record<CandySoundEvent, number>> = {
-    'drop': 0.05,
-    'click': 0.04,
-    'tumble': 0.06,
-    'spin': 0.03
+    /** On sugar: four to the floor, the tune in double time an octave up, and arpeggios that never breathe. */
+    private race(n: number, start: number) {
+        const v = new SynthVoice(this.ctx, this.out, { level: 1, start })
+        const i = n % SONG.bass.length
+        const round = Math.floor(n / SONG.bass.length) % 2
+        const chord = CHORDS[SONG.chords[i] === '.' ? SONG.chords[(i + 1) % SONG.chords.length]! : SONG.chords[i]!] ?? CHORDS.C!
+        const root = SONG.bass[i - i % 4] === '.' ? 'C2' : SONG.bass[i - i % 4]!
+        const f = v.filter({ freq: 700, to: 260, glide: 0.12, q: 4 })
+        v.tone({ type: 'sawtooth', freq: hz(root) * (i % 2 ? 2 : 1), dur: 0.13, gain: 0.34, dest: f })
+        for (const half of [0, 1]) {
+            const note = hz(chord[(n * 2 + half) % 3]!) * (n % 4 > 1 ? 2 : 1)
+            v.tone({ type: 'square', freq: note, at: half * 60 / 158 / 4, dur: 0.07, gain: 0.05 })
+        }
+        const lead = SONG.lead[i]!
+        if (lead !== '.') {
+            const g = v.filter({ freq: 1400, to: 3600, glide: 0.05, q: 1 })
+            v.tone({ type: 'sawtooth', freq: hz(lead) * (round ? 2 : 1), attack: 0.008, dur: 0.2, gain: 0.12, dest: g })
+            v.tone({ type: 'square', freq: hz(lead), attack: 0.008, dur: 0.16, gain: 0.06, dest: g })
+        }
+        if (i % 2 === 0) v.tone({ freq: 145, to: 44, dur: 0.15, gain: 0.8 })
+        if (i % 4 === 2) v.noise({ filter: 'bandpass', freq: 2100, q: 0.7, dur: 0.11, gain: 0.3 })
+        v.noise({ filter: 'highpass', freq: 8000, dur: i % 2 ? 0.05 : 0.02, gain: 0.13 })
+        v.seal()
+    }
 }
