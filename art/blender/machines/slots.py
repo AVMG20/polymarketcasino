@@ -331,41 +331,29 @@ def stickypaws():
 
 
 def fireinthehole():
-    iron = lambda: mat('#5d5563', .42, .8) if not S.gold else lacquer(darken(S.accent, .2))
+    plank = lambda: wood('#c0783a') if not S.gold else lacquer(darken(S.accent, .1))
     def front(f, fw):
-        f.text('TNT', fw / 2, 8.2, 7.6, .035, mat('#fff1d0', .5, emit=.3), .02)
+        noink(f.text('TNT', fw / 2, 8.2, 7.6, .035, mat('#ffd42e', .4, emit=.45), .02))
     def crown(f, fw):
-        # Glowing embers behind an iron grate.
-        for i in range(4):
-            noink(f.plate(5.4 + i * 5, 1.6, 1.3, 9, .035, .02, iron(), .4, .002))
-    k = Skin('#b06a34', '#4a3438', reel='#ffe9c2', belly='#d3262f', header='#ff8a1e', trims='#6a5f6e', front=front, crown=crown, rough=.6)
+        # Three of the gems, cut in one plane each.
+        for x, c, n in ((.24, '#35cfe6', 4), (.5, '#f0207a', 5), (.76, '#16c25c', 6)):
+            for r, tone, out in ((3.7, darken(c, .25), .034), (2.4, lighten(c, .25), .044)):
+                noink(f.shape([(fw * x + r * math.sin(i * math.tau / n + math.pi), 6.1 + r * math.cos(i * math.tau / n + math.pi)) for i in range(n)], out, .03, mat(tone, .25, emit=.25, coat=.8), .004))
+    k = Skin('#2c8fa3', '#3c3278', reel='#fff0cc', belly='#e0262e', header='#ffe3a6', trims='#c0783a', front=front, crown=crown)
     def dress(x, z0, i, n):
+        top = 69.5 if S.level >= 2 else 57.5
+        gy = .7 if S.level >= 2 else .55
+        # The lintel of the frame, a bolt in each end.
+        box(x - .005, .2, z0 + top - 1.8, CAB_W + .01, gy - .16, 2.6, plank(), .02)
+        for gx in (.07, CAB_W - .07):
+            noink(ball(x + gx, gy + .042, z0 + top - .5, .024, gold()))
         if last(i, n):
-            top = 66 if S.level >= 2 else 53
-            for y in (.34, .47, .6):
-                noink(box(x + CAB_W - .004, y - .008, z0 + 6, .012, .016, (top if y < .55 else 46) - 8, mat('#5e3318', .8) if not S.gold else gold(), .002))
-        for z in (12, 45):
-            side([(.19, z0 + z), (.19, z0 + z + 4), (.6 if z > 40 else .73, z0 + z + 4), (.6 if z > 40 else .73, z0 + z)], x - .012, CAB_W + .024, iron(), .006)
-            if last(i, n):
-                for y in (.27, .4, .53):
-                    noink(ball(x + CAB_W + .012, y, z0 + z + 2, .022, metal()))
+            side_art(x, z0, mat('#5f54ad', .6) if not S.gold else lacquer(S.accent), [(math.sin(a * math.tau / 16) * (.17 if a % 2 else .1), math.cos(a * math.tau / 16) * (6.6 if a % 2 else 3.9)) for a in range(16)], mat('#ffc42e', .4, emit=.3))
     def back(z0, k):
-        beam = wood('#8a5128') if not S.gold else rich_gold()
-        f = backdrop(z0, k, '#5b3a2c', '#7a4622', posts=False)
+        backdrop(z0, k, '#3c3278', '#5f54ad', posts=False)
         for gx in (.0, 2.84):
-            box(gx, .02, z0, .17, .24, 74, beam, .02)
-            box(gx - .01, .01, 70, .19, .26, 4, iron(), .01)
-        for gx in (.12, 2.88):
-            lantern(gx, .4, 93)
-    bank_of(k, H.minecart, back=back, dress=dress, big=1.1, small=.66)
-
-
-def lantern(gx, gy, z):
-    m = metal()
-    cyl(gx, gy, z, .06, 2, m, .004)
-    noink(cyl(gx, gy, z + 2, .045, 7, mat('#ffb02e', .4, emit=2.2), .004))
-    cyl(gx, gy, z + 9, .06, 2.4, m, .004, top=.03)
-    S.lights.append(scr(gx, gy, z + 5))
+            box(gx, .02, z0, .17, .24, 78, plank(), .02)
+    bank_of(k, H.canary, back=back, dress=dress, big=1.1, small=.68)
 
 
 def candymadness():

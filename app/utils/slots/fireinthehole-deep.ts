@@ -2,12 +2,12 @@
 // are worth to the vault.
 import type { FireBonus, FireBonusSpin, FireCell, FireCoin, FireDrop, FireGrid } from '#shared/slots/fireinthehole'
 import { FITH_ROWS } from '#shared/slots/fireinthehole'
-import { CELL_H } from './fireinthehole-art'
+import { CELL_H, SYM_K } from './fireinthehole-art'
 import type { Piece } from './fireinthehole-board'
 import { FithDigits } from './fireinthehole-digits'
 import type { FithShow } from './fireinthehole-show'
 import type { FithStage } from './fireinthehole-stage'
-import { backOut, easeIn, easeInOut, easeOut, lerp, rand } from './piggyriot-clock'
+import { backOut, easeIn, easeInOut, easeOut, lerp, linear, rand } from './piggyriot-clock'
 
 export interface DeepHooks {
     amount: (multiple: number) => string
@@ -45,7 +45,7 @@ export class FithDeep {
         await stage.go('deep', () => {
             board.wipe()
             board.setRows(bonus.startRows)
-            stage.setSign(hooks.amount(0), 'VAULT', false)
+            stage.setSign(hooks.amount(0), 'Vault', false)
             stage.setTally(`${bonus.startSpins} spins`)
         })
         stage.hooks.sound('deep')
@@ -147,14 +147,20 @@ export class FithDeep {
         const { board, clock } = stage
         const before = spin.rows - spin.opened.length
         const pieces = sticks.map(s => board.at(s))
-        board.spotlight('dynamite')
         stage.hooks.sound('fuse', 0.4)
         void stage.hush(0.4, 200)
+        for (const stick of pieces) if (stick) board.mood(stick, 'worry')
         await stage.cinder.fire(1)
         stage.hooks.sound('plunge')
-        await clock.wait(150)
+        for (const stick of pieces) {
+            if (!stick) continue
+            stick.lit = true
+            board.mood(stick, 'panic')
+            void clock.tween(300, k => board.burnTo(stick, 1 - k), linear, 0, stick)
+            void clock.tween(300, k => stick.view.scale.set(1 + 0.24 * k), easeIn, 0, stick.view)
+        }
+        await clock.wait(310)
         void stage.hush(0, 400)
-        board.spotlight(null)
         for (const [i, stick] of sticks.entries()) {
             if (pieces[i]) board.remove(stick.col, stick.row)
             stage.explode(stick, i + 1)
@@ -166,7 +172,6 @@ export class FithDeep {
                 for (const coin of open.coins) void board.pop(board.put('coin', coin.col, coin.row, coin.value), 0.8, 600)
                 stage.hooks.sound('coin', 4 + i)
                 if (open.row === FITH_ROWS - 1) {
-                    void stage.shine(0.8, 300).then(() => stage.shine(0, 1600))
                     stage.geyser(50)
                 }
             }
@@ -181,9 +186,9 @@ export class FithDeep {
         const { board, clock } = stage
         const piece = board.take(drop)
         if (!piece) return
-        const sprite = piece.sprite
-        await clock.tween(240, k => (sprite.rotation = -0.9 * k), easeOut, 0, sprite)
-        await clock.tween(110, k => (sprite.rotation = lerp(-0.9, 0.7, k)), easeIn, 0, sprite)
+        const body = piece.body
+        await clock.tween(240, k => (body.rotation = -0.9 * k), easeOut, 0, body)
+        await clock.tween(110, k => (body.rotation = lerp(-0.9, 0.7, k)), easeIn, 0, body)
         stage.hooks.sound('pick', 0, stage.pan(drop.col))
         stage.jolt(0.55)
         const s = stage.scale
@@ -193,7 +198,7 @@ export class FithDeep {
                 board.price(coin, coin.value + drop.value)
                 void board.pop(coin, 0.32)
                 const at = stage.screen(coin.view.x, coin.view.y)
-                stage.fx.spray({ texture: stage.art.get('spark'), count: 5, x: at.x, y: at.y, spread: 26 * s, speed: [60 * s, 260 * s], scale: [0.1 * s, 0.34 * s], life: [0.25, 0.55], add: true, spin: 4, tint: 0xffe08a })
+                stage.fx.spray({ texture: stage.art.get('spark'), count: 5, x: at.x, y: at.y, spread: 26 * s, speed: [60 * s, 260 * s], scale: [0.1 * s, 0.34 * s], life: [0.25, 0.55], spin: 4, tint: 0xffe08a })
             })
         }
         void stage.float(`+${this.hooks.amount(drop.value)}`, 0, spin.rows * CELL_H / 2, { size: 96, hold: 380 })
@@ -221,7 +226,7 @@ export class FithDeep {
         void stage.blink(0.45, 320, 0x9ff0ff)
         const at = stage.screen(0, mid)
         const s = stage.scale
-        stage.fx.spray({ texture: stage.art.get('ring'), count: 1, x: at.x, y: at.y, speed: [0, 0], scale: [1.4 * s, 1.4 * s], grow: 7, life: [0.5, 0.5], add: true, tint: 0x7fe8ff })
+        stage.fx.spray({ texture: stage.art.get('ring'), count: 1, x: at.x, y: at.y, speed: [0, 0], scale: [0.5 * s, 0.5 * s], grow: 7, life: [0.5, 0.5], tint: 0x7fe8ff })
         stage.fx.spray({ texture: [0, 1, 2].map(i => stage.art.get(`shard-${i}`)), count: 26, x: at.x, y: at.y, spread: 60 * s, speed: [200 * s, 900 * s], scale: [0.2 * s, 0.6 * s], gravity: 900 * s, flip: true, spin: 8, life: [0.6, 1.2], tint: 0x7fe8ff })
         board.scrap(piece)
         for (const coin of board.coins()) {
@@ -241,23 +246,23 @@ export class FithDeep {
         body.anchor.set(0.5)
         cart.addChild(body)
         const digits = new FithDigits(art)
-        digits.view.y = 34
+        digits.view.y = 20
         cart.addChild(digits.view)
         stage.over.addChild(cart)
         const taken = drop ? board.take(drop) : null
         const start = drop ? stage.cell(drop) : { x: -160 * s, y: stage.screen(0, 0).y - 54 * s }
         if (taken) board.scrap(taken)
         const stop = stage.screen(0, stage.cut === 'wide' ? 44 : -36)
-        const size = 0.86 * s
+        const size = 0.6 * s
         stage.hooks.sound('cart')
         const show = (value: number) => {
             digits.set(hooks.amount(value))
-            digits.fit(78, 220)
+            digits.fit(92, 210)
         }
         show(0)
         await clock.tween(drop ? 420 : 620, (k) => {
             cart.position.set(lerp(start.x, stop.x, k), lerp(start.y, stop.y, k) - Math.sin(k * Math.PI) * (drop ? 60 * s : 0))
-            cart.scale.set(lerp(drop ? 0.445 * s : size, size, k))
+            cart.scale.set(lerp(drop ? SYM_K * s : size, size, k))
         }, drop ? backOut(1.1) : easeOut)
 
         let sum = 0
@@ -278,7 +283,7 @@ export class FithDeep {
             const bend = rand(-90, 90) * s
             await clock.tween(360, (k) => {
                 ghost.position.set(lerp(from.x, stop.x, k) + Math.sin(k * Math.PI) * bend, lerp(from.y, stop.y - 30 * s, k) - Math.sin(k * Math.PI) * 60 * s)
-                ghost.scale.set(0.445 * s * lerp(1, 0.55, k))
+                ghost.scale.set(SYM_K * s * lerp(1, 0.55, k))
                 ghost.rotation = k * 3
             }, easeInOut)
             ghost.destroy()
@@ -304,8 +309,8 @@ export class FithDeep {
         cart.destroy({ children: true })
         stage.hooks.sound('vault', load)
         stage.jolt(0.5)
-        stage.setSign(hooks.amount(vault + load), 'VAULT')
-        stage.fxTop.spray({ texture: art.get('sym-coin'), count: stage.quiet ? 3 : 12, x: to.x, y: to.y, speed: [200 * s, 620 * s], angle: [-2.8, -0.3], scale: [0.08 * s, 0.2 * s], gravity: 1500 * s, flip: true, spin: 4, life: [0.6, 1.1] })
+        stage.setSign(hooks.amount(vault + load), 'Vault')
+        stage.fxTop.spray({ texture: art.get('sym-coin'), count: stage.quiet ? 3 : 12, x: to.x, y: to.y, speed: [200 * s, 620 * s], angle: [-2.8, -0.3], scale: [0.06 * s, 0.14 * s], gravity: 1500 * s, flip: true, spin: 4, life: [0.6, 1.1] })
         await clock.wait(320)
     }
 

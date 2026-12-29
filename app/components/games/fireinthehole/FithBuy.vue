@@ -11,7 +11,7 @@ const emit = defineEmits<{ buy: [buy: FireBuy] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const CRATES: { id: FireBuy, art: string, name: string, text: string }[] = [
-    { id: 'dig', art: 'sym-dynamite', name: 'Full dig', text: 'Three sticks on the lowest row. All six rows open, down to the gold.' },
+    { id: 'dig', art: 'tnt', name: 'Full dig', text: 'Three sticks on the lowest row. All six rows open, down to the gold.' },
     { id: 'bonus', art: 'sym-cart', name: 'The Glitterdeep', text: `Three lanterns: straight to the bonus, ${FITH_BONUS_SPINS} spins with coins that stay.` }
 ]
 const price = (buy: FireBuy) => costFor(props.bet, FITH_BUY_COST[buy])

@@ -23,7 +23,7 @@ const FINDS = [
     { art: 'sym-coin', name: 'Coin', text: 'Lands with a value and stays for the rest of the bonus.' },
     { art: 'sym-pickaxe', name: 'Pickaxe', text: 'Adds its value to every coin.' },
     { art: 'sym-double', name: 'Blasting crystal', text: 'Doubles every coin.' },
-    { art: 'sym-dynamite', name: 'Dynamite', text: 'Opens a deeper row with coins in it, and gives one more spin.' },
+    { art: 'tnt', name: 'Dynamite', text: 'Opens a deeper row with coins in it, and gives one more spin.' },
     { art: 'sym-cart', name: 'Cart', text: 'Takes what all coins together are worth to the vault. The coins stay, so the next cart takes it all again.' }
 ]
 
@@ -57,7 +57,7 @@ function onTab(event: KeyboardEvent) {
 
           <div class="fi-body">
             <template v-if="tab === 'pays'">
-              <p>{{ FITH_MIN_CLUSTER }} or more of the same gem, touching up, down, left or right. These are the wins at a bet of {{ formatNumber(props.bet) }}, times the multiplier on the sign.</p>
+              <p>{{ FITH_MIN_CLUSTER }} or more of the same gem, touching up, down, left or right. These are the wins at a bet of {{ formatNumber(props.bet) }}, times the multiplier on the powder keg.</p>
               <div class="fi-table">
                 <table>
                   <thead><tr><th><span class="sr-only">Gem</span></th><th v-for="size in sizes" :key="size" scope="col">{{ size }}</th></tr></thead>
@@ -69,7 +69,7 @@ function onTab(event: KeyboardEvent) {
                   </tbody>
                 </table>
               </div>
-              <div class="fi-row"><FithArt name="sym-dynamite" :size="62" /><p><b>Dynamite</b> counts as any gem, for every cluster it touches.</p></div>
+              <div class="fi-row"><FithArt name="tnt" :size="70" /><p><b>Dynamite</b> counts as any gem, for every cluster it touches.</p></div>
               <div class="fi-row"><FithArt name="sym-coin" :size="58" /><p><b>Gold coins</b> sit in the closed rock. They pay what they say, as soon as their row opens.</p></div>
               <div class="fi-row"><FithArt name="sym-lantern" :size="62" /><p><b>Lanterns</b> survive every blast. {{ FITH_LANTERNS }} or more of them once the shaft is quiet lead to the Glitterdeep.</p></div>
             </template>
@@ -80,7 +80,7 @@ function onTab(event: KeyboardEvent) {
                 <li><b>Rock opens.</b> Each stick on the lowest open row blows the row below it open. Row four hides 1 or 2 coins, row five 2 or 3. Row six is six coins, and the best ones.</li>
                 <li><b>Everything drops,</b> the multiplier goes up by one, and it starts again until nothing happens.</li>
               </ol>
-              <div class="fi-row is-wide"><FithArt name="bird-cheer" sheet="cinder" :size="104" /><p><b>Cinder</b> was hired to smell gas. Now and then, on a spin that finds nothing, she shouts “Fire in the hole!” and throws in two or three sticks. At least two rows open.</p></div>
+              <div class="fi-row is-wide"><FithArt name="cinder" :size="112" /><p><b>Cinder</b> was hired to smell gas. Now and then, on a spin that finds nothing, she shouts “Fire in the hole!” and throws in two or three sticks. At least two rows open.</p></div>
             </template>
 
             <template v-else-if="tab === 'deep'">
@@ -126,7 +126,7 @@ function onTab(event: KeyboardEvent) {
 .fi-tabs button { min-height: 46px; margin-bottom: -2px; padding: 0 12px; border-bottom: 4px solid transparent; font: 17px 'Lilita One', system-ui, sans-serif; color: #c99a6b; }
 .fi-tabs button.is-on { border-color: #ff8a2a; color: #ffe3b0; }
 .fi button:focus-visible { outline: 2px solid #ffd796; outline-offset: -3px; }
-.fi-body { display: grid; flex: 1; align-content: start; gap: 14px; overflow-y: auto; padding: 18px 20px 24px; font-size: 15px; line-height: 1.5; }
+.fi-body { display: grid; flex: 1; grid-auto-rows: max-content; align-content: start; gap: 14px; overflow-y: auto; padding: 18px 20px 24px; font-size: 15px; line-height: 1.5; }
 .fi-body p, .fi-body li { text-wrap: pretty; }
 .fi-body b { color: #ffcf6b; }
 .fi-row { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; justify-items: start; gap: 12px; }

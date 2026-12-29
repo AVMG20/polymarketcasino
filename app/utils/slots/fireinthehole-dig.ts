@@ -1,6 +1,7 @@
 // The shaft's part of a round: gems land, clusters pay, dynamite goes off, rock opens, gold pays, and again.
 import type { FireInTheHoleOutcome, FireStep } from '#shared/slots/fireinthehole'
 import { FITH_COLS, FITH_LANTERNS, FITH_ROWS } from '#shared/slots/fireinthehole'
+import { SYM_K } from './fireinthehole-art'
 import { cellX, cellY } from './fireinthehole-board'
 import type { FithShow } from './fireinthehole-show'
 import type { FithStage } from './fireinthehole-stage'
@@ -27,8 +28,8 @@ export class FithDig {
         const { stage } = this
         stage.hooks.sound('spin')
         stage.setSign('×1', '', false)
-        void stage.shine(0, 200)
         void stage.hush(0, 120)
+        stage.board.duck(500)
         await Promise.all([stage.board.clear(), stage.board.rows > 3 ? stage.clock.wait(170).then(() => stage.board.close()) : null])
     }
 
@@ -53,11 +54,10 @@ export class FithDig {
                 void board.pop(piece, 0.4)
             }
         }, (col) => {
-            void stage.hush(0.55, 240)
-            board.spotlight('lantern')
+            void stage.hush(0.3, 240)
             stage.hooks.sound('riser', 0.62)
             stage.cinder.set('look')
-            stage.fx.spray({ texture: stage.art.get('soft'), count: 5, x: stage.screen(cellX(col), 0).x, y: stage.screen(0, 10).y, spread: 30 * stage.scale, speed: [60, 200], angle: [1.4, 1.74], scale: [0.05 * stage.scale, 0.12 * stage.scale], life: [0.5, 0.9], add: true, tint: 0xffb84a })
+            stage.fx.spray({ texture: stage.art.get('soft'), count: 5, x: stage.screen(cellX(col), 0).x, y: stage.screen(0, 10).y, spread: 30 * stage.scale, speed: [60, 200], angle: [1.4, 1.74], scale: [0.05 * stage.scale, 0.12 * stage.scale], life: [0.5, 0.9], tint: 0xffb84a })
         })
         if (slow.size) {
             stage.cinder.calm()
@@ -83,13 +83,13 @@ export class FithDig {
             stage.hooks.sound('whoosh')
             const stick = new art.P.Sprite(art.get('sym-dynamite'))
             stick.anchor.set(0.5)
-            stick.scale.set(0.445 * s)
+            stick.scale.set(SYM_K * s)
             stage.over.addChild(stick)
             const to = stage.cell(cell)
             await clock.tween(520, (k) => {
                 stick.position.set(lerp(from.x, to.x, k), lerp(from.y, to.y, k) - Math.sin(k * Math.PI) * 170 * s)
                 stick.rotation = k * Math.PI * 4
-                if (Math.random() < 0.8) stage.fx.spray({ texture: art.get('spark'), count: 1, x: stick.x, y: stick.y, spread: 14 * s, speed: [20, 90], scale: [0.1 * s, 0.34 * s], life: [0.2, 0.5], add: true, tint: 0xffb84a })
+                if (Math.random() < 0.8) stage.fx.spray({ texture: art.get('spark'), count: 1, x: stick.x, y: stick.y, spread: 14 * s, speed: [20, 90], scale: [0.14 * s, 0.4 * s], life: [0.2, 0.5], tint: [0xffc42e, 0xff8a1a] })
             }, easeInOut)
             stick.destroy()
             const old = board.take(cell)
@@ -101,6 +101,7 @@ export class FithDig {
             void board.pop(piece, 0.4)
             stage.hooks.sound('thud', i, stage.pan(cell.col))
             stage.jolt(0.35)
+            board.fret()
         }))
         await clock.wait(200)
     }
@@ -124,19 +125,28 @@ export class FithDig {
         if (step.clusters.length) {
             const pay = step.clusters.reduce((sum, c) => sum + c.pay, 0)
             const big = pay >= 5
-            board.light(step.clusters, big)
+            board.outline(step.clusters, big)
+            // Only a win worth stopping for takes the light.
+            if (big) void stage.hush(0.35, 200)
             stage.hooks.sound('win', Math.min(6, Math.log2(1 + pay) * 1.7))
             total += pay
             hooks.total(total)
             hooks.message(`${step.clusters.length > 1 ? `${step.clusters.length} clusters` : `${step.clusters[0]!.cells.length} gems`}${step.multiplier > 1 ? ` at ×${step.multiplier}` : ''} pay ${hooks.amount(pay)}`)
-            const labels: { x: number, y: number }[] = []
+            const labels: { x: number, y: number, size: number }[] = []
             for (const cluster of step.clusters) {
-                const x = cluster.cells.reduce((sum, c) => sum + cellX(c.col), 0) / cluster.cells.length
-                let y = cluster.cells.reduce((sum, c) => sum + cellY(c.row), 0) / cluster.cells.length
+                // Under the group, on the line round it, where its lowest gems are.
+                const low = Math.max(...cluster.cells.map(c => c.row))
+                const edge = cluster.cells.filter(c => c.row === low)
+                const x = edge.reduce((sum, c) => sum + cellX(c.col), 0) / edge.length
+                const size = Math.min(96, 50 + Math.log2(1 + cluster.pay) * 11)
+                let y = cellY(low) + 46
                 // Two amounts never on top of each other.
-                while (labels.some(l => Math.abs(l.x - x) < 210 && Math.abs(l.y - y) < 84)) y -= 88
-                labels.push({ x, y })
-                void stage.float(hooks.amount(cluster.pay), x, y, { size: Math.min(120, 62 + Math.log2(1 + cluster.pay) * 12), hold: big ? 700 : 400 })
+                for (const l of labels.toSorted((a, b) => a.y - b.y)) {
+                    const room = (l.size + size) * 0.62 + 6
+                    if (Math.abs(l.x - x) < 200 && Math.abs(l.y - y) < room) y = l.y + room
+                }
+                labels.push({ x, y, size })
+                void stage.float(hooks.amount(cluster.pay), x, y, { size, hold: big ? 700 : 420 })
             }
             if (big) void stage.cinder.cheer(1100)
             await clock.wait(big ? pause.big : quick ? pause.quick : pause.win)
@@ -152,6 +162,7 @@ export class FithDig {
             }
             stage.hooks.sound('clack', 1)
             board.dark()
+            if (big) void stage.hush(0, 300)
             if (step.blasts.length) await clock.wait(160)
         }
 
@@ -167,10 +178,9 @@ export class FithDig {
             if (full) {
                 hooks.calm()
                 stage.hooks.sound('gold')
-                void stage.shine(1, 500)
                 stage.geyser(90, 1.25)
                 void stage.cinder.cheer(2600, 5)
-                void stage.push(1.05, 700)
+                void stage.push(1.02, 700)
                 await this.show.title('dig', { hold: 900, wide: 640 })
             }
             hooks.message(full ? 'Bottom of the mine. It is made of gold' : `Row ${step.rows} is open: ${coins.length} ${coins.length === 1 ? 'coin' : 'coins'} in the rock`)
@@ -181,11 +191,8 @@ export class FithDig {
             total = earned.at(-1) ?? total
             if (!full) {
                 const sum = coins.reduce((a, c) => a + c.value, 0)
-                void stage.float(`+${hooks.amount(sum)}`, 0, cellY(step.rows - 1), { size: 80, hold: 300 })
-            } else {
-                void stage.push(1, 700)
-                void stage.shine(0.25, 900)
-            }
+                void stage.float(`+${hooks.amount(sum)}`, 0, cellY(step.rows - 1), { size: 66, hold: 120 })
+            } else void stage.push(1, 700)
         }
 
         await board.collapse(step.grid)

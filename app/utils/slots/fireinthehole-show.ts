@@ -30,11 +30,11 @@ export class FithShow {
         this.taps++
     }
 
-    private letters(name: string, y: number, wide: number): { view: Container, size: number } {
+    private letters(name: string, y: number, wide: number, tall = Infinity): { view: Container, size: number } {
         const { art } = this.stage
         const s = new art.P.Sprite(art.get(`title-${name}`))
         s.anchor.set(0.5)
-        const size = Math.min(this.stage.width * 0.94, wide * Math.max(0.7, this.stage.scale)) / s.texture.orig.width
+        const size = Math.min(Math.min(this.stage.width * 0.94, wide * Math.max(0.7, this.stage.scale)) / s.texture.orig.width, tall / s.texture.orig.height)
         s.position.set(this.stage.width / 2, y)
         this.stage.over.addChild(s)
         return { view: s, size }
@@ -53,7 +53,7 @@ export class FithShow {
         }, easeIn)
         stage.hooks.sound('title')
         stage.jolt(0.85)
-        stage.fxTop.spray({ texture: Array.from({ length: 6 }, (_, i) => stage.art.get(`rock-${i}`)), count: stage.quiet ? 5 : 22, x: stage.width / 2, y, spread: size * 300, speed: [160, 640], angle: [-3, -0.14], scale: [0.06, 0.24], gravity: 1500, spin: 7, life: [0.6, 1.2] })
+        stage.fxTop.spray({ texture: [0, 1, 2].map(i => stage.art.get(`bit-${i}`)), count: stage.quiet ? 5 : 22, x: stage.width / 2, y, spread: size * 300, speed: [160, 640], angle: [-3, -0.14], scale: [0.06, 0.24], gravity: 1500, spin: 7, life: [0.6, 1.2], tint: [0xffc42e, 0xff8a1a, 0xa79fe0] })
         void clock.tween(560, k => view.scale.set(size * lerp(1.12, 1, k), size * lerp(0.86, 1, k)), elastic(2.2, 5), 0, view)
         await clock.wait(options.hold ?? 700)
         await clock.tween(220, (k) => {
@@ -73,6 +73,7 @@ export class FithShow {
         this.open = true
         this.taps = 0
         void stage.darken(0.66, 260)
+        stage.limelight(true)
         void stage.cinder.cheer(60_000, 3 + goal * 2)
 
         const rays = new art.P.Container()
@@ -93,7 +94,8 @@ export class FithShow {
         const digits = new FithDigits(art)
         stage.over.addChild(digits.view)
 
-        const wide = Math.min(stage.width * 0.86, 900 * Math.max(0.6, stage.scale))
+        // Next to the board there is Cinder: the number stays off her.
+        const wide = Math.min(stage.width * 0.86, (stage.cut === 'wide' ? 720 : 900) * Math.max(0.6, stage.scale))
         const height = Math.min(stage.floor * 0.2, 170)
         digits.set(format(amount))
         const full = Math.min(height / FithDigits.HEIGHT, wide / digits.width)
@@ -106,12 +108,13 @@ export class FithShow {
                 clock.cancel(title.view)
                 title.view.destroy()
             }
-            const t = title = this.letters(key, middle - height * 0.95 - 8, 560 + next * 60)
+            const t = title = this.letters(key, middle - height * 0.95 - 8, 560 + next * 60, height * 1.05)
             void clock.tween(460, k => t.view.scale.set(t.size * lerp(1.7, 1, k)), backOut(1.6), 0, t.view)
             stage.hooks.sound('tier', next)
             stage.jolt(0.6 + next * 0.25)
             void stage.blink(0.3, 260, 0xffd890)
             stage.geyser(26 + next * 26, 1 + next * 0.08)
+            void stage.fireworks(2 + next, middle - height * 0.3, wide)
         }
 
         const ms = (fast ? 700 : 1500) + goal * (fast ? 350 : 1300)
@@ -151,7 +154,7 @@ export class FithShow {
         await clock.tween(fast ? 1000 : 1900 + goal * 500, () => {}, linear, 0, until)
         this.open = false
         stage.cinder.calm()
-        void stage.darken(0, 320)
+        void stage.darken(0, 320).then(() => stage.limelight(false))
         const last = title as ReturnType<FithShow['letters']> | null
         clock.cancel(digits)
         await clock.tween(240, (k) => {

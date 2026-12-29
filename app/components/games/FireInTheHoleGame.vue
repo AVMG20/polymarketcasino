@@ -3,7 +3,7 @@
 // it. This component runs the round: it plays the server's result on the stage and settles once everything has been shown.
 import { LoaderCircleIcon } from 'lucide-vue-next'
 import { findGame } from '#shared/games/registry'
-import { costFor } from '#shared/money'
+import { costFor, payFor } from '#shared/money'
 import { FITH_BUY_COST, type FireBonus, type FireBuy, type FireGrid, type FireInTheHoleOutcome } from '#shared/slots/fireinthehole'
 import FithBuy from '~/components/games/fireinthehole/FithBuy.vue'
 import FithConsole from '~/components/games/fireinthehole/FithConsole.vue'
@@ -101,10 +101,12 @@ let dig: FithDig | null = null
 let deep: FithDeep | null = null
 let observer: ResizeObserver | null = null
 let destroyed = false
-let lastGrid: FireGrid = [['ruby', 'quartz', 'sapphire'], ['emerald', 'amethyst', 'quartz'], ['quartz', 'dynamite', 'emerald'], ['sapphire', 'ruby', 'amethyst'], ['amethyst', 'lantern', 'quartz'], ['quartz', 'emerald', 'ruby']]
+let lastGrid: FireGrid = [['ruby', 'quartz', 'sapphire'], ['emerald', 'amethyst', 'quartz'], ['quartz', 'emerald', 'dynamite'], ['sapphire', 'ruby', 'amethyst'], ['amethyst', 'lantern', 'quartz'], ['quartz', 'emerald', 'ruby']]
 const quiet = import.meta.client && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const amount = (multiple: number) => formatNumber(multiple * bet.value < 1000 ? multiple * bet.value : Math.floor(multiple * bet.value))
+/** What `multiple` × bet is in coins, without float noise: 76.1 × 100.000 is 7.610.000. */
+const coins = (multiple: number) => payFor(bet.value, multiple)
+const amount = (multiple: number) => formatNumber(coins(multiple) < 1000 ? coins(multiple) : Math.floor(coins(multiple)))
 const timing = turboPace(() => turbo.value, calm)
 /** The shaft goes off in chains: with turbo it needs a bit more time than the falling gems. */
 const pace = () => timing.rate(phase.value === 'showing' ? 1.45 : undefined)
@@ -145,8 +147,8 @@ async function build() {
         place.board.amount = amount
         calm()
         show = new Show(place)
-        dig = new Dig(place, show, { amount, total: total => countTo(total * bet.value), message: text => (message.value = text), calm })
-        deep = new Deep(place, show, { amount, total: total => countTo(digWin + total * bet.value), message: text => (message.value = text), heat: heat => sound.setHeat(heat), calm })
+        dig = new Dig(place, show, { amount, total: total => countTo(coins(total)), message: text => (message.value = text), calm })
+        deep = new Deep(place, show, { amount, total: total => countTo(digWin + coins(total)), message: text => (message.value = text), heat: heat => sound.setHeat(heat), calm })
         observer = new ResizeObserver(resize)
         observer.observe(canvasEl.value)
         if (deckEl.value) observer.observe(deckEl.value.$el)
@@ -265,11 +267,12 @@ async function present(result: FireInTheHoleOutcome, payout: number) {
     if (result.thrown) await dig!.shout(result)
     await dig!.play(result, autoplay.active && !turbo.value)
     calm()
-    digWin = Math.min(payout, result.baseWin * bet.value)
+    digWin = Math.min(payout, coins(result.baseWin))
     if (result.baseWin > 0) {
         s.clock.cancel(meter)
         win.value = digWin
     }
+    if (result.baseWin >= 10) message.value = `The dig paid ${formatNumber(digWin)}`
     await timing.moment(() => show!.celebrate(digWin, result.baseWin, format, autoplay.active))
     if (result.bonus) await timing.moment(() => playDeep(result, result.bonus!, payout))
 }
@@ -342,14 +345,21 @@ function onKey(event: KeyboardEvent) {
 }
 function onScene(event: PointerEvent) {
     if (phase.value === 'showing' || phase.value === 'spinning') return hurry()
-    // Poke the canary.
+    // Poke the canary, or whoever lives in the rock.
     const rect = canvasEl.value?.getBoundingClientRect()
     if (!rect || !stage || phase.value !== 'idle') return
-    const at = stage.cinder.view.getBounds()
-    if (event.clientX - rect.left < at.minX || event.clientX - rect.left > at.maxX || event.clientY - rect.top < at.minY || event.clientY - rect.top > at.maxY) return
+    const [x, y] = [event.clientX - rect.left, event.clientY - rect.top]
+    stage.point(x, y)
+    if (stage.pokeHole(x, y)) return sound.play('pick')
+    if (!stage.cinder.hit(x, y)) return
     sound.unlock()
     sound.play('tweet')
     void stage.cinder.cheer(700, 1)
+}
+
+function onMove(event: PointerEvent) {
+    const rect = canvasEl.value?.getBoundingClientRect()
+    if (rect && event.pointerType === 'mouse') stage?.point(event.clientX - rect.left, event.clientY - rect.top)
 }
 
 onMounted(() => {
@@ -376,13 +386,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="fith" :style="{ '--headroom': headroom }">
     <h1 class="sr-only">Fire in the Hole</h1>
-    <div ref="canvasEl" class="fith-scene" @pointerdown="onScene" />
+    <div ref="canvasEl" class="fith-scene" @pointerdown="onScene" @pointermove="onMove" />
 
     <div v-if="phase === 'loading'" class="fith-loading" role="status">
       <p v-if="failed">The scene could not load. Reload the page to try again.</p>
-      <template v-else><LoaderCircleIcon class="size-9 animate-spin" /><p>Lighting the lanterns…</p></template>
+      <template v-else><LoaderCircleIcon class="size-9 animate-spin" /><p>Waking the canary…</p></template>
     </div>
-    <p v-show="phase !== 'loading'" class="fith-note" :style="{ left: `${beam.x}px`, top: `${beam.y}px`, width: `${beam.width}px`, height: `${beam.height}px`, fontSize: `${Math.max(12.5, Math.min(21, beam.height * 0.5))}px` }" aria-live="polite">{{ message }}</p>
+    <p v-show="phase !== 'loading'" class="fith-note" :style="{ left: `${beam.x}px`, top: `${beam.y}px`, width: `${beam.width}px`, height: `${beam.height}px`, fontSize: `${Math.max(12.5, Math.min(23, beam.height * 0.44))}px` }" aria-live="polite">{{ message }}</p>
 
     <FithConsole
       ref="deckEl" v-model:sound-on="soundOn" v-model:volume="volume" v-model:music-volume="musicVolume"
@@ -403,13 +413,13 @@ onBeforeUnmount(() => {
   height: calc(100dvh - var(--headroom));
   min-height: 300px;
   overflow: hidden;
-  background: #1d0f08;
+  background: #3f4f93;
   color: #ffeed4;
   font-family: 'Bricolage Grotesque', system-ui, sans-serif;
   user-select: none;
 }
 .fith-scene { position: absolute; inset: 0; touch-action: manipulation; }
 .fith-scene :deep(canvas) { display: block; }
-.fith-loading { position: absolute; inset: 0 0 25%; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; font-size: 17px; font-weight: 700; text-align: center; color: #ffd796; }
-.fith-note { position: absolute; display: grid; place-content: center; translate: -50% 0; font-weight: 700; line-height: 1.1; text-align: center; white-space: nowrap; color: #ffe6bf; text-shadow: 0 1px 2px #1c0b04, 0 0 6px rgb(28 11 4 / 0.8); pointer-events: none; }
+.fith-loading { position: absolute; inset: 0 0 25%; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; font-size: 17px; font-weight: 700; text-align: center; color: #fff3d2; }
+.fith-note { position: absolute; display: grid; place-content: center; translate: -50% 0; font-weight: 700; line-height: 1.1; text-align: center; white-space: nowrap; color: #fff3d8; text-shadow: 0 2px 0 #5a2c0d, 0 0 5px rgb(74 33 8 / 0.9); pointer-events: none; }
 </style>

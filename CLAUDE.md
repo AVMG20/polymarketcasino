@@ -80,7 +80,8 @@ outcome). They must stay equal: same draws from the RNG in the same order, same 
   `public/slots/<slug>/`. Aether Gates' `pack` job also writes `app/utils/slots/aethergates-atlas.json`; bump `VERSION` in
   `aethergates-art.ts` with the art. Xeno Slot's is split over `xenoslot{,_kit,_cast,_set,_pack}.py` and also writes its cover and
   `app/utils/slots/xenoslot-atlas.json`. Candy Madness' `candymadness.py` packs its atlas the same way
-  (`<group> [names]`, then `pack [sheets]`); the JSON's version breaks the cache.
+  (`<group> [names]`, then `pack [sheets]`); the JSON's version breaks the cache. Fire in the Hole's `fireinthehole.py`
+  also makes its cover; bump `VERSION` in `fireinthehole-art.ts` with the art. Its eyes, fuses and fire are drawn by the client.
 - `art/blender/cover.py`: the casino's banner on the hub (`public/images/casino-cover.webp`); bump its `?v=` in `app/manifest.go` with the picture.
 - `scripts/`: `dev.ts` (the dev servers), `golden/` (above), `tycoon-sim.ts` (My Casino pace) and `<game>-rtp.ts` balance simulations
   (`bun scripts/<name>.ts`; they break a game down). To measure an RTP use the Go one, which is much faster:

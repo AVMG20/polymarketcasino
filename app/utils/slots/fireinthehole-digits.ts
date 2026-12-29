@@ -3,6 +3,8 @@ import type { Container, Sprite } from 'pixi.js'
 import { GLYPH_ADVANCE, GLYPHS, type FithArt } from './fireinthehole-art'
 
 const EM = 140
+/** The pictures are 1.1 em of 250 px wide. */
+const K = EM / 250
 
 export class FithDigits {
     readonly view: Container
@@ -31,6 +33,7 @@ export class FithDigits {
             if (!s) {
                 s = new this.art.P.Sprite()
                 s.anchor.set(0.5)
+                s.scale.set(K)
                 this.glyphs.push(s)
                 this.view.addChild(s)
             }

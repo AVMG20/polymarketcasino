@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // One sprite of the game's sheets as an element, scaled into a box of `size` px.
 import atlas from '~/utils/slots/fireinthehole-atlas.json'
-import { fithAsset } from '~/utils/slots/fireinthehole-art'
+import { fithAsset, type FithSheet } from '~/utils/slots/fireinthehole-art'
 
-const props = defineProps<{ name: string, size: number, sheet?: 'symbols' | 'cinder' | 'letters' }>()
+const props = defineProps<{ name: string, size: number, sheet?: FithSheet }>()
 type Frame = [number, number, number, number, number, number, number, number]
 const style = computed(() => {
     const sheet = props.sheet ?? 'symbols'

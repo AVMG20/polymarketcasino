@@ -270,40 +270,39 @@ def loot():
             cyl(x, y, k * 2, .085, 1.9, mat('#ffc42e', .25, 1.0), .008)
 
 
-@hero(14)
-def minecart():
-    """A mine cart: gold, and a bundle of dynamite already lit."""
-    iron = mat('#6b6f80', .4, .8) if not S.gold else rich_gold()
-    dark = dark_metal()
-    plank = wood('#a5642f') if not S.gold else lacquer(S.accent)
-    for y in (-.17, .17):
-        box(-.42, y - .02, 0, .84, .04, 2.4, dark, .008)
-    for x in (-.3, -.02, .26):
-        box(x, -.24, -.2, .08, .48, 1.4, wood('#6d3f20'), .008)
-    for x in (-.2, .2):
-        for y in (-.17, .19):
-            facing(x, y + .02, 6.2, .1, .05, dark)
-            noink(facing(x, y + .035, 6.2, .035, .03, gold()))
-    side([(-.19, 7), (.19, 7), (.26, 23), (-.26, 23)], -.36, .72, plank, .012)
-    for x in (-.37, -.03, .3):
-        side([(-.2, 6), (.2, 6), (.275, 23.4), (-.275, 23.4)], x, .07, iron, .008)
-    box(-.39, .235, 21.5, .78, .06, 3.6, iron, .01)
-    box(-.39, -.295, 21.5, .78, .06, 3.6, iron, .01)
-    for x in (-.39, .33):
-        box(x, -.27, 21.5, .06, .54, 3.6, iron, .01)
-    rock = mat('#ffc42e', .28, .75, emit=.08)
-    for i, (x, y, r) in enumerate([(-.26, .1, .1), (-.12, .14, .11), (.04, .15, .1), (-.2, -.08, .13), (.2, .13, .1), (-.02, -.05, .13), (.26, -.05, .1)]):
-        bpy.ops.mesh.primitive_ico_sphere_add(radius=r, subdivisions=1, location=at(x, y, 25 + i % 3), rotation=(i, i * 2, 0))
-        bpy.context.object.data.materials.append(rock)
-    red, band = mat('#e5252f', .4, coat=.4), mat('#ffd9a0', .7)
-    for i, (dx, dy) in enumerate([(-.052, .03), (.052, .03), (0, -.05)]):
-        with made() as d:
-            cyl(0, 0, 0, .05, 20, red, .008, verts=32)
-            noink(cyl(0, 0, 8, .052, 4, band, .002, verts=32))
-        d.place(.13 + dx, .02 + dy, 26, 1, ry=14)
-    tube([(.26, 0, 45), (.3, 0, 50), (.25, 0, 53), (.31, 0, 56)], .011, mat('#f4e8d2', .7))
-    ball(.31, 0, 57, .05, mat('#ffd23f', .4, emit=3))
-    noink(panel(star(.31, 57, .13, .3, 8, .13 / PX), .0, .012, mat('#ff8a1e', .4, emit=1.6), 0))
+@hero(26)
+def canary():
+    """Cinder of Fire in the Hole, wings up on the plunger of her detonator."""
+    yellow, horn, red = statue('#ffc51e'), mat('#ff7a1c', .35, coat=.5), mat('#ee2b2b', .28, coat=.8)
+    plank = wood('#c0783a') if not S.gold else lacquer(S.accent)
+    box(-.25, -.14, .8, .5, .28, 8.4, red, .025)
+    for z in (0, 8.2):
+        box(-.28, -.16, z, .56, .32, 1.8, plank, .015)
+    with made() as sign:
+        noink(lettering('BOOM', 5, mat('#fff0cf', .5, emit=.25), .02, .002))
+    sign.place(0, .152, 5)
+    cyl(0, 0, 10, .024, 4, mat('#c3cde8', .3, .5), .004)
+    capsule((-.19, .02, 14.4), (.19, .02, 14.4), .036, plank)
+    for s in (-1, 1):
+        noink(ball(s * .08, .06, 15.4, .042, horn, .7))
+        # Wings up, tail out.
+        taper([(s * .2, 0, 25), (s * .33, .03, 29), (s * .42, .04, 35)], [.075, .085, .06], yellow)
+        ball(s * .42, .04, 35, .06, yellow)
+    for dz in (-2, 1, 4):
+        taper([(.0, -.18, 21), (.0, -.38, 21 + dz)], [.05, .022], yellow)
+    # Round, and leaning back: from up here she has to look at you from under the brim.
+    blob([(0, 0, 23, .215), (0, .01, 28, .195), (0, .02, 32, .17)], yellow, .018)
+    noink(blob([(0, .085, 21.6, .155), (0, .1, 24, .13)], mat('#ffeb9c', .6) if not S.gold else gold(), .018))
+    for s in (-1, 1):
+        ball(s * .098, .175, 31.2, .108, mat('#ffffff', .2, coat=.8, emit=.14))
+        noink(ball(s * .088, .252, 31.8, .054, mat(EYE, .2, coat=1)), ball(s * .088 - .02, .296, 33.2, .016, mat('#ffffff', .4, emit=1)))
+    taper([(0, .2, 27.6), (0, .3, 27), (0, .355, 26)], [.055, .036, .006], horn)
+    with made() as hat:
+        lathe(0, 0, 0, [(0, 8.4), (.07, 8.2), (.14, 6.8), (.19, 3.4), (.2, .8)], red)
+        lathe(0, 0, 0, [(.18, 1.2), (.25, .5), (.255, -.2), (.17, -.1)], red)
+        facing(0, .2, 4, .058, .07, gold(), .012)
+        noink(facing(0, .215, 4, .04, .07, mat('#fff6cf', .3, emit=1.3), .006))
+    hat.place(0, -.03, 36, 1, rx=-20, ry=-6)
 
 
 @hero(24)
